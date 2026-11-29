@@ -62,7 +62,17 @@ describe('saveLog', () => {
       p_review_text: null,
       p_support_request_text: null,
       p_user_id: null,
+      p_expected_updated_at: null,
     });
+  });
+
+  it('sends the loaded version (QA-05): the stored updated_at, or -infinity when there was no log', async () => {
+    const { client, m } = mock();
+    m.rpc.mockResolvedValue({ data: 'x', error: null });
+    await saveLog(client, { ...input, expectedUpdatedAt: '2026-03-02T10:00:00.123456+00:00' });
+    expect(m.rpc.mock.calls[0]![1]).toMatchObject({ p_expected_updated_at: '2026-03-02T10:00:00.123456+00:00' });
+    await saveLog(client, { ...input, expectedUpdatedAt: '-infinity' });
+    expect(m.rpc.mock.calls[1]![1]).toMatchObject({ p_expected_updated_at: '-infinity' });
   });
 
   it('passes userId and texts through', async () => {
@@ -97,6 +107,7 @@ describe('parseRpcError', () => {
     expect(parseRpcError({ message: 'x', details: 'FORBIDDEN' })).toBe('FORBIDDEN');
     expect(parseRpcError({ message: 'x', hint: 'FUTURE_DATE' })).toBe('FUTURE_DATE');
     expect(parseRpcError({ message: 'HABIT_HAS_LOGS' })).toBe('HABIT_HAS_LOGS');
+    expect(parseRpcError({ message: 'LOG_CHANGED', code: '22023' })).toBe('LOG_CHANGED');
     expect(parseRpcError({ message: 'NOT_FORBIDDEN_AT_ALL_X' })).toBe('UNKNOWN');
   });
   it('accepts an Error instance', () => {

@@ -310,6 +310,8 @@ export const ar = {
     MISSING_ENTRY: 'بقي ورد بلا حالة. حدّد حالة كل ورد ثم احفظ.',
     // Raised only when the admin deletes a habit (dashboard); listed so every code has a message.
     HABIT_HAS_LOGS: 'تعذّر الحفظ، أعد المحاولة.',
+    // QA-05: another tab or device saved this log after this screen loaded it.
+    LOG_CHANGED: 'حُفظ هذا السجلّ من جهاز أو تبويب آخر بعد أن فتحته. أعد التحميل لترى آخر نسخة، ثم احفظ.',
     UNKNOWN: 'تعذّر الحفظ، تحقّق من الاتصال وأعد المحاولة.',
   },
 } as const;

@@ -42,6 +42,8 @@ export const RPC_ERROR_CODES = [
   'MISSING_ENTRY',
   // A habit or checklist item that a log refers to cannot be deleted (0009, archive it instead).
   'HABIT_HAS_LOGS',
+  // save_log was given the version the client loaded and the stored log is newer (0020, QA-05).
+  'LOG_CHANGED',
 ] as const;
 
 export type RpcErrorCode = (typeof RPC_ERROR_CODES)[number];

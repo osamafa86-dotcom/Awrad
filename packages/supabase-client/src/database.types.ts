@@ -806,6 +806,7 @@ export type Database = {
       save_log: {
         Args: {
           p_entries: Json;
+          p_expected_updated_at?: string;
           p_note?: string;
           p_period: Database['public']['Enums']['habit_frequency'];
           p_period_start: string;

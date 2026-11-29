@@ -41,13 +41,16 @@ describe('saveLogSchema', () => {
     expect(saveLogSchema.safeParse({ ...valid, period: 'monthly' }).success).toBe(false);
     expect(saveLogSchema.safeParse({ ...valid, entries: [{ habitId, status: 'skipped' }] }).success).toBe(false);
     expect(saveLogSchema.safeParse({ ...valid, note: 'x'.repeat(2001) }).success).toBe(false);
+    expect(saveLogSchema.safeParse({ ...valid, expectedUpdatedAt: 42 }).success).toBe(false);
   });
 });
 
 describe('RPC_ERROR_CODES', () => {
-  test('lists the ten codes', () => {
-    expect(RPC_ERROR_CODES).toHaveLength(10);
+  test('lists the eleven codes', () => {
+    expect(RPC_ERROR_CODES).toHaveLength(11);
     expect(RPC_ERROR_CODES).toContain('MISSING_ENTRY');
     expect(RPC_ERROR_CODES).toContain('HABIT_HAS_LOGS');
+    // QA-05 (0020): a save over a version of the log this device never loaded.
+    expect(RPC_ERROR_CODES).toContain('LOG_CHANGED');
   });
 });

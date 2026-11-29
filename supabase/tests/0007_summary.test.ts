@@ -401,6 +401,15 @@ describe('0007_summary: v_day_status', () => {
 });
 
 describe('0007_summary: get_calendar', () => {
+  // Since 0021 the calendar starts at joined_at (0021_calendar_from_joined.test.ts); these cases cover the full
+  // range, so p1 joined well before it here.
+  beforeAll(async () => {
+    await db.query(`update profiles set joined_at = '2026-09-01' where id = $1`, [fx.p1]);
+  });
+  afterAll(async () => {
+    await db.query(`update profiles set joined_at = '2026-11-01' where id = $1`, [fx.p1]);
+  });
+
   test('get_calendar fills 30 days with missing', async () => {
     await loader.saveState(fx.p1, '2026-11-10', 'achieved', TODAY);
     await loader.saveState(fx.p1, '2026-11-20', 'failed', TODAY);

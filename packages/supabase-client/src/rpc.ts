@@ -48,6 +48,7 @@ export async function saveLog(
       p_review_text: nul(input.reviewText),
       p_support_request_text: nul(input.supportRequestText),
       p_user_id: nul(userId),
+      p_expected_updated_at: nul(input.expectedUpdatedAt),
     }),
   );
   if (error) throw error;

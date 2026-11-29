@@ -27,6 +27,11 @@ export const saveLogSchema = z.object({
   note: text.optional(),
   reviewText: text.optional(),
   supportRequestText: text.optional(),
+  /**
+   * Optimistic concurrency (0020, QA-05): the `logs.updated_at` this client loaded, sent back verbatim (never
+   * through `Date`, which drops the microseconds), or `'-infinity'` when it found no log. Absent = no check.
+   */
+  expectedUpdatedAt: z.string().min(1).optional(),
 });
 
 export type SaveLogInput = z.infer<typeof saveLogSchema>;
