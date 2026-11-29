@@ -11,6 +11,7 @@ import { shiftMonth } from '../lib/month';
 import { useTheme } from '../lib/theme';
 import { ar } from '../messages/ar';
 import { localToday } from '../lib/clock';
+import { contentColumn, headingLevel } from '../lib/web';
 import { Button } from './Button';
 import { EmptyState } from './EmptyState';
 import { HabitBar } from './HabitBar';
@@ -127,18 +128,26 @@ export function SummaryView() {
     return (
       <>
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.s12 }}>
-          <StatCard testID="stat-days" label={ar.summary.stats.daysLogged} value={String(data.daysLogged)} />
+          <StatCard
+            testID="stat-days"
+            label={ar.summary.stats.daysLogged}
+            value={String(data.daysLogged)}
+          />
           <StatCard
             testID="stat-completion"
             label={ar.summary.stats.completion}
             value={pct(data.completionPct)}
-            spokenValue={data.completionPct === null ? undefined : `${Math.round(data.completionPct)}%`}
+            spokenValue={
+              data.completionPct === null ? undefined : `${Math.round(data.completionPct)}%`
+            }
           />
           <StatCard
             testID="stat-attendance"
             label={ar.summary.stats.attendance}
             value={pct(data.attendancePct)}
-            spokenValue={data.attendancePct === null ? undefined : `${Math.round(data.attendancePct)}%`}
+            spokenValue={
+              data.attendancePct === null ? undefined : `${Math.round(data.attendancePct)}%`
+            }
           />
           <StatCard
             testID="stat-longest-streak"
@@ -166,11 +175,20 @@ export function SummaryView() {
               backgroundColor: colors.bgSurface,
             }}
           >
-            <Text accessibilityRole="header" style={[type.titleMd, { color: colors.textPrimary }]}>
+            <Text
+              accessibilityRole="header"
+              {...headingLevel(2)}
+              style={[type.titleMd, { color: colors.textPrimary }]}
+            >
               {ar.summary.habitsTitle}
             </Text>
             {data.perHabit.map((h) => (
-              <HabitBar key={h.habitId} testID={`habit-bar-${h.slug}`} name={h.name} pct={h.completionPct} />
+              <HabitBar
+                key={h.habitId}
+                testID={`habit-bar-${h.slug}`}
+                name={h.name}
+                pct={h.completionPct}
+              />
             ))}
           </View>
         ) : null}
@@ -184,12 +202,28 @@ export function SummaryView() {
   })();
 
   return (
-    <SafeAreaView edges={['top', 'left', 'right']} style={{ flex: 1, backgroundColor: colors.bgCanvas }}>
+    <SafeAreaView
+      edges={['top', 'left', 'right']}
+      style={{ flex: 1, backgroundColor: colors.bgCanvas }}
+    >
       <ScrollView
         testID="summary-scroll"
-        contentContainerStyle={{ padding: space.s16, gap: space.s16, paddingBottom: space.s32 }}
+        role="main"
+        contentContainerStyle={[
+          contentColumn,
+          { padding: space.s16, gap: space.s16, paddingBottom: space.s32 },
+        ]}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} />}
       >
+        {/* QA-32: the screen's title, as on السجلّ and الإعدادات. */}
+        <Text
+          testID="summary-title"
+          accessibilityRole="header"
+          {...headingLevel(1)}
+          style={[type.displayTitle, { color: colors.textPrimary }]}
+        >
+          {ar.tabs.summary}
+        </Text>
         <RangeTabs value={range} onChange={setRange} />
         {errorBanner}
         {body}
@@ -207,7 +241,9 @@ export function SummaryView() {
             />
             {calendar.error ? (
               <View style={{ gap: space.s8, alignItems: 'center' }}>
-                <Text style={[type.bodyMd, { color: colors.statusNotdone }]}>{ar.summary.calendarFailed}</Text>
+                <Text style={[type.bodyMd, { color: colors.statusNotdone }]}>
+                  {ar.summary.calendarFailed}
+                </Text>
                 <Button
                   label={ar.common.retry}
                   variant="secondary"
@@ -223,4 +259,3 @@ export function SummaryView() {
     </SafeAreaView>
   );
 }
-

@@ -16,7 +16,7 @@ export interface HistoryRowProps {
   stateLabel?: string;
   /** Still open for editing (BR-05/BR-06): false shows the lock. */
   editable: boolean;
-  /** Show the «قابل للتعديل» badge (editable rows other than today). */
+  /** Show the «قابل للتعديل» badge (every editable row, today included: QA-08). */
   showEditableBadge?: boolean;
   onPress(): void;
   testID?: string;

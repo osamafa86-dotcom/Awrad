@@ -16,9 +16,16 @@ jest.mock('../src/lib/supabase', () => ({
 jest.mock('../src/hooks/SessionProvider', () => ({
   useAppSession: () => {
     const f = jest.requireActual('./helpers/today-fixture');
-    return { session: { user: { id: f.USER_ID } }, profile: f.fakeProfile, loading: false, error: null };
+    return {
+      session: { user: { id: f.USER_ID } },
+      profile: { ...f.fakeProfile, joined_at: mockJoinedAt.value },
+      loading: false,
+      error: null,
+    };
   },
 }));
+/** The student's joined_at (QA-12); null = unknown. */
+const mockJoinedAt: { value: string | null } = { value: null };
 const mockGetSummary = jest.fn();
 const mockGetCalendar = jest.fn();
 jest.mock('@awrad/supabase-client', () => ({
@@ -316,5 +323,44 @@ describe('summary screen — empty and error', () => {
     await fireEvent.press(screen.getByRole('button', { name: ar.common.retry }));
     await screen.findByTestId('stat-days');
     expect(mockGetSummary).toHaveBeenCalledTimes(2);
+  });
+});
+
+// QA-12: get_calendar (0021) returns nothing before joined_at; those days are plain numbers, not «غير مسجَّل».
+describe('summary calendar — before the student joined, and the legend', () => {
+  afterEach(() => {
+    mockJoinedAt.value = null;
+  });
+
+  test('days before joined_at are plain numbers labelled «قبل الانضمام»; from joined_at a missing day is «غير مسجَّل»', async () => {
+    mockJoinedAt.value = '2026-11-16';
+    mockGetCalendar.mockResolvedValue([
+      { date: '2026-11-16', state: 'missing', completionPct: null },
+      { date: '2026-11-20', state: 'achieved', completionPct: 100 },
+    ]);
+    await renderSummary();
+    const cell = async (label: string) => within(await screen.findByLabelText(label));
+    expect((await cell(`5 نوفمبر: ${ar.summary.beforeJoin}`)).getByTestId('cell-future')).toBeTruthy();
+    expect((await cell(`15 نوفمبر: ${ar.summary.beforeJoin}`)).queryByTestId('cell-missing-dot')).toBeNull();
+    expect((await cell('16 نوفمبر: غير مسجَّل')).getByTestId('cell-missing-dot')).toBeTruthy();
+    expect((await cell('17 نوفمبر: غير مسجَّل')).getByTestId('cell-missing-dot')).toBeTruthy();
+    expect((await cell('20 نوفمبر: مُنجَز')).getByTestId('cell-achieved')).toBeTruthy();
+  });
+
+  test('QA-11: a legend of the four shapes sits under the calendar, hidden from screen readers', async () => {
+    mockGetCalendar.mockResolvedValue([]);
+    await renderSummary();
+    const legend = await screen.findByTestId('calendar-legend', { includeHiddenElements: true });
+    for (const label of [ar.summary.state.achieved, ar.summary.state.failed, ar.summary.state.neutral, ar.summary.state.missing]) {
+      expect(within(legend).getByText(label, { includeHiddenElements: true })).toBeTruthy();
+    }
+    expect(legend.props.importantForAccessibility).toBe('no-hide-descendants');
+    expect(legend.props.accessibilityElementsHidden).toBe(true);
+  });
+
+  test('QA-32: the screen has its title, «ملخّصي»', async () => {
+    mockGetCalendar.mockResolvedValue([]);
+    await renderSummary();
+    expect(await screen.findByRole('header', { name: ar.tabs.summary })).toBeTruthy();
   });
 });

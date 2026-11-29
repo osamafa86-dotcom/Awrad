@@ -1,9 +1,20 @@
-import { ActivityIndicator, ScrollView, Text, View } from 'react-native';
+import { useEffect, useRef } from 'react';
+import {
+  ActivityIndicator,
+  ScrollView,
+  Text,
+  View,
+  useWindowDimensions,
+  type ScrollViewInstance,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useWeeklyScreen } from '../hooks/useWeeklyScreen';
+import { formatDayMonth } from '../lib/format';
+import { COMPACT_HEIGHT, errorMessage, saveBarLine } from '../lib/saveOutcome';
 import { useTheme } from '../lib/theme';
 import { entryFor } from '../lib/today';
+import { contentColumn } from '../lib/web';
 import { ar } from '../messages/ar';
 import { Button } from './Button';
 import { DayStatusBanner } from './DayStatusBanner';
@@ -24,6 +35,14 @@ export interface WeeklyViewProps {
 export function WeeklyView({ weekStart, readOnly = false }: WeeklyViewProps = {}) {
   const s = useWeeklyScreen({ weekStart, readOnly });
   const { colors, radius, space, type } = useTheme();
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  const compact = useWindowDimensions().height < COMPACT_HEIGHT;
+
+  // QA-03: bring a failed save's banner and its action into view.
+  const failed = s.banner?.kind === 'error' ? s.banner : null;
+  useEffect(() => {
+    if (failed) scrollRef.current?.scrollTo({ y: 0, animated: true });
+  }, [failed]);
 
   const body = (() => {
     if (s.loading) {
@@ -119,91 +138,108 @@ export function WeeklyView({ weekStart, readOnly = false }: WeeklyViewProps = {}
   const banner = readOnly ? (
     <DayStatusBanner period="weekly" state="readOnly" />
   ) : s.banner?.kind === 'error' ? (
-      <DayStatusBanner
-        state="error"
-        message={
-          s.banner.draftKept
-            ? `${ar.errors[s.banner.code]} ${ar.today.banner.draftKept}`
-            : ar.errors[s.banner.code]
-        }
-        offline={s.banner.code === 'UNKNOWN'}
-        onRetry={s.canSave ? () => void s.save() : undefined}
-      />
-    ) : s.banner ? (
-      <DayStatusBanner
-        period="weekly"
-        state={s.banner.kind}
-        completionPct={s.banner.completionPct}
-        remaining={s.banner.remaining}
-      />
-    ) : s.draftRestored ? (
-      <DayStatusBanner period="weekly" state="draft" />
-    ) : null;
+    <DayStatusBanner
+      state="error"
+      message={errorMessage(s.banner)}
+      offline={s.banner.code === 'UNKNOWN'}
+      {...(s.banner.code === 'LOG_CHANGED'
+        ? { onRetry: () => void s.reload(), actionLabel: ar.today.banner.reload }
+        : { onRetry: s.canSave ? () => void s.save() : undefined })}
+    />
+  ) : s.banner ? (
+    <DayStatusBanner
+      period="weekly"
+      state={s.banner.kind}
+      completionPct={s.banner.completionPct}
+      remaining={s.banner.remaining}
+    />
+  ) : s.draftRestored ? (
+    <DayStatusBanner period="weekly" state="draft" />
+  ) : null;
 
   const showSaveBar = !readOnly && !s.loading && !s.loadError && s.habits.length > 0;
+  const line = saveBarLine(
+    s.banner,
+    'weekly',
+    s.missingHabit ? ar.weekly.missingStatus(s.missingHabit.name) : ar.weekly.allSpecified,
+  );
+  const saveBar = showSaveBar ? (
+    <SaveBar
+      saveLabel={ar.weekly.save}
+      canSave={s.canSave}
+      saving={s.saving}
+      onSave={() => void s.save()}
+      onMarkAllDone={s.markAllDone}
+      reason={line.text}
+      reasonIsError={line.error}
+      inline={compact}
+    />
+  ) : null;
 
   return (
     <SafeAreaView
       edges={['top', 'left', 'right']}
       style={{ flex: 1, backgroundColor: colors.bgCanvas }}
     >
-      <ScrollView
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ padding: space.s16, gap: space.s16, paddingBottom: space.s32 }}
-      >
-        {s.week ? (
-          <WeekHeader
-            weekStart={s.week.weekStart}
-            weekEnd={s.week.weekEnd}
-            hijriAdjustment={s.settings.hijriAdjustment}
-            canPrev={s.canPrev}
-            canNext={s.canNext}
-            hideNav={weekStart !== undefined}
-            onPrev={s.goPrev}
-            onNext={s.goNext}
-          />
-        ) : null}
-        {s.showLastWeekBanner ? (
-          <View
-            style={{
-              gap: space.s12,
-              padding: space.s16,
-              borderRadius: radius.lg,
-              backgroundColor: colors.actionPrimaryTint,
-            }}
-          >
-            <View style={{ gap: space.s4 }}>
-              <Text style={[type.titleMd, { color: colors.textPrimary }]}>
-                {ar.weekly.lastWeek.title}
-              </Text>
-              <Text style={[type.bodySm, { color: colors.textSecondary }]}>
-                {ar.weekly.lastWeek.body}
-              </Text>
-            </View>
-            <Button
-              label={ar.weekly.lastWeek.action}
-              variant="secondary"
-              size="md"
-              fullWidth={false}
-              onPress={s.goPrev}
+      <View role="main" style={{ flex: 1 }}>
+        <ScrollView
+          ref={scrollRef}
+          testID="weekly-scroll"
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={[
+            contentColumn,
+            { padding: space.s16, gap: space.s16, paddingBottom: space.s32 },
+          ]}
+        >
+          {s.week ? (
+            <WeekHeader
+              weekStart={s.week.weekStart}
+              weekEnd={s.week.weekEnd}
+              hijriAdjustment={s.settings.hijriAdjustment}
+              canPrev={s.canPrev}
+              canNext={s.canNext}
+              hideNav={weekStart !== undefined}
+              onPrev={s.goPrev}
+              onNext={s.goNext}
             />
-          </View>
-        ) : null}
-        {banner}
-        {body}
-      </ScrollView>
-      {showSaveBar ? (
-        <SaveBar
-          saveLabel={ar.weekly.save}
-          canSave={s.canSave}
-          saving={s.saving}
-          onSave={() => void s.save()}
-          onMarkAllDone={s.markAllDone}
-          reason={
-            s.missingHabit ? ar.weekly.missingStatus(s.missingHabit.name) : ar.weekly.allSpecified
-          }
-        />
-      ) : null}
+          ) : null}
+          {s.showLastWeekBanner && s.lastWeek ? (
+            <View
+              style={{
+                gap: space.s12,
+                padding: space.s16,
+                borderRadius: radius.lg,
+                backgroundColor: colors.actionPrimaryTint,
+              }}
+            >
+              <View style={{ gap: space.s4 }}>
+                <Text
+                  testID="last-week-title"
+                  style={[type.titleMd, { color: colors.textPrimary }]}
+                >
+                  {ar.weekly.lastWeek.titleFor(
+                    `${formatDayMonth(s.lastWeek.weekStart)} – ${formatDayMonth(s.lastWeek.weekEnd)}`,
+                  )}
+                </Text>
+                <Text style={[type.bodySm, { color: colors.textSecondary }]}>
+                  {ar.weekly.lastWeek.body}
+                </Text>
+              </View>
+              <Button
+                label={ar.weekly.lastWeek.action}
+                variant="secondary"
+                size="md"
+                fullWidth={false}
+                onPress={s.goPrev}
+              />
+            </View>
+          ) : null}
+          {banner}
+          {body}
+          {compact ? saveBar : null}
+        </ScrollView>
+        {compact ? null : saveBar}
+      </View>
     </SafeAreaView>
   );
 }

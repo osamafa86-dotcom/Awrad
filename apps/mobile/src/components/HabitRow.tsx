@@ -2,6 +2,7 @@ import type { EntryStatus, HabitDef } from '@awrad/domain';
 import { Text, View } from 'react-native';
 
 import { useTheme } from '../lib/theme';
+import { headingLevel } from '../lib/web';
 import type { HabitEntryState } from '../lib/today';
 import { HabitMark } from './HabitMark';
 import { Tristate } from './Tristate';
@@ -28,7 +29,11 @@ export function HabitTitle({
         <HabitMark status={status} />
       </View>
       <View style={{ flex: 1, gap: space.s2 }}>
-        <Text accessibilityRole="header" style={[type.titleMd, { color: colors.textPrimary }]}>
+        <Text
+          accessibilityRole="header"
+          {...headingLevel(2)}
+          style={[type.titleMd, { color: colors.textPrimary }]}
+        >
           {habit.name}
         </Text>
         {habit.targetText ? (

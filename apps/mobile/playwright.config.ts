@@ -4,7 +4,9 @@ import { defineConfig } from '@playwright/test';
 // EXPO_PUBLIC_PREVIEW=1, fake data client, /__preview/* routes). CI exports in its own step and sets
 // E2E_SKIP_EXPORT=1; locally the web server command exports first.
 const PORT = 4173;
-const serve = `pnpm exec serve dist -l ${PORT} --no-port-switching`;
+// e2e/serve.json mirrors the Caddy template's /log/<period>/<date> rewrite (QA-15), so a direct load of a past day
+// gets its own exported page.
+const serve = `pnpm exec serve dist -l ${PORT} --no-port-switching -c ../e2e/serve.json`;
 const command = process.env.E2E_SKIP_EXPORT === '1' ? serve : `pnpm exec expo export -p web && ${serve}`;
 
 const phone = { viewport: { width: 390, height: 844 }, locale: 'ar' } as const;

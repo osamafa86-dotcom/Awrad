@@ -13,6 +13,8 @@ export interface CalendarCellProps {
   isToday: boolean;
   isFuture: boolean;
   completionPct: number | null;
+  /** Before the student joined (QA-12): drawn like a future day, labelled «قبل الانضمام». */
+  isBeforeJoin?: boolean;
 }
 
 const RING = 40;
@@ -24,12 +26,22 @@ const HATCH_STEP = 8;
  * achieved = filled square · failed = outlined square with diagonal hatch · neutral = grey outline ·
  * missing = number with a dot · future = dimmed number. Today = a ring around any of them.
  */
-export function CalendarCell({ day, state, isToday, isFuture, completionPct }: CalendarCellProps) {
+export function CalendarCell({
+  day,
+  state,
+  isToday,
+  isFuture,
+  completionPct,
+  isBeforeJoin = false,
+}: CalendarCellProps) {
   const { colors, radius, type } = useTheme();
   const number = Number(day.slice(8, 10));
-  const shown: DayState | 'future' = isFuture ? 'future' : state;
-  const stateLabel = ar.summary.state[shown];
-  const label = ar.summary.cellLabel(formatDayMonth(day), isToday ? ar.summary.todaySuffix(stateLabel) : stateLabel);
+  const shown: DayState | 'future' = isFuture || isBeforeJoin ? 'future' : state;
+  const stateLabel = isBeforeJoin && !isFuture ? ar.summary.beforeJoin : ar.summary.state[shown];
+  const label = ar.summary.cellLabel(
+    formatDayMonth(day),
+    isToday ? ar.summary.todaySuffix(stateLabel) : stateLabel,
+  );
 
   const box = {
     width: BOX,
@@ -57,7 +69,12 @@ export function CalendarCell({ day, state, isToday, isFuture, completionPct }: C
           testID="cell-failed-hatch"
           style={[box, { borderWidth: 1, borderColor: colors.statusDoneHatch, overflow: 'hidden' }]}
         >
-          <Svg width={BOX} height={BOX} viewBox={`0 0 ${BOX} ${BOX}`} style={{ position: 'absolute' }}>
+          <Svg
+            width={BOX}
+            height={BOX}
+            viewBox={`0 0 ${BOX} ${BOX}`}
+            style={{ position: 'absolute' }}
+          >
             {Array.from({ length: Math.ceil((BOX * 2) / HATCH_STEP) }, (_, i) => {
               const o = i * HATCH_STEP;
               return (
@@ -79,7 +96,10 @@ export function CalendarCell({ day, state, isToday, isFuture, completionPct }: C
       break;
     case 'neutral':
       marker = (
-        <View testID="cell-neutral" style={[box, { borderWidth: 1.5, borderColor: colors.statusNeutral }]}>
+        <View
+          testID="cell-neutral"
+          style={[box, { borderWidth: 1.5, borderColor: colors.statusNeutral }]}
+        >
           {numberText(colors.textSecondary)}
         </View>
       );

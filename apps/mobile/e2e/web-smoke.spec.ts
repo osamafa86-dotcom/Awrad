@@ -179,3 +179,196 @@ test.describe('accessibility (axe)', () => {
     });
   }
 });
+
+// ───────────────────────── QA staging fixes (2026-11-29) ─────────────────────────
+
+/** The element's own box (DOMRect, physical axes: `x` = its left edge, `x2` = its right edge). */
+async function rectOf(locator: Locator) {
+  return locator.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return { top: r.top, bottom: r.bottom, x: r.x, x2: r.x + r.width, width: r.width, height: r.height };
+  });
+}
+
+// QA-02: the labels under the tab icons were cut in half (a 10 px box for 13/20 text) on every phone width.
+test.describe('tab bar labels are whole (QA-02)', () => {
+  for (const viewport of [
+    { width: 320, height: 568 },
+    { width: 360, height: 740 },
+    { width: 390, height: 844 },
+  ]) {
+    test(`at ${viewport.width}×${viewport.height}`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await page.goto('/today');
+      await expect(visibleTestId(page, 'date-header-title')).toBeVisible();
+      for (const name of Object.values(ar.tabs)) {
+        const label = page.getByText(name, { exact: true }).filter({ visible: true }).last();
+        await expect(label).toBeVisible();
+        const box = await label.evaluate((el) => ({
+          scrollHeight: el.scrollHeight,
+          clientHeight: el.clientHeight,
+          bottom: el.getBoundingClientRect().bottom,
+        }));
+        expect(box.scrollHeight, `${name} label is clipped`).toBeLessThanOrEqual(box.clientHeight);
+        expect(box.clientHeight, `${name} label box`).toBeGreaterThanOrEqual(18);
+        expect(box.bottom, `${name} label below the screen`).toBeLessThanOrEqual(viewport.height);
+      }
+      if (viewport.width === 390) {
+        await page.screenshot({
+          path: path.join(SCREENSHOTS, `tab-bar-${test.info().project.name.replace('mobile-', '')}.png`),
+          clip: { x: 0, y: viewport.height - 90, width: viewport.width, height: 90 },
+        });
+      }
+    });
+  }
+});
+
+// QA-07 / QA-18: on web each switch was two focusable role=switch nodes (the first unnamed), with its thumb
+// floating outside the track.
+test('settings switches: one named switch each, thumb on the track, on and off (QA-07, QA-18)', async ({ page }) => {
+  await page.goto('/__preview/settings');
+  await expect(page.getByText(ar.settings.dailyReminder, { exact: true }).filter({ visible: true }).first()).toBeVisible();
+  const switches = page.getByRole('switch').filter({ visible: true });
+  await expect(switches).toHaveCount(2);
+  await expect(switches.nth(0)).toHaveAccessibleName(ar.settings.dailyReminder);
+  await expect(switches.nth(1)).toHaveAccessibleName(ar.settings.weeklyReminder);
+  // Only the inputs take focus: one tab stop per switch.
+  const focusableSwitchNodes = await page.evaluate(
+    () =>
+      Array.from(document.querySelectorAll('[role="switch"]')).filter((el) => {
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 && (el as HTMLElement).tabIndex >= 0;
+      }).length,
+  );
+  expect(focusableSwitchNodes).toBe(2);
+
+  const thumbOnTrack = async (index: number) => {
+    const input = switches.nth(index);
+    const [track, thumb, root] = await input.evaluate((el) => {
+      const parent = el.parentElement!;
+      const kids = Array.from(parent.children) as HTMLElement[];
+      const box = (n: Element) => {
+        const r = n.getBoundingClientRect();
+        return { top: r.top, bottom: r.bottom, x: r.x, x2: r.x + r.width };
+      };
+      return [box(kids[0]!), box(kids[1]!), box(parent)];
+    });
+    expect(thumb.x).toBeGreaterThanOrEqual(root.x - 1);
+    expect(thumb.x2).toBeLessThanOrEqual(root.x2 + 1);
+    expect(thumb.top).toBeGreaterThanOrEqual(root.top - 1);
+    expect(thumb.bottom).toBeLessThanOrEqual(root.bottom + 1);
+    const middle = (thumb.top + thumb.bottom) / 2;
+    expect(middle).toBeGreaterThan(track.top);
+    expect(middle).toBeLessThan(track.bottom);
+    return { thumb, root };
+  };
+  await expect(switches.nth(1)).toBeChecked();
+  const on = await thumbOnTrack(1);
+  await switches.nth(1).click();
+  await expect(switches.nth(1)).not.toBeChecked();
+  // RTL mirrors the switch: on = thumb at the end side (screen left), off = at the start side (after 0.1 s).
+  await expect.poll(async () => (await thumbOnTrack(1)).thumb.x - on.thumb.x).toBeGreaterThan(10);
+  expect(on.thumb.x).toBeLessThanOrEqual(on.root.x + 1);
+});
+
+// QA-03: «حُفظ ✓ …» used to appear at the top of the list, off-screen when the student saved from the bottom.
+test('saving from the bottom shows the outcome on screen (QA-03)', async ({ page }) => {
+  await page.goto('/__preview/today');
+  await expect(visibleTestId(page, 'date-header-title')).toBeVisible();
+  await page.getByRole('button', { name: ar.today.markAllDone }).filter({ visible: true }).click();
+  const note = page.getByLabel(ar.today.noteLabel, { exact: true }).filter({ visible: true });
+  await note.scrollIntoViewIfNeeded();
+  await expect(visibleTestId(page, 'date-header-title')).not.toBeInViewport();
+  await page.getByRole('button', { name: ar.today.save }).filter({ visible: true }).click();
+  const line = visibleTestId(page, 'save-bar-reason');
+  await expect(line).toHaveText(ar.today.banner.achieved, { timeout: 1000 });
+  await expect(line).toBeInViewport();
+});
+
+// QA-06: Space did nothing on a radio or a checkbox, the arrows did nothing, and every radio was a tab stop.
+test('keyboard: one tab stop per radiogroup, Space selects, arrows move, Space ticks a checkbox (QA-06)', async ({ page }) => {
+  await page.goto('/__preview/today');
+  await expect(visibleTestId(page, 'date-header-title')).toBeVisible();
+  const groups = page.getByRole('radiogroup').filter({ visible: true });
+  const count = await groups.count();
+  expect(count).toBeGreaterThan(0);
+  for (let i = 0; i < count; i += 1) {
+    await expect(groups.nth(i).locator('[tabindex="0"]')).toHaveCount(1);
+  }
+  const group = groups.first();
+  const radios = group.getByRole('radio');
+  await group.locator('[tabindex="0"]').focus();
+  // Space selects the focused option.
+  const focusedIndex = await radios.evaluateAll((els) => els.findIndex((el) => el === document.activeElement));
+  await page.keyboard.press('Space');
+  await expect(radios.nth(focusedIndex)).toHaveAttribute('aria-checked', 'true');
+  // ArrowLeft (RTL: towards the next option) moves focus and selects it.
+  await page.keyboard.press('ArrowLeft');
+  const next = (focusedIndex + 1) % 3;
+  await expect(radios.nth(next)).toBeFocused();
+  await expect(radios.nth(next)).toHaveAttribute('aria-checked', 'true');
+  await expect(group.locator('[tabindex="0"]')).toHaveCount(1);
+  await page.keyboard.press('ArrowRight');
+  await expect(radios.nth(focusedIndex)).toHaveAttribute('aria-checked', 'true');
+
+  const box = page.getByRole('checkbox').filter({ visible: true }).first();
+  const before = await box.getAttribute('aria-checked');
+  await box.focus();
+  await page.keyboard.press('Space');
+  await expect(box).toHaveAttribute('aria-checked', before === 'true' ? 'false' : 'true');
+});
+
+// QA-19 / QA-20: visited tabs stayed in the accessibility tree; every title was an h1; «أوراد» on every route.
+test('switching tabs leaves only the active screen exposed, one h1 each, and a title per tab (QA-19, QA-20)', async ({ page }) => {
+  await page.goto('/today');
+  await expect(visibleTestId(page, 'date-header-title')).toBeVisible();
+  await expect(page).toHaveTitle(ar.app.documentTitle(ar.tabs.today));
+  await expect(page.locator('h1').filter({ visible: true })).toHaveCount(1);
+  await expect(page.getByRole('main')).toHaveCount(1);
+  await page.getByRole('tab', { name: ar.tabs.settings }).or(page.getByRole('link', { name: ar.tabs.settings })).or(page.getByRole('button', { name: ar.tabs.settings })).first().click();
+  await expect(page.getByRole('heading', { name: ar.tabs.settings, level: 1 })).toBeVisible();
+  await expect(page).toHaveTitle(ar.app.documentTitle(ar.tabs.settings));
+  await expect(page.getByRole('radio')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: ar.today.save })).toHaveCount(0);
+  await expect(page.locator('h1').filter({ visible: true })).toHaveCount(1);
+});
+
+// QA-16: at 1280 the cards, controls and «حفظ اليوم» spanned the whole width.
+test.describe('wide screen', () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+  test('the content keeps a reading width (QA-16)', async ({ page }) => {
+    await page.goto('/__preview/today');
+    await expect(visibleTestId(page, 'date-header-title')).toBeVisible();
+    const save = await rectOf(page.getByRole('button', { name: ar.today.save }).filter({ visible: true }));
+    expect(save.width).toBeLessThan(400);
+    const title = await rectOf(visibleTestId(page, 'date-header-title'));
+    expect(title.width).toBeLessThanOrEqual(720);
+  });
+});
+
+// QA-21: at 400% zoom (320×256 CSS px) the pinned bars left about 95 px for the habits.
+test.describe('400% zoom', () => {
+  test.use({ viewport: { width: 320, height: 256 } });
+  test('the SaveBar scrolls with the content (QA-21)', async ({ page }) => {
+    await page.goto('/__preview/today');
+    await expect(visibleTestId(page, 'today-scroll')).toBeVisible();
+    await expect(visibleTestId(page, 'today-scroll').getByTestId('save-bar')).toHaveCount(1);
+  });
+});
+
+// QA-15 / QA-28 / QA-31: a past day loads straight from its URL without a hydration error, the back link says
+// «رجوع», and today's streak is not shown on it.
+test('a past day opened by URL hydrates cleanly; back is «رجوع»; no current streak (QA-15, QA-28, QA-31)', async ({ page }) => {
+  const errors = trackErrors(page);
+  await page.goto('/history');
+  await expect(visibleTestId(page, 'history-row-2026-11-25')).toBeVisible();
+  await visibleTestId(page, 'history-row-2026-11-25').click();
+  await expect(page.getByRole('button', { name: ar.history.back, exact: true }).or(page.getByRole('link', { name: ar.history.back, exact: true })).first()).toBeVisible();
+  await expect(page.getByLabel(ar.today.streak(12), { exact: true })).toHaveCount(0);
+
+  await page.goto('/log/daily/2026-11-25');
+  await expect(visibleTestId(page, 'date-header-title')).toBeVisible();
+  await page.goto('/log/weekly/2026-11-15');
+  await expect(visibleTestId(page, 'week-title')).toBeVisible();
+  expect(errors.filter((e) => /418|hydrat/i.test(e))).toEqual([]);
+});

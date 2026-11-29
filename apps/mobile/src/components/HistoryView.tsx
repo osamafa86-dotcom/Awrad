@@ -11,12 +11,13 @@ import {
   type WeeklyLogRow,
 } from '../hooks/useLogList';
 import { useTheme } from '../lib/theme';
+import { contentColumn, headingLevel } from '../lib/web';
 import { ar } from '../messages/ar';
 import { Button } from './Button';
 import { EmptyState } from './EmptyState';
 import { HistoryRow } from './HistoryRow';
 import { SegmentedTabs } from './SegmentedTabs';
-import { StatusChip } from './StatusChip';
+import { StatusChip, chipLabel } from './StatusChip';
 
 type Period = 'daily' | 'weekly';
 
@@ -59,15 +60,23 @@ export function HistoryView() {
     >
       <FlatList
         testID="history-list"
+        role="main"
         data={rows}
         keyExtractor={(r) => (r.period === 'daily' ? r.date : r.weekStart)}
-        contentContainerStyle={{ padding: space.s16, gap: space.s12, paddingBottom: space.s32 }}
+        contentContainerStyle={[
+          contentColumn,
+          { padding: space.s16, gap: space.s12, paddingBottom: space.s32 },
+        ]}
         onEndReached={list.loadMore}
         onEndReachedThreshold={0.5}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} />}
         ListHeaderComponent={
           <View style={{ gap: space.s12 }}>
-            <Text accessibilityRole="header" style={[type.titleLg, { color: colors.textPrimary }]}>
+            <Text
+              accessibilityRole="header"
+              {...headingLevel(1)}
+              style={[type.titleLg, { color: colors.textPrimary }]}
+            >
               {ar.tabs.history}
             </Text>
             <SegmentedTabs<Period>
@@ -156,10 +165,15 @@ function DailyRow({ row }: { row: DailyLogRow }) {
       lockTestID={`history-lock-${row.date}`}
       primary={row.hijri}
       secondary={row.gregorian}
-      chip={row.state === 'unknown' ? undefined : <StatusChip state={row.state} />}
-      stateLabel={row.state === 'unknown' ? undefined : ar.history.chip[row.state]}
+      chip={
+        row.state === 'unknown' ? undefined : (
+          <StatusChip state={row.state} completionPct={row.completionPct} />
+        )
+      }
+      stateLabel={row.state === 'unknown' ? undefined : chipLabel(row.state, row.completionPct)}
       editable={row.editable}
-      showEditableBadge={row.editable && !row.isToday}
+      // QA-08: today is editable too, and the student guide (§6) promises the badge on every editable row.
+      showEditableBadge={row.editable}
       onPress={() => router.push(`/log/daily/${row.date}`)}
     />
   );

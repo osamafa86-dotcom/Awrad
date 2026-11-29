@@ -17,10 +17,11 @@ import { useAppSession } from './SessionProvider';
 import type { BannerState } from './useTodayScreen';
 import { useActiveHabits } from './useActiveHabits';
 import { useDraft } from './useDraft';
-import { useLog } from './useLog';
+import { logVersion, useLog } from './useLog';
 import { useSaveLog, type SaveError } from './useSaveLog';
 import { useSettings, type UseSettings } from './useSettings';
 import { useWeek, type Week } from './useWeek';
+import { useWebLifecycle } from './useWebLifecycle';
 import { addDays } from '@awrad/domain';
 
 // The habit list the payload was built from is stale: reload it (keeping the student's edits).
@@ -80,6 +81,8 @@ export interface WeeklyScreenState {
   goNext(): void;
   /** F-24: the previous week is unlogged and still within grace (shown on the current week only). */
   showLastWeekBanner: boolean;
+  /** The previous week's dates, named in that banner (QA-30). */
+  lastWeek: { weekStart: string; weekEnd: string } | null;
   habits: HabitDef[];
   loading: boolean;
   loadError: boolean;
@@ -95,6 +98,8 @@ export interface WeeklyScreenState {
   missingHabit: HabitDef | null;
   saving: boolean;
   save(): Promise<void>;
+  /** After LOG_CHANGED (QA-05): drop this device's edits and show the version saved elsewhere. */
+  reload(): Promise<void>;
   banner: BannerState | null;
   /** The edits shown came back from this device's unsaved draft (newer than any saved log): not saved yet. */
   draftRestored: boolean;
@@ -138,9 +143,9 @@ export function useWeeklyScreen({
   const saver = useSaveLog();
 
   // Local edits for the week shown, hydrated once per week (as in useTodayScreen: `dirty` = not saved yet,
-  // `restored` = hydrated from this device's draft, `savedAt` = last edit).
+  // `restored` = hydrated from this device's draft, `savedAt` = last edit, `base` = the saved version, QA-05).
   const [local, setLocal] = useState<
-    ({ weekStart: string; dirty: boolean; restored: boolean; savedAt?: string } & WeekDraft) | null
+    ({ weekStart: string; dirty: boolean; restored: boolean; savedAt?: string; base?: string } & WeekDraft) | null
   >(null);
   const [banner, setBanner] = useState<{ weekStart: string; state: BannerState } | null>(null);
 
@@ -168,9 +173,29 @@ export function useWeeklyScreen({
       dirty: fromDraft,
       restored: fromDraft,
       savedAt: fromDraft ? draft.savedAt : undefined,
+      base: logVersion(logQ.log),
       ...next,
     });
   }, [ready, weekStart, local?.weekStart, logQ.log, logQ.entries, habitsQ.habits, draftQ.draft]);
+
+  // QA-05: a newer saved version arrived (picked up on focus) and nothing here is unsaved — show it.
+  const serverVersion = logVersion(logQ.log);
+  useEffect(() => {
+    if (!ready || !weekStart || !logQ.log) return;
+    const log = logQ.log;
+    setLocal((l) =>
+      !l || l.weekStart !== weekStart || l.dirty || l.base === serverVersion
+        ? l
+        : {
+            ...l,
+            restored: false,
+            base: serverVersion,
+            entries: entriesFromLog(habitsQ.habits, logQ.entries),
+            reviewText: log.review_text ?? '',
+            supportRequestText: log.support_request_text ?? '',
+          },
+    );
+  }, [ready, weekStart, serverVersion, logQ.log, logQ.entries, habitsQ.habits]);
 
   // `setDraft` is keyed by `weekStart`: only write when `local` belongs to that same week, otherwise
   // navigating would store one week's edits under the other week's key.
@@ -202,6 +227,7 @@ export function useWeeklyScreen({
               dirty: true,
               restored: l.restored,
               savedAt: new Date().toISOString(),
+              base: l.base,
               ...fn({
                 entries: l.entries,
                 reviewText: l.reviewText,
@@ -237,12 +263,16 @@ export function useWeeklyScreen({
 
   const save = useCallback(async () => {
     if (!canSave || !weekStart || saver.saving) return;
-    const input = buildWeeklySaveInput(habits, entries, weekStart, reviewText, supportRequestText);
+    const base = current?.base;
+    const input = {
+      ...buildWeeklySaveInput(habits, entries, weekStart, reviewText, supportRequestText),
+      ...(base ? { expectedUpdatedAt: base } : {}),
+    };
     const error = await saver.save(input);
     if (error) {
       setBanner({
         weekStart,
-        state: { kind: 'error', code: error, draftKept: current?.dirty === true },
+        state: { kind: 'error', code: error, draftKept: current?.dirty === true && error !== 'LOG_CHANGED' },
       });
       if (STALE_HABIT_ERRORS.has(error)) habitsQ.refetch();
       return;
@@ -257,8 +287,9 @@ export function useWeeklyScreen({
         ? { ...l, dirty: false, restored: false }
         : { ...l };
     });
-    void logQ.refetch();
     void lastWeekQ.refetch();
+    const fresh = await logQ.refetch();
+    if (fresh) setLocal((l) => (l && l.weekStart === weekStart ? { ...l, base: logVersion(fresh) } : l));
   }, [
     canSave,
     weekStart,
@@ -287,6 +318,23 @@ export function useWeeklyScreen({
 
   const shownBanner = banner && banner.weekStart === weekStart ? banner.state : null;
 
+  const reload = useCallback(async () => {
+    if (!weekStart) return;
+    setBanner(null);
+    await draftQ.clearDraft();
+    await logQ.refetch();
+    setLocal(null);
+  }, [weekStart, draftQ, logQ]);
+
+  useWebLifecycle({
+    onFocus: () => {
+      if (!readOnly && current && !current.dirty && !saver.saving) void logQ.refetch();
+    },
+    onOnline: () => {
+      if (shownBanner?.kind === 'error' && shownBanner.code === 'UNKNOWN' && canSave) void save();
+    },
+  });
+
   return {
     settings,
     week: currentWeek.loading ? null : week,
@@ -295,6 +343,9 @@ export function useWeeklyScreen({
     goPrev,
     goNext,
     showLastWeekBanner,
+    lastWeek: currentWeek.loading
+      ? null
+      : { weekStart: previousWeek.weekStart, weekEnd: previousWeek.weekEnd },
     habits,
     loading,
     loadError: Boolean(habitsQ.error || logQ.error),
@@ -314,6 +365,7 @@ export function useWeeklyScreen({
     missingHabit,
     saving: saver.saving,
     save,
+    reload,
     banner: shownBanner,
     draftRestored: current?.restored === true && current.dirty,
   };

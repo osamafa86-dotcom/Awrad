@@ -10,6 +10,13 @@ import { ar } from '../messages/ar';
 
 export type ChipState = 'achieved' | 'failed' | 'neutral' | 'missing';
 
+/** The chip's text: a failed day says how much of it was done (QA-29), «أُنجز 63%», when known. */
+export function chipLabel(state: ChipState, completionPct?: number | null): string {
+  return state === 'failed' && completionPct !== null && completionPct !== undefined
+    ? ar.history.failedPct(completionPct)
+    : ar.history.chip[state];
+}
+
 const ICONS: Record<ChipState, LucideIcon> = {
   achieved: Check,
   failed: Slash,
@@ -22,10 +29,10 @@ const ICONS: Record<ChipState, LucideIcon> = {
  * achieved = filled + check · failed = solid outline + slash · neutral = grey outline + dash ·
  * missing = dotted outline. Gold is for completion marks only, so «مُنجَز» uses the done tokens.
  */
-export function StatusChip({ state }: { state: ChipState }) {
+export function StatusChip({ state, completionPct }: { state: ChipState; completionPct?: number | null }) {
   const { colors, radius, space, type } = useTheme();
   const Icon = ICONS[state];
-  const label = ar.history.chip[state];
+  const label = chipLabel(state, completionPct);
 
   const look = {
     achieved: { bg: colors.statusDoneFill, fg: colors.textOnPrimary, border: colors.statusDoneFill, style: 'solid' },

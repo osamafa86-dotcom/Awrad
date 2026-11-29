@@ -28,6 +28,8 @@ const mockOpenSettings = jest.fn();
 const mockGetPerms = jest.fn();
 const mockRequestPerms = jest.fn();
 const mockGetToken = jest.fn();
+const mockNavigate = jest.fn();
+jest.mock('expo-router', () => ({ router: { navigate: (...a: unknown[]) => mockNavigate(...a) } }));
 
 jest.mock('../src/lib/supabase', () => {
   const f = jest.requireActual('./helpers/today-fixture');
@@ -202,6 +204,36 @@ describe('settings — reminders', () => {
     jest.restoreAllMocks();
   });
 
+  test('QA-13: off then on restores the time chosen before, not the default', async () => {
+    mockDb.profile.reminder_time = '20:30:00';
+    await renderSettings();
+    await toggle(ar.settings.dailyReminder, false);
+    await toggle(ar.settings.dailyReminder, true);
+    expect(mockDb.profileUpdates).toEqual([{ reminder_time: null }, { reminder_time: '20:30' }]);
+    expect(screen.getByText('20:30')).toBeTruthy();
+  });
+
+  test('QA-13: a change that reached the server is acknowledged; a failed one is not', async () => {
+    await renderSettings();
+    expect(screen.queryByText(ar.settings.saved)).toBeNull();
+    await toggle(ar.settings.weeklyReminder, false);
+    expect(await screen.findByText(ar.settings.saved)).toBeTruthy();
+    expect(screen.getByTestId('settings-saved').props.accessibilityLiveRegion).toBe('polite');
+  });
+
+  test('QA-33: on web the time field takes Arabic-Indic digits («٢١:٣٠» → 21:30)', async () => {
+    jest.replaceProperty(Platform, 'OS', 'web');
+    mockDb.profile.reminder_time = '21:00:00';
+    try {
+      await renderSettings();
+      await fireEvent.changeText(screen.getByLabelText(ar.settings.reminderTime), '٢١:٣٠');
+      expect(mockDb.profileUpdates).toEqual([{ reminder_time: '21:30' }]);
+      expect(screen.queryByText(ar.settings.reminderTimeInvalid)).toBeNull();
+    } finally {
+      jest.restoreAllMocks();
+    }
+  });
+
   test('weekly toggle sends weekly_reminder', async () => {
     await renderSettings();
     await toggle(ar.settings.weeklyReminder, false);
@@ -337,12 +369,17 @@ describe('settings — timezone', () => {
   test('shows the effective zone and «افتراضي المجموعة» when null', async () => {
     await renderSettings();
     expect(screen.getByText(ar.settings.groupDefault)).toBeTruthy();
+    // QA-43: the zone the default stands for, by name, in the row and in the picker.
+    expect(screen.getByText(ar.settings.effectiveZone('الرياض'))).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: new RegExp(ar.settings.timezone) }));
+    expect(screen.getAllByText(ar.settings.effectiveZone('الرياض'))).toHaveLength(2);
   });
 
   test('choosing a zone sends it; choosing the group default sends null', async () => {
     await renderSettings();
     await fireEvent.press(screen.getByRole('button', { name: new RegExp(ar.settings.timezone) }));
-    await fireEvent.press(screen.getByRole('button', { name: 'Asia/Amman' }));
+    // QA-43: zones are named by city; the IANA id is what is stored.
+    await fireEvent.press(screen.getByRole('button', { name: 'عمّان' }));
     expect(mockDb.profileUpdates).toEqual([{ timezone: 'Asia/Amman' }]);
     await fireEvent.press(screen.getByRole('button', { name: new RegExp(ar.settings.timezone) }));
     await fireEvent.press(screen.getByRole('button', { name: ar.settings.groupDefault }));
@@ -356,7 +393,31 @@ describe('settings — about', () => {
     expect(screen.getByText('1.2.3')).toBeTruthy();
     await fireEvent.press(screen.getByRole('button', { name: new RegExp(ar.settings.privacy) }));
     expect(mockOpenURL).toHaveBeenCalledWith('http://127.0.0.1:3000/privacy');
-    expect(screen.getByText(ar.settings.supportValue)).toBeTruthy();
+  });
+
+  test('QA-34: on web the privacy page opens in a new tab, leaving the app in place', async () => {
+    jest.replaceProperty(Platform, 'OS', 'web');
+    const open = jest.fn();
+    const g = globalThis as unknown as { window?: { open?: unknown } };
+    const savedOpen = g.window?.open;
+    if (g.window) g.window.open = open;
+    try {
+      await renderSettings();
+      await fireEvent.press(screen.getByRole('button', { name: new RegExp(ar.settings.privacy) }));
+      expect(open).toHaveBeenCalledWith('http://127.0.0.1:3000/privacy', '_blank', 'noopener');
+      expect(mockOpenURL).not.toHaveBeenCalled();
+    } finally {
+      if (g.window) g.window.open = savedOpen;
+      jest.restoreAllMocks();
+    }
+  });
+
+  test('QA-10: «الدعم» is a row that opens the weekly review, where the support field is', async () => {
+    await renderSettings();
+    const row = screen.getByRole('button', { name: ar.settings.support });
+    expect(screen.getByText(ar.settings.supportHint)).toBeTruthy();
+    await fireEvent.press(row);
+    expect(mockNavigate).toHaveBeenCalledWith('/(tabs)/weekly');
   });
 
   test('privacy row is hidden when the admin URL is unset', async () => {
@@ -375,6 +436,12 @@ describe('settings — account deletion', () => {
     expect(confirm().props.accessibilityState.disabled).toBe(true);
     await fireEvent.press(confirm());
     expect(mockRequestDeletion).not.toHaveBeenCalled();
+
+    // QA-42: the sentence itself toggles the acknowledgement, like a label.
+    await fireEvent.press(screen.getByTestId('delete-ack-text'));
+    expect(sw(ar.settings.deleteAck).props.value).toBe(true);
+    await fireEvent.press(screen.getByTestId('delete-ack-text'));
+    expect(sw(ar.settings.deleteAck).props.value).toBe(false);
 
     await toggle(ar.settings.deleteAck, true);
     expect(confirm().props.accessibilityState.disabled).toBe(false);

@@ -19,6 +19,10 @@ import {
 } from './helpers/today-fixture';
 
 let mockToday = '2026-11-26';
+/** The previous week of 2026-11-24 (weeks start on Sunday): 15–21 Nov. */
+const LAST_WEEK_TITLE = ar.weekly.lastWeek.titleFor(
+  `${formatDayMonth('2026-11-15')} – ${formatDayMonth('2026-11-21')}`,
+);
 
 jest.mock('../src/lib/supabase', () => ({
   supabase: jest.requireActual('./helpers/today-fixture').fakeSupabase,
@@ -63,6 +67,12 @@ const saveButton = () => screen.getByRole('button', { name: ar.weekly.save });
 async function setAll(label: string = ar.today.tristate.done) {
   for (const h of weeklyTristateHabits) await fireEvent.press(radio(h.name, label));
 }
+/** QA-03: a save's outcome shows in the banner at the top and in the SaveBar line, which never scrolls away. */
+async function expectOutcome(text: string) {
+  await waitFor(() => expect(screen.getByTestId('save-bar-reason')).toHaveTextContent(text));
+  expect(screen.getAllByText(text)).toHaveLength(2);
+}
+
 async function pressSave() {
   await fireEvent.press(saveButton());
   await waitFor(() => expect(mockSaveLog).toHaveBeenCalled());
@@ -107,6 +117,7 @@ describe('weekly screen', () => {
       ],
       reviewText: 'أسبوع جيد',
       supportRequestText: 'أحتاج مراجعة الحفظ',
+      expectedUpdatedAt: '-infinity',
     });
   });
 
@@ -120,7 +131,7 @@ describe('weekly screen', () => {
     expect(input).not.toHaveProperty('reviewText');
     expect(input).not.toHaveProperty('supportRequestText');
     expect(input.entries as unknown[]).toHaveLength(weeklyHabits.length);
-    expect(await screen.findByText(ar.weekly.banner.failed(1))).toBeTruthy();
+    await expectOutcome(ar.weekly.banner.failed(1));
   });
 
   test('a save error shows the mapped message and keeps the draft', async () => {
@@ -209,12 +220,13 @@ describe('last-week banner (F-24)', () => {
   test('shown when previous week has no log and is within grace', async () => {
     mockToday = '2026-11-24';
     await renderWeekly();
-    expect(await screen.findByText(ar.weekly.lastWeek.title)).toBeTruthy();
+    // QA-30: the banner names the week it is about, under the current week's heading.
+    expect(await screen.findByText(LAST_WEEK_TITLE)).toBeTruthy();
   });
   test('hidden after the grace period', async () => {
     await renderWeekly();
     await waitFor(() => expect(mockFetchActiveHabits).toHaveBeenCalled());
-    expect(screen.queryByText(ar.weekly.lastWeek.title)).toBeNull();
+    expect(screen.queryByTestId('last-week-title')).toBeNull();
   });
   test('hidden when the previous week already has a log', async () => {
     mockToday = '2026-11-24';
@@ -229,7 +241,7 @@ describe('last-week banner (F-24)', () => {
     await renderWeekly();
     await waitFor(() => expect(fakeDb.calls.some((c) => c.filters.period_start === '2026-11-15')).toBe(true));
     await new Promise((r) => setTimeout(r, 0));
-    expect(screen.queryByText(ar.weekly.lastWeek.title)).toBeNull();
+    expect(screen.queryByTestId('last-week-title')).toBeNull();
   });
   test('the button navigates to the previous week', async () => {
     mockToday = '2026-11-24';
@@ -316,4 +328,11 @@ describe('WeekHeader', () => {
     expect(screen.getByText('جمادى الآخرة – رجب 1448')).toBeTruthy();
     expect(screen.getByText('الأسبوع من 6 ديسمبر إلى 12 ديسمبر')).toBeTruthy();
   });
+});
+
+// QA-09: the exclude switch of a weekly checklist speaks of the week, not of today.
+test('a weekly checklist offers «غير مطلوب هذا الأسبوع», never «غير مطلوب اليوم»', async () => {
+  await renderWeekly();
+  expect(screen.getByRole('checkbox', { name: ar.today.notRequiredThisWeek })).toBeTruthy();
+  expect(screen.queryByRole('checkbox', { name: ar.today.notRequiredToday })).toBeNull();
 });

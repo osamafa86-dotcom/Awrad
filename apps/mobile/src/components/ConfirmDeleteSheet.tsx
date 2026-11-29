@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Modal, Text, View } from 'react-native';
 
 import { useTheme } from '../lib/theme';
+import { headingLevel } from '../lib/web';
 import { ar } from '../messages/ar';
 import { Button } from './Button';
 import { Toggle } from './Toggle';
@@ -51,7 +52,7 @@ export function ConfirmDeleteSheet({ visible, onConfirm, onClose }: ConfirmDelet
             backgroundColor: colors.bgSurface,
           }}
         >
-          <Text accessibilityRole="header" style={[type.titleLg, { color: colors.textPrimary }]}>
+          <Text accessibilityRole="header" {...headingLevel(2)} style={[type.titleLg, { color: colors.textPrimary }]}>
             {ar.settings.deleteTitle}
           </Text>
           {done ? (
@@ -65,7 +66,14 @@ export function ConfirmDeleteSheet({ visible, onConfirm, onClose }: ConfirmDelet
             <>
               <Text style={[type.bodyMd, { color: colors.textSecondary }]}>{ar.settings.deleteBody}</Text>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.s12 }}>
-                <Text style={[type.bodyMd, { color: colors.textPrimary, flex: 1 }]}>{ar.settings.deleteAck}</Text>
+                {/* QA-42: the sentence toggles too, like a <label>; the switch stays the one control. */}
+                <Text
+                  testID="delete-ack-text"
+                  onPress={() => setAcknowledged((a) => !a)}
+                  style={[type.bodyMd, { color: colors.textPrimary, flex: 1 }]}
+                >
+                  {ar.settings.deleteAck}
+                </Text>
                 <Toggle value={acknowledged} onValueChange={setAcknowledged} label={ar.settings.deleteAck} />
               </View>
               {failed ? (

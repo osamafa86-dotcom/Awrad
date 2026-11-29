@@ -2,7 +2,8 @@ import { requestAccountDeletion } from '@awrad/supabase-client';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import Constants from 'expo-constants';
 import * as Linking from 'expo-linking';
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { router } from 'expo-router';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Platform, ScrollView, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -17,6 +18,8 @@ import {
 } from '../lib/notifications';
 import { supabase } from '../lib/supabase';
 import { useTheme } from '../lib/theme';
+import { zoneName } from '../lib/timezones';
+import { contentColumn, headingLevel } from '../lib/web';
 import { ar } from '../messages/ar';
 import { Button } from './Button';
 import { ConfirmDeleteSheet } from './ConfirmDeleteSheet';
@@ -27,13 +30,24 @@ import { Toggle } from './Toggle';
 
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
 const pad = (n: number) => String(n).padStart(2, '0');
+/** How long «حُفظ ✓» stays after a settings change reaches the server (QA-13). */
+const SAVED_MS = 2500;
+
+/** QA-33: the hint itself uses Arabic-Indic digits («٢٤ ساعة»), so «٢١:٣٠» (and Persian ۲۱:۳۰) is accepted. */
+export function normalizeDigits(text: string): string {
+  return text.replace(/[\u0660-\u0669\u06f0-\u06f9]/g, (d) => String(d.charCodeAt(0) & 0xf));
+}
 
 function Section({ title, children }: { title?: string; children: ReactNode }) {
   const { colors, radius, space, type } = useTheme();
   return (
     <View style={{ gap: space.s8 }}>
       {title ? (
-        <Text accessibilityRole="header" style={[type.labelMd, { color: colors.textSecondary, paddingHorizontal: space.s4 }]}>
+        <Text
+          accessibilityRole="header"
+          {...headingLevel(2)}
+          style={[type.labelMd, { color: colors.textSecondary, paddingHorizontal: space.s4 }]}
+        >
           {title}
         </Text>
       ) : null}
@@ -57,7 +71,7 @@ function WebTimeField({ value, onCommit }: { value: string; onCommit: (t: string
   const { space } = useTheme();
   const [text, setText] = useState(value);
   useEffect(() => setText(value), [value]);
-  const invalid = !TIME_RE.test(text);
+  const invalid = !TIME_RE.test(normalizeDigits(text));
   return (
     <View style={{ padding: space.s16 }}>
       <TextField
@@ -68,11 +82,21 @@ function WebTimeField({ value, onCommit }: { value: string; onCommit: (t: string
         ltr
         onChangeText={(t) => {
           setText(t);
-          if (TIME_RE.test(t) && t !== value) onCommit(t);
+          const time = normalizeDigits(t);
+          if (TIME_RE.test(time) && time !== value) onCommit(time);
         }}
       />
     </View>
   );
+}
+
+/** QA-34: on web a page outside the app opens in a new tab instead of replacing the app. */
+function openExternal(url: string): void {
+  if (Platform.OS === 'web' && typeof window !== 'undefined') {
+    window.open(url, '_blank', 'noopener');
+    return;
+  }
+  void Linking.openURL(url);
 }
 
 /** الإعدادات (F-50…F-52; DESIGN.md m24, m25, d24, w02). Data lives in the hooks; this only composes rows. */
@@ -113,8 +137,34 @@ export function SettingsView() {
     };
   }, [uid, isWeb]);
 
+  // QA-13: a change that reached the server says so for a moment, in a polite live region.
+  const [saved, setSaved] = useState(false);
+  const savedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (savedTimer.current) clearTimeout(savedTimer.current);
+    },
+    [],
+  );
   const { update } = prefs;
-  const save = useCallback((patch: ProfileSettingsPatch) => void update(patch), [update]);
+  const save = useCallback(
+    (patch: ProfileSettingsPatch) => {
+      setSaved(false);
+      void update(patch).then((ok) => {
+        if (!ok) return;
+        setSaved(true);
+        if (savedTimer.current) clearTimeout(savedTimer.current);
+        savedTimer.current = setTimeout(() => setSaved(false), SAVED_MS);
+      });
+    },
+    [update],
+  );
+
+  // QA-13: «off» is stored as no time, so remember the last one chosen; switching back on restores it.
+  const lastTime = useRef<string | null>(null);
+  useEffect(() => {
+    if (prefs.reminderTime) lastTime.current = prefs.reminderTime;
+  }, [prefs.reminderTime]);
 
   const enablePush = async () => {
     setPushAttempted(true);
@@ -182,12 +232,26 @@ export function SettingsView() {
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: colors.bgCanvas }} edges={['top']}>
-      <ScrollView contentContainerStyle={{ padding: space.s16, gap: space.s24 }}>
-        <Text accessibilityRole="header" style={[type.displayTitle, { color: colors.textPrimary }]}>
+      <ScrollView
+        role="main"
+        contentContainerStyle={[contentColumn, { padding: space.s16, gap: space.s24 }]}
+      >
+        <Text
+          accessibilityRole="header"
+          {...headingLevel(1)}
+          style={[type.displayTitle, { color: colors.textPrimary }]}
+        >
           {ar.tabs.settings}
         </Text>
 
         {prefs.error ? banner(ar.settings.saveFailed, 'error') : null}
+        <Text
+          testID="settings-saved"
+          accessibilityLiveRegion="polite"
+          style={[type.caption, { color: colors.textLink, minHeight: type.caption.lineHeight }]}
+        >
+          {saved ? ar.settings.saved : ''}
+        </Text>
 
         <Section title={ar.settings.reminders}>
           <ListRow
@@ -198,7 +262,7 @@ export function SettingsView() {
                 label={ar.settings.dailyReminder}
                 value={reminderOn}
                 onValueChange={(on) => {
-                  save({ reminder_time: on ? app.defaultReminderTime : null });
+                  save({ reminder_time: on ? (lastTime.current ?? app.defaultReminderTime) : null });
                   if (on) reminderSwitchedOn();
                 }}
               />
@@ -312,8 +376,12 @@ export function SettingsView() {
           <ListRow
             kind="chevron"
             title={ar.settings.timezone}
-            value={prefs.timezone ?? ar.settings.groupDefault}
-            subtitle={prefs.timezone === null ? effectiveZone : undefined}
+            value={prefs.timezone ? zoneName(prefs.timezone, ar.settings.zoneNames) : ar.settings.groupDefault}
+            subtitle={
+              prefs.timezone === null
+                ? ar.settings.effectiveZone(zoneName(effectiveZone, ar.settings.zoneNames))
+                : undefined
+            }
             onPress={() => setZonePicker(true)}
           />
         </Section>
@@ -324,10 +392,16 @@ export function SettingsView() {
             <ListRow
               kind="chevron"
               title={ar.settings.privacy}
-              onPress={() => void Linking.openURL(`${privacyBase}/privacy`)}
+              onPress={() => openExternal(`${privacyBase}/privacy`)}
             />
           ) : null}
-          <ListRow kind="value" title={ar.settings.support} value={ar.settings.supportValue} />
+          {/* QA-10: the in-app channel to the supervisor is the weekly review's support field. */}
+          <ListRow
+            kind="chevron"
+            title={ar.settings.support}
+            subtitle={ar.settings.supportHint}
+            onPress={() => router.navigate('/(tabs)/weekly')}
+          />
         </Section>
 
         <Section>
@@ -345,6 +419,7 @@ export function SettingsView() {
       <TimezonePicker
         visible={zonePicker}
         selected={prefs.timezone}
+        groupZone={app.groupTimezone}
         onClose={() => setZonePicker(false)}
         onSelect={(tz) => {
           setZonePicker(false);

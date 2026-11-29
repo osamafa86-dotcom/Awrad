@@ -5,6 +5,8 @@ import { Stack, ThemeProvider, useRouter } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useMemo } from 'react';
+import { Platform } from 'react-native';
+import { enableScreens } from 'react-native-screens';
 
 import { SessionProvider } from '../src/hooks/SessionProvider';
 import { fontMap } from '../src/lib/fonts';
@@ -15,6 +17,10 @@ import { ar } from '../src/messages/ar';
 
 // RTL before anything renders; keep the splash up until the Arabic fonts are ready.
 ensureRTL();
+// QA-19: react-native-screens is off on web by default, so the navigators kept every visited tab mounted as a
+// plain View behind the active one, still in the accessibility tree («حفظ اليوم» and 25 controls on الإعدادات).
+// Enabled, inactive screens are display:none and hidden.
+if (Platform.OS === 'web') enableScreens(true);
 void SplashScreen.preventAutoHideAsync();
 
 export { ErrorBoundary } from 'expo-router';

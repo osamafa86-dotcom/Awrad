@@ -3,9 +3,11 @@ import type { LucideIcon } from 'lucide-react-native';
 import Check from 'lucide-react-native/icons/check';
 import Minus from 'lucide-react-native/icons/minus';
 import X from 'lucide-react-native/icons/x';
-import { Pressable, Text, View } from 'react-native';
+import { useRef } from 'react';
+import { Pressable, Text, View, type HostInstance } from 'react-native';
 
 import { useTheme } from '../lib/theme';
+import { webOnly } from '../lib/web';
 import { ar } from '../messages/ar';
 
 export interface TristateProps {
@@ -27,9 +29,36 @@ const MIN_TOUCH = 44;
 const ICON_SIZE = 16;
 const ICON_STROKE = 2;
 
-/** DESIGN.md §6 Tristate: empty · done · not done · not required — three segments, one choice. */
+/** The keys of a radiogroup (WAI-ARIA APG); "next" is to the left in RTL. */
+const NEXT_KEYS = new Set(['ArrowLeft', 'ArrowDown']);
+const PREV_KEYS = new Set(['ArrowRight', 'ArrowUp']);
+const isSpace = (key: string) => key === ' ' || key === 'Spacebar';
+
+/**
+ * DESIGN.md §6 Tristate: empty · done · not done · not required — three segments, one choice.
+ * Keyboard on web (QA-06): one tab stop per group (the selected option, else the first), Space selects (Enter
+ * already did), the arrow keys move and select. react-native-web activates a non-button Pressable with Enter only.
+ */
 export function Tristate({ value, onChange, label, disabled = false }: TristateProps) {
   const { colors, radius, space, type } = useTheme();
+  const refs = useRef<Array<HostInstance | null>>([]);
+  const selectedIndex = OPTIONS.findIndex((o) => o.value === value);
+  const tabStop = selectedIndex === -1 ? 0 : selectedIndex;
+
+  const onKeyDown = (e: { key: string; preventDefault(): void }, index: number) => {
+    if (disabled) return;
+    if (isSpace(e.key)) {
+      e.preventDefault();
+      onChange(OPTIONS[index]!.value);
+      return;
+    }
+    const step = NEXT_KEYS.has(e.key) ? 1 : PREV_KEYS.has(e.key) ? -1 : 0;
+    if (step === 0) return;
+    e.preventDefault();
+    const next = (index + step + OPTIONS.length) % OPTIONS.length;
+    onChange(OPTIONS[next]!.value);
+    refs.current[next]?.focus();
+  };
 
   const palette = (option: EntryStatus) => {
     // Unselected segments blend into the sunken track (no background of their own).
@@ -66,12 +95,19 @@ export function Tristate({ value, onChange, label, disabled = false }: TristateP
         opacity: disabled ? 0.6 : 1,
       }}
     >
-      {OPTIONS.map(({ value: option, label: optionLabel, icon: Icon }) => {
+      {OPTIONS.map(({ value: option, label: optionLabel, icon: Icon }, index) => {
         const p = palette(option);
         const selected = value === option;
         return (
           <Pressable
             key={option}
+            ref={(el) => {
+              refs.current[index] = el;
+            }}
+            {...webOnly({
+              tabIndex: !disabled && index === tabStop ? 0 : -1,
+              onKeyDown: (e: { key: string; preventDefault(): void }) => onKeyDown(e, index),
+            })}
             accessibilityRole="radio"
             accessibilityLabel={optionLabel}
             aria-checked={selected}

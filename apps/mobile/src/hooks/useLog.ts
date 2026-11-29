@@ -28,7 +28,8 @@ export interface UseLog {
   entries: EntryInput[];
   loading: boolean;
   error: unknown;
-  refetch(): Promise<void>;
+  /** Reloads; resolves with the fresh log (null = none, or the load failed). */
+  refetch(): Promise<LogRow | null>;
 }
 
 interface Loaded {
@@ -36,6 +37,14 @@ interface Loaded {
   log: LogRow | null;
   entries: EntryInput[];
   error: unknown;
+}
+
+/**
+ * The version a save is made against (QA-05, migration 0020): the loaded log's `updated_at`, verbatim, or
+ * `'-infinity'` when there was no log. Undefined (no check) only for a row without a timestamp.
+ */
+export function logVersion(log: LogRow | null): string | undefined {
+  return log ? (log.updated_at ?? undefined) : '-infinity';
 }
 
 /** The signed-in student's log for one period, with entries and checked items, in one nested select. */
@@ -96,6 +105,7 @@ export function useLog(period: Frequency, periodStart: string | null): UseLog {
   const refetch = useCallback(async () => {
     const loaded = await fetchLog();
     if (loaded) setState(loaded);
+    return loaded?.log ?? null;
   }, [fetchLog]);
 
   const current = state && state.key === key ? state : null;

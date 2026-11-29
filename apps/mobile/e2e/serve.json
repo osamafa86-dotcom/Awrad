@@ -1,0 +1,3 @@
+{
+  "rewrites": [{ "source": "/log/:period/:date", "destination": "/log/[period]/[date].html" }]
+}

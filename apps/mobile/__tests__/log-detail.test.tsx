@@ -19,7 +19,7 @@ const mockFetchActiveHabits = jest.fn();
 jest.mock('@awrad/supabase-client', () => ({
   fetchActiveHabits: (...a: unknown[]) => mockFetchActiveHabits(...a),
   saveLog: jest.fn(),
-  getStudentSummary: jest.fn().mockResolvedValue({ currentStreak: 0 }),
+  getStudentSummary: jest.fn().mockResolvedValue({ currentStreak: 4 }),
   getCalendar: jest.fn().mockResolvedValue([]),
   parseRpcError: () => 'UNKNOWN',
 }));
@@ -73,12 +73,13 @@ describe('log detail — daily', () => {
 
 describe('log detail — deep-link validation', () => {
   test.each([
-    ['/log/daily/2026-11-27', 'a future day'],
-    ['/log/weekly/2026-11-16', 'a date that is not a week start'],
-    ['/log/weekly/2026-11-29', 'a future week'],
-  ])('%s (%s) shows the invalid message', async (url) => {
+    ['/log/daily/2026-11-27', 'a future day', ar.history.futureLog],
+    ['/log/weekly/2026-11-16', 'a date that is not a week start', ar.history.invalidLog],
+    ['/log/weekly/2026-11-29', 'a future week', ar.history.futureWeekLog],
+  ])('%s (%s) says why, with no form, and offers the way back to today (QA-27)', async (url, _what, message) => {
     await renderRouter(routes, { initialUrl: url });
-    expect(await screen.findByText(ar.history.invalidLog)).toBeTruthy();
+    expect(await screen.findByText(message)).toBeTruthy();
+    expect(screen.getByRole('button', { name: ar.history.backToToday })).toBeTruthy();
     expect(screen.queryByRole('button', { name: ar.today.save })).toBeNull();
     expect(screen.queryByRole('button', { name: ar.weekly.save })).toBeNull();
   });
@@ -113,4 +114,13 @@ describe('log detail — weekly', () => {
     expect(screen.queryByRole('button', { name: ar.weekly.prevWeek })).toBeNull();
     await waitFor(() => expect(screen.queryByRole('button', { name: ar.weekly.nextWeek })).toBeNull());
   });
+});
+
+// QA-31: a past day opened from the history list does not show today's streak.
+test('the current-streak chip shows on today only, not on a past day', async () => {
+  await open('/log/daily/2026-11-26', quran.name);
+  expect(await screen.findByLabelText(ar.today.streak(4))).toBeTruthy();
+  await open('/log/daily/2026-11-25', quran.name);
+  await waitFor(() => expect(mockFetchActiveHabits).toHaveBeenCalledWith(expect.anything(), '2026-11-25', 'daily'));
+  expect(screen.queryByLabelText(ar.today.streak(4))).toBeNull();
 });

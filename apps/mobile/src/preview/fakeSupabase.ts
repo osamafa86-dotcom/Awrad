@@ -361,13 +361,30 @@ function calendar(args: Record<string, unknown>) {
   const from = String(args.p_from);
   const to = String(args.p_to);
   const today = studentToday();
+  const joined = (fakeDb.profile?.joined_at as string | undefined) ?? null;
   const states = dayStates();
   const rows: Array<{ log_date: string; state: DayState; completion_pct: number | null }> = [];
   for (let d = from; d <= to && d <= today; d = addDays(d, 1)) {
     const s = states.get(d);
+    // 0021: a day before joined_at comes back only when it has a log.
+    if (!s && joined !== null && d < joined) continue;
     rows.push({ log_date: d, state: s?.state ?? 'missing', completion_pct: s?.completionPct ?? null });
   }
   return rows;
+}
+
+/** Strictly increasing `updated_at` values (two saves in one millisecond must still differ, as in Postgres). */
+let lastStamp = 0;
+function nextStamp(): string {
+  lastStamp = Math.max(Date.now(), lastStamp + 1);
+  return new Date(lastStamp).toISOString();
+}
+
+/** 0020: with p_expected_updated_at, a save over a version this client never loaded is refused. */
+function staleWrite(existing: FakeLogRow | undefined, expected: unknown): boolean {
+  if (expected === null || expected === undefined) return false;
+  if (!existing) return expected !== '-infinity';
+  return existing.updated_at !== expected;
 }
 
 function saveLog(args: Record<string, unknown>): string {
@@ -385,7 +402,7 @@ function saveLog(args: Record<string, unknown>): string {
     note: (args.p_note as string | null) ?? null,
     review_text: (args.p_review_text as string | null) ?? null,
     support_request_text: (args.p_support_request_text as string | null) ?? null,
-    updated_at: new Date().toISOString(),
+    updated_at: nextStamp(),
     log_entries: entries.map((e) => ({
       id: `${id}-${e.habit_id}`,
       habit_id: e.habit_id,
@@ -401,6 +418,9 @@ function saveLog(args: Record<string, unknown>): string {
 async function rpc(fn: string, args: Record<string, unknown> = {}): Promise<Result> {
   switch (fn) {
     case 'save_log':
+      if (staleWrite(findLog(args.p_period, args.p_period_start), args.p_expected_updated_at)) {
+        return fail('LOG_CHANGED');
+      }
       return ok(saveLog(args));
     case 'get_student_summary':
       return ok(studentSummary(args));

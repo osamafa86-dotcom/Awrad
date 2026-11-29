@@ -2,10 +2,11 @@ import type { HabitDef } from '@awrad/domain';
 import type { LucideIcon } from 'lucide-react-native';
 import CheckCheck from 'lucide-react-native/icons/check-check';
 import Minus from 'lucide-react-native/icons/minus';
-import { Pressable, Text, View } from 'react-native';
+import { Platform, Pressable, Text, View } from 'react-native';
 
 import { useTheme } from '../lib/theme';
 import { markStatus } from '../lib/today';
+import { webOnly } from '../lib/web';
 import { ar } from '../messages/ar';
 import { ChecklistChip } from './ChecklistChip';
 import { HabitTitle } from './HabitRow';
@@ -18,6 +19,8 @@ export interface HabitChecklistProps {
   disabled?: boolean;
 }
 
+/** 44 on web, where hitSlop does not grow the DOM box (QA-35); native keeps 32 + 6 + 6 of slop. */
+const ACTION_HEIGHT = Platform.OS === 'web' ? 44 : 32;
 const BAR_WIDTH = 64;
 const BAR_HEIGHT = 6;
 
@@ -113,7 +116,10 @@ export function HabitChecklist({
           }
         />
         <ChecklistAction
-          label={ar.today.notRequiredToday}
+          // QA-09: a weekly list is «not required this week».
+          label={
+            habit.frequency === 'weekly' ? ar.today.notRequiredThisWeek : ar.today.notRequiredToday
+          }
           icon={Minus}
           selected={notRequired}
           disabled={disabled}
@@ -147,9 +153,17 @@ function ChecklistAction({
       aria-checked={selected}
       disabled={disabled}
       onPress={onPress}
+      // QA-06: Space toggles the «غير مطلوب» checkbox (react-native-web maps Space for buttons only).
+      {...webOnly({
+        onKeyDown: (e: { key: string; preventDefault(): void }) => {
+          if (disabled || selected === undefined || (e.key !== ' ' && e.key !== 'Spacebar')) return;
+          e.preventDefault();
+          onPress();
+        },
+      })}
       hitSlop={{ top: 6, bottom: 6 }}
       style={({ pressed }) => ({
-        minHeight: 32,
+        minHeight: ACTION_HEIGHT,
         minWidth: 44,
         flexDirection: 'row',
         alignItems: 'center',

@@ -115,9 +115,10 @@ describe('history list — daily', () => {
     expect(within(row('2026-11-23')).getByTestId('status-chip-missing')).toBeTruthy();
   });
 
-  test('today and the backfill window are editable; the badge is not shown on today', async () => {
+  test('today and the backfill window are editable, and each says so — today too (QA-08)', async () => {
     await renderHistory();
-    expect(within(row('2026-11-26')).queryByText(ar.history.editable)).toBeNull();
+    expect(within(row('2026-11-26')).getByText(ar.history.editable)).toBeTruthy();
+    expect(row('2026-11-26').props.accessibilityLabel).toContain(ar.history.editable);
     expect(within(row('2026-11-26')).queryByTestId('history-lock-2026-11-26')).toBeNull();
     expect(within(row('2026-11-25')).getByText(ar.history.editable)).toBeTruthy();
     expect(within(row('2026-11-24')).getByText(ar.history.editable)).toBeTruthy();
@@ -135,9 +136,11 @@ describe('history list — daily', () => {
     await renderHistory();
     const hijri = toHijri('2026-11-25').formatted;
     const gregorian = ar.today.gregorianDate(25, 'نوفمبر', 2026);
+    // QA-29: a failed day says how much of it was done (the fixture day is 60%).
     expect(row('2026-11-25').props.accessibilityLabel).toBe(
-      `${hijri}، ${gregorian}، ${ar.history.chip.failed}، ${ar.history.editable}`,
+      `${hijri}، ${gregorian}، ${ar.history.failedPct(60)}، ${ar.history.editable}`,
     );
+    expect(within(row('2026-11-25')).getByText(ar.history.failedPct(60))).toBeTruthy();
     expect(row('2026-11-26').props.accessibilityLabel).toContain(ar.history.chip.achieved);
   });
 

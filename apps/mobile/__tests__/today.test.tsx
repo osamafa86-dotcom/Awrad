@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
+import { Platform } from 'react-native';
 
 import TodayScreen from '../app/(tabs)/today';
 import { resetSettingsCache } from '../src/hooks/useSettings';
@@ -53,7 +54,67 @@ jest.mock('@awrad/domain', () => ({
   todayIn: () => '2026-11-26',
 }));
 
+// QA-21: the window size, per test.
+const mockWindow = { width: 390, height: 844, scale: 1, fontScale: 1 };
+jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
+  __esModule: true,
+  default: () => mockWindow,
+}));
+
 const { supabase } = jest.requireMock('../src/lib/supabase') as { supabase: unknown };
+
+/** A saved log for today with every habit done, at the given version (logs.updated_at). */
+function savedLog(updatedAt: string, note: string | null = null) {
+  return {
+    id: 'log-1',
+    user_id: USER_ID,
+    period: 'daily' as const,
+    period_start: TODAY,
+    note,
+    updated_at: updatedAt,
+    log_entries: dailyHabits.map((h, i) => ({
+      id: `e${i}`,
+      habit_id: h.id,
+      status: 'done' as const,
+      log_entry_items:
+        h.kind === 'checklist' ? h.items.map((it) => ({ entry_id: `e${i}`, habit_item_id: it.id })) : [],
+    })),
+  };
+}
+
+/**
+ * Web page events in the jest environment (no DOM): `window` gets listeners and a `document` appears; the clock
+ * read by the focus throttle is ours to move.
+ */
+function installWebEvents() {
+  const g = globalThis as unknown as Record<string, unknown> & { window: Record<string, unknown> };
+  const win = new EventTarget();
+  const doc = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+  g.window.addEventListener = win.addEventListener.bind(win);
+  g.window.removeEventListener = win.removeEventListener.bind(win);
+  g.document = doc;
+  const os = jest.replaceProperty(Platform, 'OS', 'web');
+  let clock = 1_000_000;
+  const now = jest.spyOn(Date, 'now').mockImplementation(() => clock);
+  return {
+    fire: async (type: 'focus' | 'online') => {
+      clock += 5_000;
+      await act(async () => {
+        win.dispatchEvent(new Event(type));
+      });
+    },
+    restore: async () => {
+      await cleanup(); // unmount (removing the listeners) before the stand-ins go
+      delete g.window.addEventListener;
+      delete g.window.removeEventListener;
+      delete g.document;
+      os.restore();
+      now.mockRestore();
+    },
+  };
+}
+
+const noteField = () => screen.getByLabelText(ar.today.noteLabel);
 
 async function renderToday() {
   const utils = await render(<TodayScreen />);
@@ -80,6 +141,12 @@ async function checkItems(count: number) {
   }
 }
 
+/** QA-03: a save's outcome shows in the banner at the top and in the SaveBar line, which never scrolls away. */
+async function expectOutcome(text: string) {
+  await waitFor(() => expect(screen.getByTestId('save-bar-reason')).toHaveTextContent(text));
+  expect(screen.getAllByText(text)).toHaveLength(2);
+}
+
 async function pressSave() {
   await fireEvent.press(saveButton());
   await waitFor(() => expect(mockSaveLog).toHaveBeenCalled());
@@ -96,6 +163,7 @@ function savedInput() {
 
 beforeEach(async () => {
   jest.clearAllMocks();
+  mockWindow.height = 844;
   resetFakeDb();
   resetSettingsCache();
   await AsyncStorage.clear();
@@ -151,14 +219,16 @@ describe('today screen', () => {
         { habitId: tafsir.id, status: 'not_required' },
         { habitId: sahihayn.id, status: 'done' },
       ],
+      // QA-05: no log was loaded for today, so save_log must find none.
+      expectedUpdatedAt: '-infinity',
     });
   });
 
-  test('after save, banner shows "يوم مُنجَز" when all done; "بقي بندان" when 2 missing', async () => {
+  test('after save, banner shows "يوم مُنجَز" when all done; "بقي وردان" when 2 missing', async () => {
     await renderToday();
     await fireEvent.press(screen.getByRole('button', { name: ar.today.markAllDone }));
     await pressSave();
-    expect(await screen.findByText(ar.today.banner.achieved)).toBeTruthy();
+    await expectOutcome(ar.today.banner.achieved);
     expect(ar.today.banner.achieved).toContain('يوم مُنجَز');
 
     // Two habits short: qiyam not done and the adhkar list incomplete.
@@ -166,8 +236,11 @@ describe('today screen', () => {
     await fireEvent.press(screen.getByRole('checkbox', { name: adhkar.items[12]!.name }));
     await fireEvent.press(saveButton());
     await waitFor(() => expect(mockSaveLog).toHaveBeenCalledTimes(2));
-    expect(await screen.findByText(ar.today.banner.failed(2))).toBeTruthy();
-    expect(ar.today.banner.failed(2)).toContain('بقي بندان');
+    await expectOutcome(ar.today.banner.failed(2));
+    // QA-29: habits are «أوراد»; «بند» is a checklist item.
+    expect(ar.today.banner.failed(2)).toContain('بقي وردان');
+    expect(ar.today.banner.failed(1)).toContain('بقي ورد واحد');
+    expect(ar.today.banner.failed(3)).toContain('بقي 3 أوراد');
   });
 
   test('prev arrow disabled beyond backfill window (today-2) and next disabled at today', async () => {
@@ -254,7 +327,7 @@ describe('today screen', () => {
 
     for (const h of tristateHabits) await setStatus(h.name, ar.today.tristate.done);
     await pressSave();
-    await screen.findByText(ar.today.banner.failed(1));
+    await expectOutcome(ar.today.banner.failed(1));
     await waitFor(async () =>
       expect(await AsyncStorage.getItem(`draft:${USER_ID}:daily:${TODAY}`)).toBeNull(),
     );
@@ -473,7 +546,7 @@ describe('today screen', () => {
     expect(screen.getByText(startsWith(ar.errors.FORBIDDEN))).toBeTruthy();
     expect(screen.queryByText(startsWith(ar.errors.UNKNOWN))).toBeNull();
     finish('log-1');
-    expect(await screen.findByText(ar.today.banner.achieved)).toBeTruthy();
+    await expectOutcome(ar.today.banner.achieved);
   });
 
   test('a connection failure mentions the device draft only when there are unsaved edits', async () => {
@@ -505,4 +578,103 @@ describe('today screen', () => {
       await screen.findByText(`${ar.errors.UNKNOWN} ${ar.today.banner.draftKept}`),
     ).toBeTruthy();
   });
+});
+
+// QA-05: two tabs or devices on the same day. The save names the version it was made on; save_log refuses a
+// stale one (LOG_CHANGED), and the screen offers to load what was saved elsewhere.
+describe('today screen — another tab or device saved this day', () => {
+  test('the save carries the loaded version; LOG_CHANGED offers a reload that shows the other save', async () => {
+    fakeDb.logs[TODAY] = savedLog('2026-11-26T07:00:00.000001+00:00', 'من التبويب الأول');
+    await renderToday();
+    await waitFor(() => expect(noteField().props.value).toBe('من التبويب الأول'));
+    await setStatus(qiyam.name, ar.today.tristate.notDone);
+    mockSaveLog.mockRejectedValueOnce({ message: 'LOG_CHANGED', code: '22023' });
+    await pressSave();
+    expect(savedInput()).toMatchObject({ expectedUpdatedAt: '2026-11-26T07:00:00.000001+00:00' });
+    expect(await screen.findByText(ar.errors.LOG_CHANGED)).toBeTruthy();
+    // Reloading drops this device's edits, so the banner does not promise a kept draft.
+    expect(screen.queryByText(new RegExp(escapeRe(ar.today.banner.draftKept)))).toBeNull();
+    expect(screen.getByTestId('save-bar-reason')).toHaveTextContent(
+      ar.today.banner.errorLine(ar.errors.LOG_CHANGED),
+    );
+
+    // Meanwhile the other device's save is the stored one.
+    fakeDb.logs[TODAY] = savedLog('2026-11-26T07:05:00.000002+00:00', 'من الجهاز الآخر');
+    await fireEvent.press(screen.getByRole('button', { name: ar.today.banner.reload }));
+    await waitFor(() => expect(noteField().props.value).toBe('من الجهاز الآخر'));
+    expect(radio(qiyam.name, ar.today.tristate.done)).toBeChecked();
+    expect(screen.queryByText(ar.errors.LOG_CHANGED)).toBeNull();
+    expect(await AsyncStorage.getItem(`draft:${USER_ID}:daily:${TODAY}`)).toBeNull();
+
+    await setStatus(qiyam.name, ar.today.tristate.notDone);
+    await fireEvent.press(saveButton());
+    await waitFor(() => expect(mockSaveLog).toHaveBeenCalledTimes(2));
+    expect(savedInput()).toMatchObject({ expectedUpdatedAt: '2026-11-26T07:05:00.000002+00:00' });
+  });
+
+  test('after a successful save, the next save is made on the version just written', async () => {
+    await renderToday();
+    await fireEvent.press(screen.getByRole('button', { name: ar.today.markAllDone }));
+    mockSaveLog.mockImplementationOnce(async () => {
+      fakeDb.logs[TODAY] = savedLog('2026-11-26T08:00:00.000003+00:00');
+      return 'log-1';
+    });
+    await pressSave();
+    expect(savedInput()).toMatchObject({ expectedUpdatedAt: '-infinity' });
+    await expectOutcome(ar.today.banner.achieved);
+
+    await setStatus(qiyam.name, ar.today.tristate.notDone);
+    await fireEvent.press(saveButton());
+    await waitFor(() => expect(mockSaveLog).toHaveBeenCalledTimes(2));
+    expect(savedInput()).toMatchObject({ expectedUpdatedAt: '2026-11-26T08:00:00.000003+00:00' });
+  });
+
+  test('web: back on the tab, a save made elsewhere is shown when nothing here is unsaved — never over edits', async () => {
+    const web = installWebEvents();
+    try {
+      fakeDb.logs[TODAY] = savedLog('2026-11-26T07:00:00.000001+00:00', 'أ');
+      await renderToday();
+      await waitFor(() => expect(noteField().props.value).toBe('أ'));
+
+      fakeDb.logs[TODAY] = savedLog('2026-11-26T07:10:00.000001+00:00', 'ب');
+      await web.fire('focus');
+      await waitFor(() => expect(noteField().props.value).toBe('ب'));
+
+      await fireEvent.changeText(noteField(), 'تعديل لم يُحفظ');
+      fakeDb.logs[TODAY] = savedLog('2026-11-26T07:20:00.000001+00:00', 'ج');
+      await web.fire('focus');
+      await act(async () => {});
+      expect(noteField().props.value).toBe('تعديل لم يُحفظ');
+    } finally {
+      await web.restore();
+    }
+  });
+});
+
+// QA-14: a save that failed for want of a connection is retried once the browser is back online.
+test('web: an offline save is retried once when the connection returns, with no click', async () => {
+  const web = installWebEvents();
+  try {
+    mockSaveLog.mockRejectedValueOnce(new Error('Failed to fetch'));
+    await renderToday();
+    await fireEvent.press(screen.getByRole('button', { name: ar.today.markAllDone }));
+    await pressSave();
+    expect(await screen.findByText(startsWith(ar.errors.UNKNOWN))).toBeTruthy();
+    await web.fire('online');
+    await waitFor(() => expect(mockSaveLog).toHaveBeenCalledTimes(2));
+    await expectOutcome(ar.today.banner.achieved);
+    await web.fire('online');
+    expect(mockSaveLog).toHaveBeenCalledTimes(2);
+  } finally {
+    await web.restore();
+  }
+});
+
+// QA-21: at 200–400% zoom the pinned SaveBar and tab bar left almost no room for the habits.
+test('on a short window the SaveBar scrolls with the content instead of staying pinned', async () => {
+  await renderToday();
+  expect(within(screen.getByTestId('today-scroll')).queryByTestId('save-bar')).toBeNull();
+  mockWindow.height = 300;
+  await renderToday();
+  expect(within(screen.getAllByTestId('today-scroll').at(-1)!).getByTestId('save-bar')).toBeTruthy();
 });

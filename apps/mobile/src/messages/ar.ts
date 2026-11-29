@@ -13,9 +13,10 @@ function daysText(n: number): string {
   return n === 0 ? `${n} يوم` : countText(n, 'يوم واحد', 'يومان', 'أيام', 'يومًا');
 }
 
-/** Habits still short of done: «بقي بند واحد» · «بقي بندان» · «بقي 3 بنود» · «بقي 11 بندًا». */
+/** Habits still short of done (QA-29: a habit is a «ورد»; «بند» is a checklist item): «بقي ورد واحد» · «بقي وردان» ·
+ * «بقي 3 أوراد» · «بقي 11 وردًا». */
 function remainingText(n: number): string {
-  return `بقي ${countText(n, 'بند واحد', 'بندان', 'بنود', 'بندًا')}`;
+  return `بقي ${countText(n, 'ورد واحد', 'وردان', 'أوراد', 'وردًا')}`;
 }
 
 const dash = '—';
@@ -58,6 +59,8 @@ export const ar = {
     name: 'أوراد',
     /** The system name under the app name on the sign-in screens (spec §11.1 m01). */
     tagline: 'نظام متابعة الأوراد',
+    /** The browser tab's title on web (QA-20): «اليوم — أوراد». */
+    documentTitle: (screen: string) => `${screen} — أوراد`,
   },
   tabs: {
     today: 'اليوم',
@@ -134,6 +137,8 @@ export const ar = {
     },
     checkAll: 'تعليم الكل',
     notRequiredToday: 'غير مطلوب اليوم',
+    /** The same switch on a weekly checklist (QA-09). */
+    notRequiredThisWeek: 'غير مطلوب هذا الأسبوع',
     /** Counters have no spaces (DESIGN.md §7 rule 4): «10/13». */
     // Wrapped in LRI…PDI so the bidi algorithm keeps it in order on every platform.
     counter: (done: number, total: number) => `\u2066${done}/${total}\u2069`,
@@ -153,6 +158,10 @@ export const ar = {
       neutral: 'حُفظ ✓ — يوم بلا تكليف',
       errorTitle: 'تعذّر الحفظ',
       retry: 'أعد المحاولة',
+      /** After LOG_CHANGED (QA-05): show the version saved on the other device or tab. */
+      reload: 'أعد التحميل',
+      /** The SaveBar line after a failed save (QA-03): the title, then the reason. */
+      errorLine: (message: string) => `تعذّر الحفظ: ${message}`,
       draftKept: 'حفظنا مسوّدتك على هذا الجهاز.',
       /** An unsaved edit restored from this device (newer than the saved log). */
       draftTitle: 'مسوّدة غير محفوظة',
@@ -179,7 +188,8 @@ export const ar = {
     missingStatus: (habitName: string) => `بقي ${habitName} بلا حالة`,
     allSpecified: 'كل الأوراد محدَّدة.',
     lastWeek: {
-      title: 'لم تسجّل الأسبوع الماضي',
+      /** «لم تسجّل أسبوع 15–21 نوفمبر» (QA-30: names the week, under the current week's heading). */
+      titleFor: (range: string) => `لم تسجّل أسبوع ${range}`,
       body: 'ما زال بإمكانك تسجيله خلال مهلة السماح.',
       action: 'سجّله الآن',
     },
@@ -220,6 +230,10 @@ export const ar = {
     /** One-letter weekday names indexed 0 = Sunday. */
     weekdayShort: ['ح', 'ن', 'ث', 'ر', 'خ', 'ج', 'س'],
     state: summaryStates,
+    /** A day before the student joined (QA-12): no state at all. */
+    beforeJoin: 'قبل الانضمام',
+    /** The legend under the calendar (QA-11, spec §11.1): the four shapes. */
+    legendLabel: 'دليل الألوان',
     /** «26 نوفمبر: مُنجَز» */
     cellLabel: (dayLabel: string, stateLabel: string) => `${dayLabel}: ${stateLabel}`,
     todaySuffix: (stateLabel: string) => `${stateLabel}، اليوم`,
@@ -238,7 +252,7 @@ export const ar = {
     tabsLabel: 'نوع السجلّ',
     tabs: { daily: 'يومي', weekly: 'أسبوعي' },
     empty: { title: 'لا سجلّات بعد', body: 'تظهر هنا الأيام والأسابيع التي تسجّلها.' },
-    /** Badge on a row still open for editing (not shown on today). */
+    /** Badge on a row still open for editing, today included (QA-08, student guide §6). */
     editable: 'قابل للتعديل',
     /** Accessibility hint of a locked row. */
     readOnlyHint: 'للقراءة فقط',
@@ -248,13 +262,19 @@ export const ar = {
     loadingMore: 'جارٍ تحميل المزيد…',
     chip: {
       achieved: 'مُنجَز',
-      failed: 'بقي بنود',
+      failed: 'غير مُنجَز',
       neutral: 'بلا تكليف',
       missing: 'غير مسجَّل',
     },
+    /** A failed day with its share done (QA-29): «أُنجز 63%». */
+    failedPct: (pct: number) => `أُنجز ${isolate(`${pct}%`)}`,
     back: 'رجوع',
     detailTitle: 'تفاصيل السجلّ',
     invalidLog: 'هذا السجلّ غير موجود.',
+    /** QA-27: a date that has not come yet. */
+    futureLog: 'لا يُسجَّل يوم لم يأتِ بعد.',
+    futureWeekLog: 'لا يُسجَّل أسبوع لم يأتِ بعد.',
+    backToToday: 'العودة إلى اليوم',
   },
   settings: {
     saveFailed: 'تعذّر حفظ التغيير، تحقّق من الاتصال وأعد المحاولة.',
@@ -263,6 +283,8 @@ export const ar = {
     reminderTime: 'الوقت',
     reminderTimeInvalid: 'الوقت غير صحيح',
     reminderTimeHint: 'اكتب الوقت بصيغة ٢٤ ساعة، مثل 21:00',
+    /** A settings change reached the server (QA-13). */
+    saved: 'حُفظ ✓',
     weeklyReminder: 'التذكير الأسبوعي',
     notifications: 'الإشعارات',
     pushDenied: 'لن تصلك التذكيرات: لم يُسمح بالإشعارات على هذا الجهاز. فعّلها من إعدادات الجهاز.',
@@ -275,18 +297,40 @@ export const ar = {
     timezoneSection: 'المنطقة الزمنية',
     timezone: 'المنطقة الزمنية',
     groupDefault: 'افتراضي المجموعة',
+    /** QA-43: the zones of src/lib/timezones.ts by city; any other zone shows its IANA id. */
+    zoneNames: {
+      'Asia/Riyadh': 'الرياض',
+      'Asia/Amman': 'عمّان',
+      'Asia/Jerusalem': 'القدس',
+      'Africa/Cairo': 'القاهرة',
+      'Asia/Dubai': 'دبي',
+      'Asia/Kuwait': 'الكويت',
+      'Asia/Qatar': 'الدوحة',
+      'Asia/Bahrain': 'البحرين',
+      'Asia/Muscat': 'مسقط',
+      'Asia/Baghdad': 'بغداد',
+      'Asia/Beirut': 'بيروت',
+      'Asia/Damascus': 'دمشق',
+      'Europe/Istanbul': 'إسطنبول',
+      'Europe/London': 'لندن',
+      'America/New_York': 'نيويورك',
+    } as Record<string, string>,
+    /** The group default's row names the zone it stands for (QA-43): «يسري الآن: الرياض». */
+    effectiveZone: (name: string) => `يسري الآن: ${name}`,
     timezonePickerTitle: 'اختر المنطقة الزمنية',
     close: 'إغلاق',
     about: 'عن التطبيق',
     version: 'الإصدار',
     privacy: 'سياسة الخصوصية',
-    support: 'الدعم',
-    supportValue: 'تواصل مع المشرف',
+    support: 'الدعم: تواصل مع المشرف',
+    /** QA-10: the in-app channel is the weekly review's support field. */
+    supportHint: 'اكتب طلبك في المراجعة الأسبوعية',
     requestDeletion: 'طلب حذف حسابي',
     deletionPending: 'طلب الحذف قيد المعالجة',
     signOut: 'تسجيل الخروج',
     deleteTitle: 'طلب حذف الحساب',
-    deleteBody: 'سيُحذف حسابك وسجلّاتك نهائيًا بعد موافقة المشرف خلال 30 يومًا',
+    // QA-25: the admin (the sheikh) executes deletions (F-52), not the supervisor.
+    deleteBody: 'سيُحذف حسابك وسجلّاتك نهائيًا بعد موافقة الشيخ خلال 30 يومًا',
     deleteAck: 'أفهم أن هذا لا يمكن التراجع عنه',
     deleteConfirm: 'أرسل طلب الحذف',
     deleteCancel: 'إلغاء',

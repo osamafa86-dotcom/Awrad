@@ -20,6 +20,8 @@ export interface AppSettings {
 
 export interface UseSettings extends AppSettings {
   loading: boolean;
+  /** The zone without the student's own choice: the group's, then Asia/Riyadh (QA-43: «افتراضي المجموعة»). */
+  groupTimezone: string;
 }
 
 const FALLBACK_TIMEZONE = 'Asia/Riyadh';
@@ -120,6 +122,7 @@ export function useSettings(): UseSettings {
     ...value?.shared,
     weekStartsOn: value?.group?.weekStartsOn ?? DEFAULTS.weekStartsOn,
     timezone: profile?.timezone ?? value?.group?.timezone ?? FALLBACK_TIMEZONE,
+    groupTimezone: value?.group?.timezone ?? FALLBACK_TIMEZONE,
     loading: current === null,
   };
 }

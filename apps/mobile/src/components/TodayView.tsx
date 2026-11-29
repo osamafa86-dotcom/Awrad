@@ -1,9 +1,19 @@
-import { ActivityIndicator, ScrollView, Text, View } from 'react-native';
+import { useEffect, useRef } from 'react';
+import {
+  ActivityIndicator,
+  ScrollView,
+  Text,
+  View,
+  useWindowDimensions,
+  type ScrollViewInstance,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useTodayScreen } from '../hooks/useTodayScreen';
 import { useTheme } from '../lib/theme';
+import { COMPACT_HEIGHT, errorMessage, saveBarLine } from '../lib/saveOutcome';
 import { entryFor, markStatus } from '../lib/today';
+import { contentColumn } from '../lib/web';
 import { ar } from '../messages/ar';
 import { Button } from './Button';
 import { DateHeader } from './DateHeader';
@@ -26,6 +36,14 @@ export interface TodayViewProps {
 export function TodayView({ initialDate, readOnly = false, lockDate = false }: TodayViewProps) {
   const s = useTodayScreen({ initialDate, readOnly });
   const { colors, radius, space, type } = useTheme();
+  const scrollRef = useRef<ScrollViewInstance>(null);
+  const compact = useWindowDimensions().height < COMPACT_HEIGHT;
+
+  // QA-03: a failed save's banner and «أعد المحاولة» sit at the top of the list; bring them into view.
+  const failed = s.banner?.kind === 'error' ? s.banner : null;
+  useEffect(() => {
+    if (failed) scrollRef.current?.scrollTo({ y: 0, animated: true });
+  }, [failed]);
 
   const body = (() => {
     if (s.loading) {
@@ -116,13 +134,11 @@ export function TodayView({ initialDate, readOnly = false, lockDate = false }: T
   ) : s.banner?.kind === 'error' ? (
     <DayStatusBanner
       state="error"
-      message={
-        s.banner.draftKept
-          ? `${ar.errors[s.banner.code]} ${ar.today.banner.draftKept}`
-          : ar.errors[s.banner.code]
-      }
+      message={errorMessage(s.banner)}
       offline={s.banner.code === 'UNKNOWN'}
-      onRetry={s.canSave ? () => void s.save() : undefined}
+      {...(s.banner.code === 'LOG_CHANGED'
+        ? { onRetry: () => void s.reload(), actionLabel: ar.today.banner.reload }
+        : { onRetry: s.canSave ? () => void s.save() : undefined })}
     />
   ) : s.banner ? (
     <DayStatusBanner
@@ -135,47 +151,62 @@ export function TodayView({ initialDate, readOnly = false, lockDate = false }: T
   ) : null;
 
   const showSaveBar = !readOnly && !s.loading && !s.loadError && s.habits.length > 0;
+  const line = saveBarLine(
+    s.banner,
+    'daily',
+    s.missingHabit ? ar.today.missingStatus(s.missingHabit.name) : ar.today.allSpecified,
+  );
+  const saveBar = showSaveBar ? (
+    <SaveBar
+      canSave={s.canSave}
+      saving={s.saving}
+      onSave={() => void s.save()}
+      onMarkAllDone={s.markAllDone}
+      reason={line.text}
+      reasonIsError={line.error}
+      inline={compact}
+    />
+  ) : null;
 
   return (
     <SafeAreaView
       edges={['top', 'left', 'right']}
       style={{ flex: 1, backgroundColor: colors.bgCanvas }}
     >
-      <ScrollView
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ padding: space.s16, gap: space.s16, paddingBottom: space.s32 }}
-      >
-        {s.date && s.today ? (
-          <DateHeader
-            date={s.date}
-            today={s.today}
-            hijriAdjustment={s.settings.hijriAdjustment}
-            canPrev={s.canPrev}
-            canNext={s.canNext}
-            hideNav={lockDate}
-            onPrev={s.goPrev}
-            onNext={s.goNext}
-            marks={s.habits.map((h) => ({
-              id: h.id,
-              status: markStatus(h, entryFor(s.entries, h.id)),
-            }))}
-            streak={s.streak}
-          />
-        ) : null}
-        {banner}
-        {body}
-      </ScrollView>
-      {showSaveBar ? (
-        <SaveBar
-          canSave={s.canSave}
-          saving={s.saving}
-          onSave={() => void s.save()}
-          onMarkAllDone={s.markAllDone}
-          reason={
-            s.missingHabit ? ar.today.missingStatus(s.missingHabit.name) : ar.today.allSpecified
-          }
-        />
-      ) : null}
+      <View role="main" style={{ flex: 1 }}>
+        <ScrollView
+          ref={scrollRef}
+          testID="today-scroll"
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={[
+            contentColumn,
+            { padding: space.s16, gap: space.s16, paddingBottom: space.s32 },
+          ]}
+        >
+          {s.date && s.today ? (
+            <DateHeader
+              date={s.date}
+              today={s.today}
+              hijriAdjustment={s.settings.hijriAdjustment}
+              canPrev={s.canPrev}
+              canNext={s.canNext}
+              hideNav={lockDate}
+              onPrev={s.goPrev}
+              onNext={s.goNext}
+              marks={s.habits.map((h) => ({
+                id: h.id,
+                status: markStatus(h, entryFor(s.entries, h.id)),
+              }))}
+              // QA-31: the current streak belongs to today, not to a past day opened from the history list.
+            streak={s.date === s.today ? s.streak : null}
+            />
+          ) : null}
+          {banner}
+          {body}
+          {compact ? saveBar : null}
+        </ScrollView>
+        {compact ? null : saveBar}
+      </View>
     </SafeAreaView>
   );
 }

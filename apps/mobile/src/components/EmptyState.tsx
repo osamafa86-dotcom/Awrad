@@ -2,6 +2,7 @@ import type { LucideIcon } from 'lucide-react-native';
 import { Text, View } from 'react-native';
 
 import { useTheme } from '../lib/theme';
+import { headingLevel } from '../lib/web';
 import { Button } from './Button';
 
 export interface EmptyStateProps {
@@ -18,7 +19,7 @@ export function EmptyState({ title, body, icon: Icon, actionLabel, onAction }: E
   return (
     <View style={{ alignItems: 'center', gap: space.s12, paddingVertical: space.s32, paddingHorizontal: space.s16 }}>
       {Icon ? <Icon color={colors.textTertiary} size={40} strokeWidth={1.5} /> : null}
-      <Text accessibilityRole="header" style={[type.titleMd, { color: colors.textPrimary, textAlign: 'center' }]}>
+      <Text accessibilityRole="header" {...headingLevel(2)} style={[type.titleMd, { color: colors.textPrimary, textAlign: 'center' }]}>
         {title}
       </Text>
       <Text style={[type.bodyMd, { color: colors.textSecondary, textAlign: 'center' }]}>{body}</Text>

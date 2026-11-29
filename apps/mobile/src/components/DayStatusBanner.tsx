@@ -7,6 +7,7 @@ import WifiOff from 'lucide-react-native/icons/wifi-off';
 import { useEffect } from 'react';
 import { AccessibilityInfo, Platform, Pressable, Text, View } from 'react-native';
 
+import { savedTitle } from '../lib/saveOutcome';
 import { useTheme } from '../lib/theme';
 import { ar } from '../messages/ar';
 
@@ -22,6 +23,8 @@ export interface DayStatusBannerProps {
   /** `error`: no connection — shows the offline icon. */
   offline?: boolean;
   onRetry?(): void;
+  /** `error`: the action's label; «أعد المحاولة» by default («أعد التحميل» after LOG_CHANGED). */
+  actionLabel?: string;
   /** Weekly review wording for the saved states; defaults to the daily one. */
   period?: 'daily' | 'weekly';
 }
@@ -36,6 +39,7 @@ export function DayStatusBanner({
   message,
   offline,
   onRetry,
+  actionLabel = ar.today.banner.retry,
   period = 'daily',
 }: DayStatusBannerProps) {
   const { colors, radius, space, type } = useTheme();
@@ -47,17 +51,14 @@ export function DayStatusBanner({
           bg: colors.goldTint,
           fg: colors.goldText,
           icon: CircleCheck,
-          title: period === 'weekly' ? ar.weekly.banner.achieved : ar.today.banner.achieved,
+          title: savedTitle('achieved', period, remaining),
         };
       case 'failed':
         return {
           bg: colors.actionPrimaryTint,
           fg: colors.textLink,
           icon: CircleCheck,
-          title:
-            period === 'weekly'
-              ? ar.weekly.banner.failed(remaining)
-              : ar.today.banner.failed(remaining),
+          title: savedTitle('failed', period, remaining),
           body: ar.today.banner.failedBody,
         };
       case 'neutral':
@@ -65,7 +66,7 @@ export function DayStatusBanner({
           bg: colors.statusNeutralTint,
           fg: colors.statusNeutral,
           icon: CircleCheck,
-          title: period === 'weekly' ? ar.weekly.banner.neutral : ar.today.banner.neutral,
+          title: savedTitle('neutral', period, remaining),
         };
       case 'error':
         return {
@@ -128,14 +129,12 @@ export function DayStatusBanner({
       {state === 'error' && onRetry ? (
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel={ar.today.banner.retry}
+          accessibilityLabel={actionLabel}
           onPress={onRetry}
           hitSlop={12}
-          style={{ minHeight: 32, justifyContent: 'center' }}
+          style={{ minHeight: 44, minWidth: 44, justifyContent: 'center' }}
         >
-          <Text style={[type.labelSm, { color: colors.statusNotdone }]}>
-            {ar.today.banner.retry}
-          </Text>
+          <Text style={[type.labelSm, { color: colors.statusNotdone }]}>{actionLabel}</Text>
         </Pressable>
       ) : null}
     </View>

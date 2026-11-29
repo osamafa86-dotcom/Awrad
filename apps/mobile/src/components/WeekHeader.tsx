@@ -2,10 +2,11 @@ import { toHijri } from '@awrad/domain';
 import ChevronLeft from 'lucide-react-native/icons/chevron-left';
 import ChevronRight from 'lucide-react-native/icons/chevron-right';
 import type { LucideIcon } from 'lucide-react-native';
-import { Pressable, Text, View } from 'react-native';
+import { Platform, Pressable, Text, View } from 'react-native';
 
 import { formatDayMonth } from '../lib/format';
 import { useTheme } from '../lib/theme';
+import { headingLevel } from '../lib/web';
 import { ar } from '../messages/ar';
 
 export interface WeekHeaderProps {
@@ -20,8 +21,9 @@ export interface WeekHeaderProps {
   hideNav?: boolean;
 }
 
-const NAV_SIZE = 40;
-const NAV_SLOP = 2; // 40 + 2×2 = 44 (touch target)
+// 40 + 2×2 hit slop = 44 on native; web ignores hitSlop for the DOM box, so the button itself is 44 (QA-35).
+const NAV_SIZE = Platform.OS === 'web' ? 44 : 40;
+const NAV_SLOP = 2;
 
 function hijriRange(start: string, end: string, adjustment: number): string {
   const a = toHijri(start, adjustment);
@@ -47,6 +49,7 @@ export function WeekHeader({
       <Text
         testID="week-title"
         accessibilityRole="header"
+        {...headingLevel(1)}
         style={[type.titleLg, { color: colors.textPrimary, textAlign: 'center' }]}
       >
         {ar.weekly.title(formatDayMonth(weekStart), formatDayMonth(weekEnd))}

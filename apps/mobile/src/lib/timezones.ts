@@ -16,3 +16,8 @@ export const TIMEZONES = [
   'Europe/London',
   'America/New_York',
 ] as const;
+
+/** The zone's Arabic city name (QA-43), or its IANA id when it is not one of {@link TIMEZONES}. */
+export function zoneName(zone: string, names: Record<string, string>): string {
+  return names[zone] ?? zone;
+}

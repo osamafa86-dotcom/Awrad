@@ -1,10 +1,11 @@
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Text } from 'react-native';
 
 import { AuthScreen } from '../../src/components/AuthScreen';
 import { Button } from '../../src/components/Button';
 import { TextField } from '../../src/components/TextField';
+import { setDocumentTitle } from '../../src/lib/documentTitle';
 import { supabase } from '../../src/lib/supabase';
 import { useTheme } from '../../src/lib/theme';
 import { ar } from '../../src/messages/ar';
@@ -18,6 +19,7 @@ export function isUnknownEmailError(error: { code?: string; message?: string }):
 
 export default function Login() {
   const { colors, type } = useTheme();
+  useEffect(() => setDocumentTitle(ar.auth.loginTitle), []);
   const [email, setEmail] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);

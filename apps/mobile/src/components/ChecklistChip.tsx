@@ -2,6 +2,7 @@ import Check from 'lucide-react-native/icons/check';
 import { Pressable, Text, View } from 'react-native';
 
 import { useTheme } from '../lib/theme';
+import { webOnly } from '../lib/web';
 
 export interface ChecklistChipProps {
   label: string;
@@ -24,6 +25,14 @@ export function ChecklistChip({ label, checked, disabled = false, onToggle }: Ch
       aria-disabled={disabled}
       disabled={disabled}
       onPress={onToggle}
+      // QA-06: Space toggles a checkbox (react-native-web maps it for buttons only; Enter already works).
+      {...webOnly({
+        onKeyDown: (e: { key: string; preventDefault(): void }) => {
+          if (disabled || (e.key !== ' ' && e.key !== 'Spacebar')) return;
+          e.preventDefault();
+          onToggle();
+        },
+      })}
       style={({ pressed }) => ({
         minHeight: MIN_TOUCH,
         flexDirection: 'row',

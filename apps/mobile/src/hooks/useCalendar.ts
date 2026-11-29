@@ -16,6 +16,8 @@ export interface CalendarDay {
   isToday: boolean;
   /** After the student's today: never logged, never rendered as «missing». */
   isFuture: boolean;
+  /** Before the student joined and not logged (QA-12): a plain number, never «missing». */
+  isBeforeJoin?: boolean;
 }
 
 export interface UseCalendar {
@@ -29,8 +31,9 @@ export interface UseCalendar {
 /** F-31: the student's day states for a Gregorian month. */
 export function useCalendar(month: string): UseCalendar {
   const settings = useSettings();
-  const { session } = useAppSession();
+  const { session, profile } = useAppSession();
   const uid = session?.user.id ?? null;
+  const joinedAt = profile?.joined_at ?? null;
   const today = settings.loading ? null : localToday(settings.timezone);
   const { from, to } = monthBounds(month);
   const key = uid && today ? `${uid}|${month}|${today}` : null;
@@ -45,15 +48,16 @@ export function useCalendar(month: string): UseCalendar {
       const isFuture = date > today;
       out.push({
         date,
-        // The server fills days up to today only; a day it did not return is not logged.
+        // The server fills days from joined_at up to today (0021); a day it did not return is not logged.
         state: row?.state ?? 'missing',
         completionPct: row?.completionPct ?? null,
         isToday: date === today,
         isFuture,
+        isBeforeJoin: !row && joinedAt !== null && date < joinedAt,
       });
     }
     return out;
-  }, [q.data, today, from, to]);
+  }, [q.data, today, from, to, joinedAt]);
 
   return { days, loading: q.loading, error: q.error, refetch: q.refetch };
 }

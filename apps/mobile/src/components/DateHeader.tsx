@@ -2,9 +2,10 @@ import { addDays, dayOfWeek, toHijri, type EntryStatus } from '@awrad/domain';
 import ChevronLeft from 'lucide-react-native/icons/chevron-left';
 import ChevronRight from 'lucide-react-native/icons/chevron-right';
 import type { LucideIcon } from 'lucide-react-native';
-import { Pressable, Text, View } from 'react-native';
+import { Platform, Pressable, Text, View } from 'react-native';
 
 import { useTheme } from '../lib/theme';
+import { headingLevel } from '../lib/web';
 import { ar } from '../messages/ar';
 import { HabitMark } from './HabitMark';
 import { StreakChip } from './StreakChip';
@@ -26,8 +27,9 @@ export interface DateHeaderProps {
   streak: number | null;
 }
 
-const NAV_SIZE = 40;
-const NAV_SLOP = 2; // 40 + 2×2 = 44 (touch target)
+// 40 + 2×2 hit slop = 44 on native; web ignores hitSlop for the DOM box, so the button itself is 44 (QA-35).
+const NAV_SIZE = Platform.OS === 'web' ? 44 : 40;
+const NAV_SLOP = 2;
 
 function gregorianLabel(date: string): string {
   const [y, m, d] = date.split('-').map(Number);
@@ -68,6 +70,7 @@ export function DateHeader(props: DateHeaderProps) {
       <Text
         testID="date-header-title"
         accessibilityRole="header"
+        {...headingLevel(1)}
         style={[type.displayHijri, { color: colors.textPrimary, textAlign: 'center' }]}
       >
         {hijri.formatted}
