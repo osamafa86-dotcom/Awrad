@@ -26,6 +26,18 @@ test.describe('privacy policy, signed out', () => {
   });
 });
 
+// QA-01: in front of the dashboard, deploy/vps/awrad.caddy.tmpl appends «no-transform» to the Cache-Control of
+// HTML responses (Cloudflare then injects no analytics beacon). It appends, so Next must send one on every page.
+test.describe('HTML responses carry a Cache-Control for the proxy to extend', () => {
+  for (const path of ['/login', '/privacy']) {
+    test(`${path}`, async ({ request }) => {
+      const res = await request.get(path, { maxRedirects: 0 });
+      expect(res.headers()['content-type']).toMatch(/^text\/html/);
+      expect(res.headers()['cache-control'], `${path} has no Cache-Control`).toBeTruthy();
+    });
+  }
+});
+
 // ───────────── Tier (b): signed in — needs a Supabase stack ─────────────
 
 const p5 = TEST_USERS[PERMANENT_DELETION.user];
