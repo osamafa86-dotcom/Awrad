@@ -28,7 +28,7 @@ export function QuotedText({ label, text, empty }: { label: string; text: string
     <div className="flex flex-col gap-4">
       <p className="t-label-sm text-fg-secondary">{label}</p>
       {text ? (
-        <p className="t-body-md break-words whitespace-pre-wrap text-fg-primary">{text}</p>
+        <p className="t-body-md wrap-anywhere whitespace-pre-wrap text-fg-primary">{text}</p>
       ) : (
         <p className="t-body-md text-fg-tertiary">{empty}</p>
       )}

@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { activeHabitsOn, computeDayStatus, isActiveOn } from '../dayStatus';
+import { activeHabitsOn, computeDayStatus, computeWeekStatus, isActiveOn } from '../dayStatus';
+import type { HabitDef } from '../types';
 import { catalogue, loadFixture, toEntries, type FixtureEntry } from './helpers';
 
 interface DayCase {
@@ -67,5 +68,38 @@ describe('active windows', () => {
     const habits = Array.from({ length: 200 }, (_, i) => ({ ...first, id: `h${i}` }));
     const entries = habits.map((h, i) => ({ habitId: h.id, status: i < 29 ? ('done' as const) : ('not_done' as const) }));
     expect(computeDayStatus(habits, entries, '2026-11-26', 100).completionPct).toBe(15);
+  });
+});
+
+// QA-23: the student page and the weekly CSV call a week the same thing; both read computeWeekStatus.
+describe('computeWeekStatus', () => {
+  const weekly = (id: string, kind: 'tristate' | 'checklist', itemIds: string[] = []): HabitDef => ({
+    id,
+    slug: id,
+    name: id,
+    targetText: null,
+    frequency: 'weekly',
+    kind,
+    sortOrder: 1,
+    activeFrom: '2026-01-01',
+    activeTo: null,
+    items: itemIds.map((i, n) => ({ id: i, name: i, sortOrder: n + 1, activeFrom: '2026-01-01', activeTo: null })),
+  });
+  const habits = [weekly('w1', 'tristate'), weekly('w2', 'checklist', ['i1', 'i2']), { ...weekly('d1', 'tristate'), frequency: 'daily' as const }];
+
+  test('weighs the weekly habits active on the week start, like a day', () => {
+    expect(
+      computeWeekStatus(habits, [{ habitId: 'w1', status: 'done' }, { habitId: 'w2', status: 'done', checkedItemIds: ['i1', 'i2'] }], '2026-11-22', 100),
+    ).toEqual({ state: 'achieved', completionPct: 100 });
+    expect(
+      computeWeekStatus(habits, [{ habitId: 'w1', status: 'done' }, { habitId: 'w2', status: 'not_done', checkedItemIds: ['i1'] }], '2026-11-22', 100),
+    ).toEqual({ state: 'failed', completionPct: 75 });
+  });
+
+  test('daily habits never count; nothing required is neutral', () => {
+    expect(computeWeekStatus(habits, [{ habitId: 'd1', status: 'done' }], '2026-11-22', 100)).toEqual({
+      state: 'neutral',
+      completionPct: null,
+    });
   });
 });

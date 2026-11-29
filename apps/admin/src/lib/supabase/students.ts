@@ -1,7 +1,7 @@
 // Reads for the students pages (Server Components). The caller's cookie client is passed in, so RLS
 // scopes every query: an admin sees everyone, a supervisor their groups' people.
 import { getCalendar, getStudentSummary, type StudentSummary, type TypedClient } from '@awrad/supabase-client';
-import type { DayState } from '@awrad/domain';
+import { computeWeekStatus, type DayState, type EntryInput, type HabitDef } from '@awrad/domain';
 
 import { chunk } from '../overview';
 import { LOGS_PAGE, type GroupOption, type StudentFilters, type StudentRow } from '../students';
@@ -126,7 +126,7 @@ export interface LogRow {
   period: 'daily' | 'weekly';
   /** `YYYY-MM-DD`: the day, or the first day of the week. */
   periodStart: string;
-  /** Daily logs only (v_day_status); weekly logs carry no day state. */
+  /** A day's state (v_day_status), or a week's (computeWeekStatus, as in the weekly CSV: QA-23). */
   state: DayState | null;
   completionPct: number | null;
   /** The daily note, or the weekly review (D6: visible to the admin and the group's supervisor). */
@@ -184,18 +184,107 @@ export function loadLogs(client: TypedClient, userId: string, limit = LOGS_PAGE)
         states.set(row.log_date, { state: row.state as DayState, completionPct: row.completion_pct });
       }
     }
+    const weekly = await weeklyStates(
+      client,
+      userId,
+      shown.filter((log) => log.period === 'weekly').map((log) => log.period_start),
+    );
     return {
       rows: shown.map((log) => ({
         period: log.period,
         periodStart: log.period_start,
-        state: log.period === 'daily' ? (states.get(log.period_start)?.state ?? 'neutral') : null,
-        completionPct: log.period === 'daily' ? (states.get(log.period_start)?.completionPct ?? null) : null,
+        state:
+          log.period === 'daily'
+            ? (states.get(log.period_start)?.state ?? 'neutral')
+            : (weekly.get(log.period_start)?.state ?? null),
+        completionPct:
+          log.period === 'daily'
+            ? (states.get(log.period_start)?.completionPct ?? null)
+            : (weekly.get(log.period_start)?.completionPct ?? null),
         text: (log.period === 'daily' ? log.note : log.review_text) || null,
         supportStatus: log.support_status,
       })),
       hasMore: data.length > limit,
     };
   });
+}
+
+/**
+ * QA-23: the state and % of each weekly log shown, by the weekly CSV's rule (computeWeekStatus over the weekly
+ * habits and the streak threshold), read through the viewer's client. Nothing to read when no week is shown.
+ */
+async function weeklyStates(
+  client: TypedClient,
+  userId: string,
+  weekStarts: string[],
+): Promise<Map<string, { state: DayState; completionPct: number | null }>> {
+  const out = new Map<string, { state: DayState; completionPct: number | null }>();
+  if (weekStarts.length === 0) return out;
+  const [habitsRead, settingRead] = await Promise.all([
+    client
+      .from('habits')
+      .select('id, slug, name, target_text, frequency, kind, sort_order, active_from, active_to, habit_items(id, name, sort_order, active_from, active_to)')
+      .eq('frequency', 'weekly'),
+    client.from('app_settings').select('key, value').eq('key', 'streak_threshold_pct'),
+  ]);
+  if (habitsRead.error) throw habitsRead.error;
+  if (settingRead.error) throw settingRead.error;
+  // why: a string-literal nested select is not inferred as an embed by the generated typings.
+  const habitRows = habitsRead.data as unknown as Array<{
+    id: string;
+    slug: string;
+    name: string;
+    target_text: string | null;
+    frequency: 'daily' | 'weekly';
+    kind: 'tristate' | 'checklist';
+    sort_order: number;
+    active_from: string;
+    active_to: string | null;
+    habit_items: Array<{ id: string; name: string; sort_order: number; active_from: string; active_to: string | null }> | null;
+  }>;
+  const habits: HabitDef[] = habitRows.map((h) => ({
+    id: h.id,
+    slug: h.slug,
+    name: h.name,
+    targetText: h.target_text,
+    frequency: h.frequency,
+    kind: h.kind,
+    sortOrder: h.sort_order,
+    activeFrom: h.active_from,
+    activeTo: h.active_to,
+    items: (h.habit_items ?? [])
+      .slice()
+      .sort((a, b) => a.sort_order - b.sort_order)
+      .map((i) => ({ id: i.id, name: i.name, sortOrder: i.sort_order, activeFrom: i.active_from, activeTo: i.active_to })),
+  }));
+  const threshold = Number(settingRead.data.find((row) => row.key === 'streak_threshold_pct')?.value ?? 100);
+  for (const starts of chunk(weekStarts, IDS_PER_QUERY)) {
+    const read = await client
+      .from('logs')
+      .select('period_start, log_entries(habit_id, status, log_entry_items(habit_item_id))')
+      .eq('user_id', userId)
+      .eq('period', 'weekly')
+      .in('period_start', starts);
+    if (read.error) throw read.error;
+    // why: as above, the nested select is typed loosely.
+    const rows = read.data as unknown as Array<{
+      period_start: string;
+      log_entries: Array<{
+        habit_id: string;
+        status: EntryInput['status'];
+        log_entry_items: Array<{ habit_item_id: string }> | null;
+      }> | null;
+    }>;
+    for (const row of rows) {
+      const entries: EntryInput[] = (row.log_entries ?? []).map((e) => ({
+        habitId: e.habit_id,
+        status: e.status,
+        checkedItemIds: (e.log_entry_items ?? []).map((i) => i.habit_item_id),
+      }));
+      out.set(row.period_start, computeWeekStatus(habits, entries, row.period_start, Number.isFinite(threshold) ? threshold : 100));
+    }
+  }
+  return out;
 }
 
 export interface AttendanceRow {

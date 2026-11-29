@@ -9,6 +9,14 @@ import { Input } from '@/components/ui/input';
 import { RESEND_SECONDS, authErrorText, type AuthResult } from '@/lib/auth';
 import { ar } from '@/messages/ar';
 
+/** QA-37: the code is six ASCII digits; Arabic-Indic ones count, anything else is dropped as it is typed. */
+function codeDigits(text: string): string {
+  return text
+    .replace(/[\u0660-\u0669\u06f0-\u06f9]/g, (d) => String(d.charCodeAt(0) & 0xf))
+    .replace(/\D/g, '')
+    .slice(0, 6);
+}
+
 /** a-verify: the 6-digit code (LTR, design rule 5), resend after a countdown, change email. */
 export function VerifyForm({ email, next }: { email: string; next: string | null }) {
   const [state, action, verifying] = useActionState(verifyCode, null);
@@ -49,7 +57,12 @@ export function VerifyForm({ email, next }: { email: string; next: string | null
             dir="ltr"
             inputMode="numeric"
             autoComplete="one-time-code"
+            pattern="[0-9]{6}"
             maxLength={6}
+            onChange={(event) => {
+              const digits = codeDigits(event.currentTarget.value);
+              if (digits !== event.currentTarget.value) event.currentTarget.value = digits;
+            }}
             autoFocus
             className="t-number-md tracking-[0.5em]"
             aria-invalid={error ? true : undefined}

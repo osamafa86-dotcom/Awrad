@@ -38,3 +38,20 @@ export function computeDayStatus(
   const completionPct = Math.round((achieved * 100) / required);
   return { state: completionPct >= thresholdPct ? 'achieved' : 'failed', completionPct };
 }
+
+/**
+ * BR-01/BR-02 for a weekly log: the same weights and threshold as a day, over the weekly habits active on the
+ * week's first day. One rule for the dashboard's record and the weekly CSV (QA-23).
+ */
+export function computeWeekStatus(
+  habits: HabitDef[],
+  entries: EntryInput[],
+  weekStart: string,
+  thresholdPct: number,
+): { state: 'achieved' | 'failed' | 'neutral'; completionPct: number | null } {
+  // computeDayStatus reads daily habits only, so the weekly ones are handed in as such.
+  const weekly = habits
+    .filter((habit) => habit.frequency === 'weekly')
+    .map((habit) => ({ ...habit, frequency: 'daily' as const }));
+  return computeDayStatus(weekly, entries, weekStart, thresholdPct);
+}

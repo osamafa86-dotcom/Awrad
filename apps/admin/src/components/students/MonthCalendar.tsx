@@ -1,6 +1,7 @@
 import type { DayState } from '@awrad/domain';
 
 import { DayStateCell, type CellState } from '@/components/DayStateCell';
+import { DayStateLegend } from '@/components/DayStateLegend';
 import { formatDayMonth, formatHijriSpan, formatMonthYear } from '@/lib/format';
 import { monthBounds, monthWeeks } from '@/lib/month';
 import { ar } from '@/messages/ar';
@@ -21,13 +22,15 @@ export interface MonthCalendarProps {
   today: string;
   weekStartsOn: number;
   hijriAdjustment: number;
+  /** profiles.joined_at: an earlier day get_calendar did not return (0021) is a plain number, not «غير مسجَّل» (QA-12). */
+  joinedAt?: string;
 }
 
 /**
  * One month of the student's record (a02; the page's ?month=), the same semantics as the mobile MonthCalendar; each day is a
  * DayStateCell (the four states by shape, DESIGN.md §7 rule 2) with its number.
  */
-export function MonthCalendar({ month, days, today, weekStartsOn, hijriAdjustment }: MonthCalendarProps) {
+export function MonthCalendar({ month, days, today, weekStartsOn, hijriAdjustment, joinedAt }: MonthCalendarProps) {
   const { from, to } = monthBounds(month);
   return (
     <div className="flex flex-col gap-12 rounded-xl border border-line-subtle bg-surface p-16">
@@ -54,20 +57,32 @@ export function MonthCalendar({ month, days, today, weekStartsOn, hijriAdjustmen
             <tr key={row}>
               {week.map((date, col) => (
                 <td key={date ?? `blank-${col}`} className="p-2 text-center">
-                  {date ? <Cell date={date} day={days.get(date)} today={today} /> : null}
+                  {date ? <Cell date={date} day={days.get(date)} today={today} joinedAt={joinedAt} /> : null}
                 </td>
               ))}
             </tr>
           ))}
         </tbody>
       </table>
+      <DayStateLegend className="justify-center" />
     </div>
   );
 }
 
-function Cell({ date, day, today }: { date: string; day: CalendarDay | undefined; today: string }) {
-  const shown: CellState = date > today ? 'future' : (day?.state ?? 'missing');
-  const label = t.state[shown];
+function Cell({
+  date,
+  day,
+  today,
+  joinedAt,
+}: {
+  date: string;
+  day: CalendarDay | undefined;
+  today: string;
+  joinedAt?: string;
+}) {
+  const beforeJoin = !day && joinedAt !== undefined && date < joinedAt && date <= today;
+  const shown: CellState = date > today || beforeJoin ? 'future' : (day?.state ?? 'missing');
+  const label = beforeJoin ? t.beforeJoin : t.state[shown];
   const isToday = date === today;
   const pct = day?.completionPct;
   return (

@@ -99,6 +99,16 @@ describe('SupportList', () => {
     expect(screen.queryByRole('tab', { name: new RegExp(t.tabs.deletion) })).toBeNull();
   });
 
+  // QA-25: a supervisor was promised «طلبات حذف الحساب» that only the admin's inbox lists (F-52).
+  it('the subtitle mentions deletion requests to the admin only', () => {
+    const { unmount } = renderList({ deletions: null });
+    expect(screen.getByText(t.subtitleSupervisor)).toBeInTheDocument();
+    expect(screen.queryByText(/حذف الحساب/)).toBeNull();
+    unmount();
+    renderList();
+    expect(screen.getByText(t.subtitle)).toBeInTheDocument();
+  });
+
   it('an open request shows the student (linking to their page), the group, the week, the review and the request', () => {
     renderList();
     const item = screen.getByRole('article', { name: 'طالب أول' });

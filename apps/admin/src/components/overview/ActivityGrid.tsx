@@ -1,16 +1,16 @@
 import { toHijri } from '@awrad/domain';
 import { useId } from 'react';
 
-import { DayStateCell } from '@/components/DayStateCell';
+import { DayStateLegend } from '@/components/DayStateLegend';
 import { formatGregorian, formatHijri } from '@/lib/format';
 import type { OverviewRow } from '@/lib/overview';
 import { cn } from '@/lib/utils';
 import { ar } from '@/messages/ar';
 
 import { ActivityRow, NAME_COLUMN } from './ActivityRow';
+import { ScrollToLatest } from './ScrollToLatest';
 
 const t = ar.overview;
-const LEGEND = ['achieved', 'failed', 'neutral', 'missing'] as const;
 
 export interface ActivityGridProps {
   rows: OverviewRow[];
@@ -36,14 +36,7 @@ export function ActivityGrid({ rows, dates, hijriAdjustment }: ActivityGridProps
         <h2 id={titleId} className="t-title-lg text-fg-primary">
           {t.gridTitle}
         </h2>
-        <ul className="flex flex-wrap items-center gap-16" aria-hidden="true">
-          {LEGEND.map((state) => (
-            <li key={state} className="flex items-center gap-4 t-caption text-fg-secondary">
-              <DayStateCell size="sm" state={state} label={ar.dayState[state]} />
-              {ar.dayState[state]}
-            </li>
-          ))}
-        </ul>
+        <DayStateLegend />
       </div>
       {/* Focusable so keyboard users can scroll the days sideways (no cell in them takes focus). */}
       <div
@@ -53,6 +46,7 @@ export function ActivityGrid({ rows, dates, hijriAdjustment }: ActivityGridProps
         tabIndex={0}
         className="overflow-x-auto outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
       >
+        <ScrollToLatest />
         <table aria-labelledby={titleId} className="w-full border-collapse t-body-md text-fg-primary">
           <thead className="bg-sunken">
             <tr className="border-b border-line-subtle">

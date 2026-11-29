@@ -99,3 +99,26 @@ describe('ActivityRow', () => {
     expect(within(row).getAllByText(t.none)).toHaveLength(2);
   });
 });
+
+// QA-22: at 390 the grid opened on the oldest days; today, «السلسلة» and «الإنجاز» were ~440 px off-screen.
+describe('ActivityGrid on a phone', () => {
+  it('opens scrolled to the latest columns (inside the grid only), with the legend', async () => {
+    const { ActivityGrid } = await import('@/components/overview/ActivityGrid');
+    const proto = HTMLElement.prototype;
+    const original = proto.getBoundingClientRect;
+    // RTL layout of a 390 px scroller whose last column (%) sits 520 px to its left.
+    proto.getBoundingClientRect = function (this: HTMLElement) {
+      if (this.hasAttribute('data-overview-scroll')) return { x: 0, y: 0, width: 390, height: 300 } as DOMRect;
+      if (this.tagName === 'TH' && this.nextElementSibling === null) return { x: -520, y: 0, width: 80, height: 40 } as DOMRect;
+      return { x: 0, y: 0, width: 0, height: 0 } as DOMRect;
+    };
+    try {
+      render(<ActivityGrid rows={[base]} dates={dates} hijriAdjustment={0} />);
+      const scroller = document.querySelector<HTMLElement>('[data-overview-scroll]')!;
+      expect(scroller.scrollLeft).toBe(-520);
+      expect(screen.getByTestId('day-state-legend')).toHaveAttribute('aria-hidden', 'true');
+    } finally {
+      proto.getBoundingClientRect = original;
+    }
+  });
+});

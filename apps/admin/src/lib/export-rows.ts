@@ -5,6 +5,7 @@
 import {
   addDays,
   computeDayStatus,
+  computeWeekStatus,
   isActiveOn,
   todayIn,
   toHijri,
@@ -101,7 +102,7 @@ function habitColumns(habits: HabitDef[], frequency: Frequency, from: string, to
   });
 }
 
-/** One habit's cell: empty when inactive that day or unlogged; the entry's word, or `n/m` for a checklist. */
+/** One habit's cell: empty when inactive that day or unlogged; the entry's word, or «n من m» for a checklist. */
 function habitCell(habit: HabitDef, entry: EntryInput | undefined, date: string): string {
   if (!entry || !isActiveOn(habit, date)) return '';
   if (entry.status === 'not_required' || habit.kind !== 'checklist') return t.entry[entry.status];
@@ -109,8 +110,8 @@ function habitCell(habit: HabitDef, entry: EntryInput | undefined, date: string)
   // Nothing to tick that day: no `0/0`; computeDayStatus alone decides what the day counts as.
   if (active.length === 0) return '';
   const checked = new Set(entry.checkedItemIds ?? []);
-  // Plain ASCII digits with no spaces (DESIGN.md §7 rule 4); no bidi marks in a data file.
-  return `${active.filter((item) => checked.has(item.id)).length}/${active.length}`;
+  // QA-04: not `n/m`, which Excel reads as a date even inside quotes (`1/2` → 1 Feb). ASCII digits, no bidi marks.
+  return t.counter(active.filter((item) => checked.has(item.id)).length, active.length);
 }
 
 function stateLabel(status: DayStatus | null): string {
@@ -168,15 +169,6 @@ export function buildDailyReport(input: LogReportInput): ExportTable {
   };
 }
 
-/**
- * BR-01/BR-02 for a weekly log: the same weights and threshold as a day, over the weekly habits active on
- * the week's first day. computeDayStatus reads daily habits only, so the weekly ones are handed in as such.
- */
-function weekStatus(habits: HabitDef[], entries: EntryInput[], weekStart: string, thresholdPct: number): DayStatus {
-  const weekly = habits.filter((habit) => habit.frequency === 'weekly').map((habit) => ({ ...habit, frequency: 'daily' as const }));
-  return computeDayStatus(weekly, entries, weekStart, thresholdPct);
-}
-
 /** Week starts (the group's week_starts_on) that fall inside the period. */
 function weekStartsIn(from: string, to: string, weekStartsOn: number): string[] {
   let start = weekStartFor(from, weekStartsOn as 0 | 1 | 2 | 3 | 4 | 5 | 6);
@@ -199,7 +191,7 @@ export function buildWeeklyReport(input: LogReportInput): ExportTable {
     for (const week of weekStartsIn(input.from, input.to, weekStartsOn)) {
       if (week < joinedWeek || week > today) continue;
       const log = logs.get(`${person.id}|${week}`);
-      const status = log ? weekStatus(input.habits, log.entries, week, input.settings.thresholdPct) : null;
+      const status = log ? computeWeekStatus(input.habits, log.entries, week, input.settings.thresholdPct) : null;
       rows.push({
         [h.student]: person.fullName,
         [h.group]: group?.name ?? '',
@@ -257,29 +249,36 @@ export interface AttendanceReportInput {
 export function buildAttendanceReport(input: AttendanceReportInput): ExportTable {
   const sessions = new Map(input.sessions.map((session) => [session.id, session]));
   const people = new Map(input.people.map((person) => [person.id, person]));
-  const rows = input.marks.flatMap((mark): Row[] => {
+  const keyed = input.marks.flatMap((mark): Array<{ row: Row; sessionId: string }> => {
     const session = sessions.get(mark.sessionId);
     if (!session) return [];
     const person = people.get(mark.userId);
     return [
       {
-        [h.student]: person?.fullName ?? '',
-        [h.group]: groupOf(input.groups, person?.groupId ?? null)?.name ?? '',
-        [h.sessionDate]: session.date,
-        [h.hijriShort]: toHijri(session.date, input.settings.hijriAdjustment).formatted,
-        [h.sessionTitle]: session.title ?? '',
-        [h.state]: t.attendance[mark.status],
-        [h.recordedBy]: (mark.recordedBy && people.get(mark.recordedBy)?.fullName) ?? '',
+        sessionId: session.id,
+        row: {
+          [h.student]: person?.fullName ?? '',
+          [h.group]: groupOf(input.groups, person?.groupId ?? null)?.name ?? '',
+          [h.sessionDate]: session.date,
+          [h.hijriShort]: toHijri(session.date, input.settings.hijriAdjustment).formatted,
+          [h.sessionTitle]: session.title ?? '',
+          [h.state]: t.attendance[mark.status],
+          [h.recordedBy]: (mark.recordedBy && people.get(mark.recordedBy)?.fullName) ?? '',
+        },
       },
     ];
   });
-  // Date first: the sessions are the report's spine.
-  rows.sort(
+  // Date first: the sessions are the report's spine. Two sessions on one date (QA-40) keep one order: by title,
+  // then by session.
+  keyed.sort(
     (a, b) =>
-      compareDates(a[h.sessionDate], b[h.sessionDate]) ||
-      collator.compare(String(a[h.group]), String(b[h.group])) ||
-      collator.compare(String(a[h.student]), String(b[h.student])),
+      compareDates(a.row[h.sessionDate], b.row[h.sessionDate]) ||
+      collator.compare(String(a.row[h.group]), String(b.row[h.group])) ||
+      collator.compare(String(a.row[h.student]), String(b.row[h.student])) ||
+      collator.compare(String(a.row[h.sessionTitle]), String(b.row[h.sessionTitle])) ||
+      (a.sessionId < b.sessionId ? -1 : a.sessionId > b.sessionId ? 1 : 0),
   );
+  const rows = keyed.map((k) => k.row);
   return {
     headers: [h.student, h.group, h.sessionDate, h.hijriShort, h.sessionTitle, h.state, h.recordedBy],
     rows,

@@ -141,20 +141,28 @@ describe('buildDailyReport', () => {
     ]);
   });
 
-  it('a logged day: tristate words, n/m over the items active that day, the rounded %, the state and the note', () => {
+  it('a logged day: tristate words, «n من m» over the items active that day, the rounded %, the state and the note', () => {
     expect(report.rows[0]).toEqual({
       الطالب: 'أحمد',
       المجموعة: 'أ مجموعة الفجر',
       التاريخ: '2026-11-24',
       'التاريخ الهجري': toHijri('2026-11-24', 1).formatted,
       الفجر: 'تم',
-      الأذكار: '2/3',
+      الأذكار: '2 من 3',
       // Not active yet on 2026-11-24.
       'ورد جديد': '',
       'نسبة اليوم': 83,
       الحالة: 'غير مُنجَز',
       الملاحظة: 'ملاحظة اليوم',
     });
+  });
+
+  // QA-04: Excel turns `1/2`, `2/2` and (in m/d locales) `4/13` into dates even inside quotes; «4 من 13» stays text.
+  it('no checklist cell is a bare n/m that a spreadsheet would read as a date', () => {
+    const cells = report.rows.flatMap((r) => [r['الأذكار']]).filter((c) => c !== '');
+    expect(cells.length).toBeGreaterThan(0);
+    for (const cell of cells) expect(String(cell)).not.toMatch(/^\d+\s*\/\s*\d+$/);
+    expect(cells).toContain('2 من 3');
   });
 
   it('a day with every habit not required is «بلا تكليف» with no %', () => {
@@ -181,7 +189,7 @@ describe('buildDailyReport', () => {
   it('counts only the checklist items active on the day', () => {
     expect(report.rows[3]).toMatchObject({
       الفجر: 'تم',
-      الأذكار: '2/2',
+      الأذكار: '2 من 2',
       'ورد جديد': 'لم يتم',
       'نسبة اليوم': 67,
       الحالة: 'غير مُنجَز',
@@ -373,5 +381,29 @@ describe('buildAttendanceReport', () => {
         سجّله: '',
       },
     ]);
+  });
+});
+
+// QA-40: two sessions on one date — a student's rows came in whatever order the marks were read.
+describe('buildAttendanceReport — two sessions on the same date', () => {
+  it('orders them by title, then by session, whatever order the marks arrive in', () => {
+    const build = (marks: Array<{ sessionId: string; userId: string; status: 'present'; recordedBy: null }>) =>
+      buildAttendanceReport({
+        sessions: [
+          { id: 's-b', date: '2026-11-10', title: 'مجلس العصر' },
+          { id: 's-a', date: '2026-11-10', title: 'درس الفقه' },
+          { id: 's-c', date: '2026-11-10', title: null },
+          { id: 's-d', date: '2026-11-10', title: null },
+        ],
+        marks,
+        people: [{ id: 'p', fullName: 'أحمد', groupId: 'g1' }],
+        groups,
+        settings: SETTINGS,
+      }).rows.map((r) => r['عنوان المجلس']);
+    const mark = (sessionId: string) => ({ sessionId, userId: 'p', status: 'present' as const, recordedBy: null });
+    const one = build([mark('s-b'), mark('s-a'), mark('s-d'), mark('s-c')]);
+    const two = build([mark('s-c'), mark('s-d'), mark('s-a'), mark('s-b')]);
+    expect(one).toEqual(two);
+    expect(one).toEqual(['', '', 'درس الفقه', 'مجلس العصر']);
   });
 });

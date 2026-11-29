@@ -1,7 +1,7 @@
 'use client';
 
 import { Download } from 'lucide-react';
-import { useId, useState } from 'react';
+import { useId, useState, type MouseEvent } from 'react';
 
 import { FilterSelect } from '@/components/FilterSelect';
 import { Button } from '@/components/ui/button';
@@ -53,7 +53,7 @@ function DateField({
         </Label>
         {valid ? (
           <span id={`${id}-hijri`} className="t-caption text-fg-tertiary">
-            {formatHijri(value, hijriAdjustment)}
+            {t.hijriEquivalent(formatHijri(value, hijriAdjustment))}
           </span>
         ) : null}
       </div>
@@ -89,6 +89,37 @@ export function ReportForm({ groups, today, hijriAdjustment }: ReportFormProps) 
 
   const problem = periodProblem(from, to);
   const href = `/api/export?${new URLSearchParams({ kind, from, to, group }).toString()}`;
+  const [empty, setEmpty] = useState(false);
+  const noticeId = useId();
+
+  /**
+   * QA-38: with JavaScript the file is fetched first, so an empty period says so instead of downloading a file of
+   * headers only. Anything unexpected falls back to the plain link (which also works without JavaScript).
+   */
+  async function download(event: MouseEvent<HTMLAnchorElement>) {
+    event.preventDefault();
+    setEmpty(false);
+    try {
+      const res = await fetch(href);
+      if (!res.ok) throw new Error(String(res.status));
+      if (res.headers.get('X-Row-Count') === '0') {
+        setEmpty(true);
+        return;
+      }
+      const name = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') ?? '')?.[1] ?? 'awrad.csv';
+      const url = URL.createObjectURL(await res.blob());
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = name;
+      document.body.append(a);
+      a.click();
+      a.remove();
+      // Released once the browser has taken the file.
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      window.location.assign(href);
+    }
+  }
 
   return (
     <div className="flex flex-col gap-24">
@@ -167,7 +198,12 @@ export function ReportForm({ groups, today, hijriAdjustment }: ReportFormProps) 
               </Button>
             ) : (
               <Button asChild size="md">
-                <a href={href} download>
+                <a
+                  href={href}
+                  download
+                  onClick={(event) => void download(event)}
+                  aria-describedby={empty ? noticeId : undefined}
+                >
                   <Download aria-hidden="true" className="size-20" />
                   {t.download}
                 </a>
@@ -178,6 +214,9 @@ export function ReportForm({ groups, today, hijriAdjustment }: ReportFormProps) 
                 {t.invalid[problem]}
               </p>
             ) : null}
+            <p id={noticeId} aria-live="polite" className="t-body-sm text-fg-secondary">
+              {empty && !problem ? t.emptyPeriod : ''}
+            </p>
           </div>
         </div>
       </div>

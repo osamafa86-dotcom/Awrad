@@ -186,6 +186,8 @@ export const ar = {
       prevMonth: 'الشهر السابق',
       nextMonth: 'الشهر التالي',
       state: dayState,
+      /** A day before the student joined (QA-12): no state. */
+      beforeJoin: 'قبل الانضمام',
       /** «26 نوفمبر: مُنجَز» */
       cellLabel: (day: string, state: string) => `${day}: ${state}`,
       todaySuffix: (state: string) => `${state}، اليوم`,
@@ -299,6 +301,8 @@ export const ar = {
     save: 'حفظ',
     saving: 'جارٍ الحفظ…',
     saved: 'حُفظ الحضور.',
+    /** QA-24: marks on screen not sent yet. */
+    unsaved: 'تغييرات غير محفوظة',
     /** «المسجَّل 3/4 · حاضر 2 · غائب 1 · معذور 0» under the grid. */
     counts: (c: { marked: number; total: number; present: number; absent: number; excused: number }) =>
       `المسجَّل ${isolate(`${c.marked}/${c.total}`)} · حاضر ${c.present} · غائب ${c.absent} · معذور ${c.excused}`,
@@ -456,6 +460,8 @@ export const ar = {
   support: {
     title: 'طلبات الدعم',
     subtitle: 'ما يطلبه الطلاب في مراجعاتهم الأسبوعية، وطلبات حذف الحساب.',
+    /** The same for a supervisor, whose page lists no deletion requests (QA-25). */
+    subtitleSupervisor: 'ما يطلبه طلاب مجموعاتك في مراجعاتهم الأسبوعية.',
     tabsLabel: 'أقسام طلبات الدعم',
     tabs: { open: 'المفتوحة', handled: 'المعالَجة', deletion: 'طلبات حذف الحساب' },
     /** The count beside a tab's name, bidi-isolated (DESIGN.md §7 rule 4). */
@@ -538,6 +544,10 @@ export const ar = {
       range: 'الفترة أطول من 366 يومًا؛ قسّمها إلى ملفّين.',
     },
     noGroups: 'لا مجموعات تشرف عليها بعد؛ سيخرج الملف بلا صفوف.',
+    /** QA-39: the Hijri date beside a Gregorian date field says what it is: «يوافق 10 جمادى الآخرة 1448هـ». */
+    hijriEquivalent: (hijri: string) => `يوافق ${hijri}`,
+    /** QA-38: the chosen period has no rows; nothing was downloaded. */
+    emptyPeriod: 'لا سجلّات في هذه الفترة.',
     loadFailed: 'تعذّر تحميل صفحة التقارير. تحقّق من الاتصال وأعد تحميل الصفحة.',
     /** The file's text (src/lib/export-rows.ts). */
     csv: {
@@ -564,6 +574,8 @@ export const ar = {
       attendance: { present: 'حاضر', absent: 'غائب', excused: 'معذور' },
       /** A second habit column with the same name: «الفجر (2)». */
       duplicate: (name: string, n: number) => `${name} (${n})`,
+      /** A checklist cell (QA-04): «4 من 13», which no spreadsheet turns into a date (as it does `4/13`). */
+      counter: (checked: number, total: number) => `${checked} من ${total}`,
     },
   },
   settings: {

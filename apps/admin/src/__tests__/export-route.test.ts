@@ -71,6 +71,15 @@ describe('GET /api/export', () => {
     expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
     expect(new TextDecoder().decode(bytes)).toBe('"الطالب"\r\n"أحمد"\r\n');
     expect(loadExport).toHaveBeenCalledWith(client, { kind: 'daily', from: '2026-11-01', to: '2026-11-30', group: 'all' });
+    // QA-38: the number of data rows, so the form can say when a period has none.
+    expect(res.headers.get('x-row-count')).toBe('1');
+  });
+
+  it('an empty period is still a CSV (the headers), with X-Row-Count 0', async () => {
+    loadExport.mockResolvedValue({ headers: ['الطالب'], rows: [] });
+    const res = await get(`${QUERY}&group=all`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get('x-row-count')).toBe('0');
   });
 
   it('a failed read is a 500 JSON', async () => {

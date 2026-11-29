@@ -97,6 +97,7 @@ export function StudentDetail(props: StudentDetailProps) {
               today={today}
               weekStartsOn={student.weekStartsOn}
               hijriAdjustment={hijriAdjustment}
+              joinedAt={student.joinedAt}
             />
           ) : (
             <Failed>{t.calendarFailed}</Failed>
@@ -283,7 +284,7 @@ function LogsTable({ logs, hijriAdjustment }: { logs: LogRow[]; hijriAdjustment:
               )}
             </TableCell>
             {/* The whole text, wrapped, line breaks kept: DESIGN.md §7 rule 9 (no truncation, no hover-only tail). */}
-            <TableCell className="min-w-240 whitespace-pre-wrap break-words">
+            <TableCell className="min-w-240 whitespace-pre-wrap wrap-anywhere">
               {log.text ?? <span className="text-fg-tertiary">{t.none}</span>}
             </TableCell>
             <TableCell className="whitespace-nowrap">

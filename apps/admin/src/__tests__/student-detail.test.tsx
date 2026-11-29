@@ -93,3 +93,44 @@ describe('StudentDetail — the full record (F-61, DESIGN.md §7 rule 9)', () =>
     expect(screen.getByText('هذه كل السجلّات.')).toBeInTheDocument();
   });
 });
+
+describe('StudentDetail — QA staging fixes', () => {
+  it('QA-12: days before joined_at are plain numbers («قبل الانضمام»), not «غير مسجَّل»; QA-11: a legend under the calendar', () => {
+    render(
+      <StudentDetail
+        {...props({
+          student: { ...student, joinedAt: '2026-10-16' },
+          month: '2026-10',
+          calendar: { ok: true, data: new Map([['2026-10-20', { state: 'achieved', completionPct: 100 }]]) },
+        })}
+      />,
+    );
+    const before = screen.getByRole('img', { name: '15 أكتوبر: قبل الانضمام' });
+    expect(before).toHaveAttribute('data-state', 'future');
+    expect(screen.getByRole('img', { name: '16 أكتوبر: غير مسجَّل' })).toHaveAttribute('data-state', 'missing');
+    expect(screen.getByRole('img', { name: '20 أكتوبر: مُنجَز' })).toHaveAttribute('data-state', 'achieved');
+    const calendar = screen.getByRole('region', { name: 'التقويم' });
+    const legend = within(calendar).getByTestId('day-state-legend');
+    expect(legend).toHaveAttribute('aria-hidden', 'true');
+    expect(legend).toHaveTextContent('مُنجَز');
+    expect(legend).toHaveTextContent('غير مسجَّل');
+  });
+
+  it('QA-23: a weekly log shows its state and % like a day (as in the weekly CSV), not «مسجَّل»', () => {
+    const week = { ...ROW, period: 'weekly' as const, periodStart: '2026-11-22', state: 'failed' as const, completionPct: 63, text: 'مراجعة' };
+    render(<StudentDetail {...props({ logs: { ok: true, data: { rows: [week], hasMore: false } } })} />);
+    const logs = screen.getByRole('region', { name: 'السجلّات' });
+    const row = within(logs).getAllByRole('row').at(-1)!;
+    expect(row).toHaveTextContent('غير مُنجَز');
+    expect(row).toHaveTextContent('63%');
+    expect(row).not.toHaveTextContent('مسجَّل');
+  });
+
+  it('QA-26: a long unbroken word wraps inside its cell (overflow-wrap: anywhere shrinks the column)', () => {
+    const word = 'ب'.repeat(2000);
+    render(<StudentDetail {...props({ logs: { ok: true, data: { rows: [{ ...ROW, text: word }], hasMore: false } } })} />);
+    const cell = screen.getByText((_, node) => node?.textContent === word && node.tagName === 'TD');
+    expect(cell.className).toMatch(/\bwrap-anywhere\b/);
+    expect(cell.className).not.toMatch(/\bbreak-words\b/);
+  });
+});

@@ -33,9 +33,11 @@ export async function GET(request: Request): Promise<Response> {
   if (!query.ok) return json(400, 'INVALID_QUERY');
 
   let csv: string;
+  let rowCount: number;
   try {
     const table = await loadExport(client, query.data);
     csv = toCsv(table.rows, table.headers);
+    rowCount = table.rows.length;
   } catch (error) {
     // Server log only; the download shows the JSON error.
     console.error('export: load failed', error);
@@ -48,6 +50,8 @@ export async function GET(request: Request): Promise<Response> {
       'Content-Type': 'text/csv; charset=utf-8',
       'Content-Disposition': `attachment; filename="${filename}"; filename*=UTF-8''${encodeURIComponent(filename)}`,
       'Cache-Control': 'no-store',
+      // QA-38: the form says «لا سجلّات في هذه الفترة» instead of handing over a header-only file.
+      'X-Row-Count': String(rowCount),
     },
   });
 }

@@ -162,3 +162,33 @@ describe('AttendanceGrid', () => {
     expect(screen.getByRole('button', { name: t.save })).toBeDisabled();
   });
 });
+
+// QA-24: «المسجَّل 4/5 · حاضر 1 …» ignored the marks not yet saved, and leaving the page dropped them silently.
+describe('AttendanceGrid — unsaved marks', () => {
+  it('the counters follow the marks on screen, and say when some are not saved yet', async () => {
+    renderGrid({ marks: [{ userId: 'u3', status: 'excused', recordedAt: '2026-11-27T10:05:00Z' }] });
+    expect(screen.getByText(t.counts({ marked: 1, total: 3, present: 0, absent: 0, excused: 1 }))).toBeInTheDocument();
+    expect(screen.queryByText(t.unsaved)).not.toBeInTheDocument();
+    await userEvent.click(option('أحمد', t.status.present));
+    expect(screen.getByText(t.counts({ marked: 2, total: 3, present: 1, absent: 0, excused: 1 }))).toBeInTheDocument();
+    expect(screen.getByText(t.unsaved)).toBeInTheDocument();
+  });
+
+  it('leaving the page with unsaved marks asks first (beforeunload); nothing to lose, nothing asked', async () => {
+    renderGrid();
+    const leave = () => {
+      const event = new Event('beforeunload', { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(leave()).toBe(false);
+    await userEvent.click(option('أحمد', t.status.absent));
+    expect(leave()).toBe(true);
+  });
+});
+
+// QA-41: «مجلس تجربة QA — SUP1» reordered in the RTL heading.
+it('a user-entered session title takes its own direction (dir=auto)', () => {
+  renderGrid({ session: { ...shared, title: 'مجلس تجربة QA — SUP1' } });
+  expect(screen.getByRole('heading', { level: 1, name: 'مجلس تجربة QA — SUP1' })).toHaveAttribute('dir', 'auto');
+});

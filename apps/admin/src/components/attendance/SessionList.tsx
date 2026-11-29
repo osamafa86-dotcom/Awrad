@@ -45,7 +45,8 @@ export function SessionList({ sessions, create, hijriAdjustment = 0 }: SessionLi
                     <span className="t-caption text-fg-secondary">{formatGregorian(session.date)}</span>
                   </span>
                   <span className="min-w-0 flex-1 break-words t-body-md text-fg-primary">
-                    {session.title ?? <span className="text-fg-tertiary">{t.untitled}</span>}
+                    {/* QA-41: <bdi> isolates a user-entered, mixed Arabic/Latin title from the row around it. */}
+                    {session.title ? <bdi>{session.title}</bdi> : <span className="text-fg-tertiary">{t.untitled}</span>}
                   </span>
                   <span className="t-body-sm text-fg-secondary">{session.groupName ?? t.allGroups}</span>
                   <span className="whitespace-nowrap t-body-sm text-fg-secondary tabular-nums">

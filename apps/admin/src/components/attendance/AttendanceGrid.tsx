@@ -3,7 +3,7 @@
 import { todayIn } from '@awrad/domain';
 import { ChevronRight } from 'lucide-react';
 import Link from 'next/link';
-import { useId, useMemo, useState, useTransition, type ReactNode } from 'react';
+import { useEffect, useId, useMemo, useState, useTransition, type ReactNode } from 'react';
 
 import { saveAttendance } from '@/actions/attendance';
 import { Avatar } from '@/components/Avatar';
@@ -67,8 +67,20 @@ export function AttendanceGrid(props: AttendanceGridProps) {
       return status && status !== saved.get(m.id) ? [{ userId: m.id, status }] : [];
     }),
   );
-  const counts = countMarks(sections, marks);
+  // QA-24: the counters describe what is on screen; unsaved marks are named, and leaving asks first.
+  const counts = countMarks(sections, marks, statuses);
   const error = attendanceErrorText(result);
+  const unsaved = rows.length > 0;
+  useEffect(() => {
+    if (!unsaved) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      // why: older browsers show the prompt only when returnValue is set (the text itself is ignored).
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [unsaved]);
 
   function set(userId: string, status: AttendanceStatus | null) {
     setResult(null);
@@ -104,7 +116,10 @@ export function AttendanceGrid(props: AttendanceGridProps) {
         </Link>
         <div className="flex flex-wrap items-start justify-between gap-16">
           <div className="flex min-w-0 flex-col gap-4">
-            <h1 className="t-display-title break-words text-fg-primary">{session.title ?? t.untitled}</h1>
+            {/* QA-41: a user-entered title takes its own direction, so «مجلس تجربة QA — SUP1» keeps its order. */}
+            <h1 dir={session.title ? 'auto' : undefined} className="t-display-title break-words text-fg-primary">
+              {session.title ?? t.untitled}
+            </h1>
             <dl className="flex flex-wrap items-center gap-x-16 gap-y-4 t-body-sm text-fg-secondary">
               <Fact label={t.detail.date}>
                 {formatHijri(session.date, hijriAdjustment)} · {formatGregorian(session.date)}
@@ -161,6 +176,7 @@ export function AttendanceGrid(props: AttendanceGridProps) {
                 <p className="t-body-strong text-status-done">{t.saved}</p>
               ) : null}
               <p className="t-body-sm text-fg-secondary">{t.counts(counts)}</p>
+              {unsaved && !pending ? <p className="t-body-strong text-status-notdone">{t.unsaved}</p> : null}
               {counts.lastSavedAt ? (
                 <p className="t-caption text-fg-secondary">
                   {t.lastSaved(

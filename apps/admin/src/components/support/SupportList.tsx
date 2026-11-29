@@ -60,7 +60,8 @@ export function SupportList({
     <div className="flex flex-col gap-24">
       <div className="flex flex-col gap-8">
         <h1 className="t-display-title text-fg-primary">{t.title}</h1>
-        <p className="t-body-md text-fg-secondary">{t.subtitle}</p>
+        {/* QA-25: deletion requests are listed (and handled) in the admin's inbox only (F-52). */}
+        <p className="t-body-md text-fg-secondary">{deletions ? t.subtitle : t.subtitleSupervisor}</p>
       </div>
 
       <Tabs value={tab} onValueChange={(value) => setTab(value as SupportTab)} className="flex flex-col gap-24">

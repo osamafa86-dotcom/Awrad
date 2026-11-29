@@ -72,16 +72,24 @@ export interface MarkCounts {
 }
 
 /** Saved marks of the people in `sections` (marks of anyone no longer listed are left out). */
-export function countMarks(sections: MemberSection[], marks: Mark[]): MarkCounts {
+export function countMarks(
+  sections: MemberSection[],
+  marks: Mark[],
+  /** The marks on screen, saved or not (QA-24); without it, the saved ones. */
+  statuses?: Record<string, AttendanceStatus | null>,
+): MarkCounts {
   const shown = new Set(sections.flatMap((section) => section.members.map((m) => m.id)));
   const counted = marks.filter((mark) => shown.has(mark.userId));
-  const by = (status: AttendanceStatus) => counted.filter((mark) => mark.status === status).length;
+  const current: AttendanceStatus[] = statuses
+    ? [...shown].flatMap((id) => (statuses[id] ? [statuses[id]] : []))
+    : counted.map((mark) => mark.status);
+  const by = (status: AttendanceStatus) => current.filter((s) => s === status).length;
   const lastSavedAt = counted.reduce<string | null>(
     (latest, mark) => (latest === null || Date.parse(mark.recordedAt) > Date.parse(latest) ? mark.recordedAt : latest),
     null,
   );
   return {
-    marked: counted.length,
+    marked: current.length,
     total: shown.size,
     present: by('present'),
     absent: by('absent'),

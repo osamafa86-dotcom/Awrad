@@ -138,3 +138,79 @@ describe('loadLogs (server-side pages)', () => {
     expect(Math.max(...inSizes)).toBeLessThanOrEqual(200);
   });
 });
+
+/** Any table, honouring eq/in (enough for the weekly-state reads; selects are not parsed). */
+function tablesClient(tables: Record<string, Row[]>) {
+  const client = {
+    from(table: string) {
+      const filters: Array<(row: Row) => boolean> = [];
+      let window: [number, number] | null = null;
+      const builder = {
+        select: () => builder,
+        order: () => builder,
+        eq(column: string, value: unknown) {
+          filters.push((row) => row[column] === value);
+          return builder;
+        },
+        in(column: string, values: unknown[]) {
+          filters.push((row) => values.includes(row[column]));
+          return builder;
+        },
+        range(from: number, to: number) {
+          window = [from, to];
+          return builder;
+        },
+        then(resolve: (r: { data: Row[]; error: null }) => unknown) {
+          const rows = (tables[table] ?? []).filter((row) => filters.every((f) => f(row)));
+          return Promise.resolve({ data: window ? rows.slice(window[0], window[1] + 1) : rows, error: null }).then(resolve);
+        },
+      };
+      return builder;
+    },
+  };
+  // why: only the calls loadLogs makes are faked.
+  return client as unknown as TypedClient;
+}
+
+// QA-23: the page said «مسجَّل» for every week while the weekly CSV said «مُنجَز»/«غير مُنجَز» with a %.
+describe('loadLogs — weekly rows carry the same state as the weekly CSV', () => {
+  const habit = (id: string, kind: 'tristate' | 'checklist', frequency: 'daily' | 'weekly', items: string[] = []) => ({
+    id,
+    slug: id,
+    name: id,
+    target_text: null,
+    frequency,
+    kind,
+    sort_order: 1,
+    active_from: '2026-01-01',
+    active_to: null,
+    habit_items: items.map((i, n) => ({ id: i, name: i, sort_order: n + 1, active_from: '2026-01-01', active_to: null })),
+  });
+  const weeklyLog = (start: string, w1: string, w2Items: string[]) => ({
+    user_id: 's1',
+    period: 'weekly',
+    period_start: start,
+    note: null,
+    review_text: `مراجعة ${start}`,
+    support_status: 'none',
+    log_entries: [
+      { habit_id: 'w1', status: w1, log_entry_items: [] },
+      { habit_id: 'w2', status: w2Items.length === 2 ? 'done' : 'not_done', log_entry_items: w2Items.map((i) => ({ habit_item_id: i })) },
+    ],
+  });
+
+  it('a full week is «مُنجَز» 100%, a partial one «غير مُنجَز» with its %, by the threshold setting', async () => {
+    const client = tablesClient({
+      logs: [weeklyLog('2026-11-22', 'done', ['i1', 'i2']), weeklyLog('2026-11-15', 'not_done', ['i1'])],
+      habits: [habit('w1', 'tristate', 'weekly'), habit('w2', 'checklist', 'weekly', ['i1', 'i2']), habit('d1', 'tristate', 'daily')],
+      app_settings: [{ key: 'streak_threshold_pct', value: 100 }],
+      v_day_status: [],
+    });
+    const result = await loadLogs(client, 's1');
+    if (!result.ok) throw new Error('expected rows');
+    expect(result.data.rows.map((r) => [r.periodStart, r.state, r.completionPct])).toEqual([
+      ['2026-11-22', 'achieved', 100],
+      ['2026-11-15', 'failed', 25],
+    ]);
+  });
+});
