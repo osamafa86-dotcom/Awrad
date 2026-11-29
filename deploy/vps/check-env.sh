@@ -242,12 +242,25 @@ if "frame-ancestors 'none'" not in blocks.get("__ADMIN__", ""):
 for name in ("__API__", "__MAIL__"):
     if "X-Frame-Options" in blocks.get(name, "") or "Content-Security-Policy" in blocks.get(name, ""):
         problems.append("%s must not set framing headers" % name)
+# QA-01: HTML on the admin and app hosts says Cache-Control no-transform (Cloudflare then injects no analytics
+# beacon), matched on the response type so assets keep their caching; the admin appends to Next's own value.
+html = "match header Content-Type text/html*"
+if html not in blocks.get("__ADMIN__", "") or '"^(.+)$" "$1, no-transform"' not in blocks.get("__ADMIN__", ""):
+    problems.append("__ADMIN__ HTML lacks an appended Cache-Control no-transform")
+if html not in blocks.get("__APP__", "") or 'Cache-Control "no-transform"' not in blocks.get("__APP__", ""):
+    problems.append("__APP__ HTML lacks Cache-Control no-transform")
+for name in ("__API__", "__MAIL__"):
+    if "no-transform" in blocks.get(name, ""):
+        problems.append("%s must not touch Cache-Control" % name)
+# QA-15: a past day/week URL is served its own exported page, not the / route's index.html.
+if 'rewrite @log "/log/[period]/[date].html"' not in blocks.get("__APP__", ""):
+    problems.append("__APP__ does not serve /log/<period>/<date> from the exported page")
 if sorted(blocks) != ["__ADMIN__", "__API__", "__APP__", "__MAIL__"]:
     problems.append("blocks %s (expected the four)" % sorted(blocks))
 print("; ".join(problems))
 sys.exit(1 if problems else 0)
 PY
-); then ok "awrad.caddy.tmpl: client IP to GoTrue's rate limit, security headers on admin/app"
+); then ok "awrad.caddy.tmpl: client IP to GoTrue's rate limit, security headers and HTML no-transform on admin/app"
 else ko "awrad.caddy.tmpl: $msg"; fi
 
 assert_env "staging (SITE=awrad, *.emdatra.org)" "$T/staging.env" \

@@ -11,6 +11,10 @@
 # dashboard's one-click actions), no MIME sniffing, no full-URL referrers. The ? prefix sets a header only when the
 # upstream did not (Next sends the same ones; no duplicates). The API (JSON) and the mailbox (Mailpit's own UI) get
 # none of these.
+# HTML of the dashboard and the student web also carries Cache-Control no-transform (QA-01): Cloudflare then injects
+# no Web Analytics beacon (the privacy policy promises no third-party analytics) and rewrites nothing. Matched on the
+# response Content-Type, so static assets keep their own caching. The dashboard appends to Next's value; the static
+# export has none, so it is set there. The authoritative switch is off in the Cloudflare dashboard (Web Analytics).
 
 # Sheikh's dashboard (Next.js standalone)
 __ADMIN__ {
@@ -22,6 +26,10 @@ __ADMIN__ {
 		?X-Frame-Options "DENY"
 		?X-Content-Type-Options "nosniff"
 		?Referrer-Policy "strict-origin-when-cross-origin"
+	}
+	header {
+		match header Content-Type text/html*
+		Cache-Control "^(.+)$" "$1, no-transform"
 	}
 	encode zstd gzip
 	reverse_proxy __SITE__-admin:3000
@@ -37,8 +45,15 @@ __APP__ {
 		?X-Content-Type-Options "nosniff"
 		?Referrer-Policy "strict-origin-when-cross-origin"
 	}
+	header {
+		match header Content-Type text/html*
+		Cache-Control "no-transform"
+	}
 	encode zstd gzip
 	root * /srv/www/__SITE__-app/current
+	# A past day or week is one exported page with placeholder params (QA-15); /index.html is the / redirect route.
+	@log path_regexp ^/log/(daily|weekly)/[^/]+$
+	rewrite @log "/log/[period]/[date].html"
 	try_files {path} {path}.html {path}/index.html /index.html
 	file_server
 }
