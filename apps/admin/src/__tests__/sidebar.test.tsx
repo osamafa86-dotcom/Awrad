@@ -69,4 +69,26 @@ describe('Sidebar', () => {
     expect(screen.getByText('عبد الله المدير')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'تسجيل الخروج' })).toBeInTheDocument();
   });
+
+  it.each(['admin', 'supervisor'] as const)('links «حسابي» to /account for a %s, beside the name, not among the sections', (role) => {
+    const nav = renderSidebar(role);
+    const account = screen.getByRole('link', { name: 'حسابي' });
+    expect(account).toHaveAttribute('href', '/account');
+    expect(account).not.toHaveAttribute('aria-current');
+    expect(nav.queryByRole('link', { name: 'حسابي' })).toBeNull();
+  });
+
+  it('marks «حسابي» current on /account', () => {
+    pathname = '/account';
+    const nav = renderSidebar('supervisor');
+    expect(screen.getByRole('link', { name: 'حسابي' })).toHaveAttribute('aria-current', 'page');
+    expect(nav.getAllByRole('link').filter((link) => link.getAttribute('aria-current') === 'page')).toHaveLength(0);
+  });
+
+  it('closes the phone drawer when «حسابي» is followed', async () => {
+    const onNavigate = vi.fn();
+    render(<Sidebar role="admin" fullName="عبد الله المدير" signOut={vi.fn()} onNavigate={onNavigate} />);
+    screen.getByRole('link', { name: 'حسابي' }).click();
+    expect(onNavigate).toHaveBeenCalledTimes(1);
+  });
 });

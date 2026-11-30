@@ -1,8 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const auth = {
-  signInWithOtp: vi.fn(),
-  verifyOtp: vi.fn(),
+  signInWithPassword: vi.fn(),
   signOut: vi.fn(),
 };
 const fetchProfile = vi.fn();
@@ -16,7 +15,8 @@ vi.mock('next/navigation', () => ({
   },
 }));
 
-import { resendCode, sendCode, signOut, verifyCode } from '@/actions/auth';
+import { signIn, signOut } from '@/actions/auth';
+import { authErrorText } from '@/lib/auth';
 
 const form = (fields: Record<string, string>) => {
   const data = new FormData();
@@ -24,87 +24,117 @@ const form = (fields: Record<string, string>) => {
   return data;
 };
 
+const user = { id: 'u1' };
+const granted = { data: { user, session: {} }, error: null };
+const refused = (status: number, name = 'AuthApiError') => ({ data: { user: null, session: null }, error: { name, status } });
+
 beforeEach(() => {
   vi.resetAllMocks();
 });
 
-describe('sendCode', () => {
-  it('rejects a malformed address without calling Supabase', async () => {
-    expect(await sendCode(null, form({ email: 'nope' }))).toEqual({ ok: false, code: 'INVALID_EMAIL' });
-    expect(auth.signInWithOtp).not.toHaveBeenCalled();
-  });
-
-  it('reports an address that was never invited', async () => {
-    auth.signInWithOtp.mockResolvedValue({ error: { code: 'otp_disabled', message: 'Signups not allowed for otp' } });
-    expect(await sendCode(null, form({ email: 'x@y.co' }))).toEqual({ ok: false, code: 'UNKNOWN_EMAIL' });
-  });
-
-  it('reports any other failure as SEND_FAILED, thrown or returned', async () => {
-    auth.signInWithOtp.mockResolvedValue({ error: { code: 'over_email_send_rate_limit', message: 'rate' } });
-    expect(await sendCode(null, form({ email: 'x@y.co' }))).toEqual({ ok: false, code: 'SEND_FAILED' });
-    auth.signInWithOtp.mockRejectedValue(new Error('fetch failed'));
-    expect(await sendCode(null, form({ email: 'x@y.co' }))).toEqual({ ok: false, code: 'SEND_FAILED' });
-  });
-
-  it('sends without creating users and continues to /verify with the email and next', async () => {
-    auth.signInWithOtp.mockResolvedValue({ error: null });
-    await expect(sendCode(null, form({ email: ' Admin@Y.co ', next: '/students?g=1' }))).rejects.toThrow(
-      'REDIRECT /verify?email=admin%40y.co&next=%2Fstudents%3Fg%3D1',
+describe('signIn', () => {
+  it('normalizes the username, trims the password, and asks for the internal address', async () => {
+    auth.signInWithPassword.mockResolvedValue(granted);
+    fetchProfile.mockResolvedValue({ role: 'admin', isActive: true });
+    await expect(signIn(null, form({ username: '  Admin ', password: ' pass-word-2026\n' }))).rejects.toThrow(
+      /^REDIRECT \/$/,
     );
-    expect(auth.signInWithOtp).toHaveBeenCalledWith({ email: 'admin@y.co', options: { shouldCreateUser: false } });
-  });
-});
-
-describe('verifyCode', () => {
-  const user = { id: 'u1' };
-
-  it('rejects a code that is not six digits without calling Supabase', async () => {
-    expect(await verifyCode(null, form({ email: 'a@b.co', token: '12a456' }))).toEqual({ ok: false, code: 'INVALID_CODE' });
-    expect(auth.verifyOtp).not.toHaveBeenCalled();
+    expect(auth.signInWithPassword).toHaveBeenCalledTimes(1);
+    expect(auth.signInWithPassword).toHaveBeenCalledWith({ email: 'admin@users.awrad.local', password: 'pass-word-2026' });
   });
 
-  it('maps an expired or wrong code to INVALID_CODE and other failures to VERIFY_FAILED', async () => {
-    auth.verifyOtp.mockResolvedValue({ data: { user: null }, error: { code: 'otp_expired', message: 'Token has expired' } });
-    expect(await verifyCode(null, form({ email: 'a@b.co', token: '123456' }))).toEqual({ ok: false, code: 'INVALID_CODE' });
-    auth.verifyOtp.mockResolvedValue({ data: { user: null }, error: { code: 'unexpected_failure', message: 'boom' } });
-    expect(await verifyCode(null, form({ email: 'a@b.co', token: '123456' }))).toEqual({ ok: false, code: 'VERIFY_FAILED' });
-    auth.verifyOtp.mockRejectedValue(new Error('fetch failed'));
-    expect(await verifyCode(null, form({ email: 'a@b.co', token: '123456' }))).toEqual({ ok: false, code: 'VERIFY_FAILED' });
+  it('reads Arabic-Indic digits in the username as ASCII', async () => {
+    auth.signInWithPassword.mockResolvedValue(granted);
+    fetchProfile.mockResolvedValue({ role: 'supervisor', isActive: true });
+    await expect(signIn(null, form({ username: 'Sup١٢', password: 'secret-pass' }))).rejects.toThrow(/^REDIRECT/);
+    expect(auth.signInWithPassword).toHaveBeenCalledWith({ email: 'sup12@users.awrad.local', password: 'secret-pass' });
+  });
+
+  it('an invalid username is INVALID without a request', async () => {
+    for (const username of ['أنس', 'ab', '', '   ', 'a b c', '.dot']) {
+      expect(await signIn(null, form({ username, password: 'secret-pass' }))).toEqual({ ok: false, code: 'INVALID' });
+    }
+    expect(auth.signInWithPassword).not.toHaveBeenCalled();
+  });
+
+  it('an empty or blank password is INVALID without a request', async () => {
+    expect(await signIn(null, form({ username: 'admin', password: ' \n' }))).toEqual({ ok: false, code: 'INVALID' });
+    expect(await signIn(null, form({ username: 'admin' }))).toEqual({ ok: false, code: 'INVALID' });
+    expect(auth.signInWithPassword).not.toHaveBeenCalled();
+  });
+
+  it('400 is INVALID, and so is any other 4xx but 429 (a locked account reads as a wrong password)', async () => {
+    for (const status of [400, 401, 403, 422]) {
+      auth.signInWithPassword.mockResolvedValue(refused(status));
+      expect(await signIn(null, form({ username: 'admin', password: 'wrong-pass' }))).toEqual({ ok: false, code: 'INVALID' });
+    }
+    expect(fetchProfile).not.toHaveBeenCalled();
+  });
+
+  it('429 is RATE_LIMITED', async () => {
+    auth.signInWithPassword.mockResolvedValue(refused(429));
+    expect(await signIn(null, form({ username: 'admin', password: 'secret-pass' }))).toEqual({
+      ok: false,
+      code: 'RATE_LIMITED',
+    });
+  });
+
+  it('an unreachable server is NETWORK: a retryable fetch error, status 0, or a thrown TypeError', async () => {
+    auth.signInWithPassword.mockResolvedValue(refused(0, 'AuthRetryableFetchError'));
+    expect(await signIn(null, form({ username: 'admin', password: 'secret-pass' }))).toEqual({ ok: false, code: 'NETWORK' });
+    auth.signInWithPassword.mockResolvedValue({ data: { user: null }, error: { name: 'AuthRetryableFetchError' } });
+    expect(await signIn(null, form({ username: 'admin', password: 'secret-pass' }))).toEqual({ ok: false, code: 'NETWORK' });
+    auth.signInWithPassword.mockRejectedValue(new TypeError('fetch failed'));
+    expect(await signIn(null, form({ username: 'admin', password: 'secret-pass' }))).toEqual({ ok: false, code: 'NETWORK' });
+  });
+
+  it('anything else is FAILED: a 5xx, an error without a status, or another thrown error', async () => {
+    auth.signInWithPassword.mockResolvedValue(refused(500));
+    expect(await signIn(null, form({ username: 'admin', password: 'secret-pass' }))).toEqual({ ok: false, code: 'FAILED' });
+    auth.signInWithPassword.mockResolvedValue({ data: { user: null }, error: { name: 'AuthUnknownError' } });
+    expect(await signIn(null, form({ username: 'admin', password: 'secret-pass' }))).toEqual({ ok: false, code: 'FAILED' });
+    auth.signInWithPassword.mockRejectedValue(new Error('boom'));
+    expect(await signIn(null, form({ username: 'admin', password: 'secret-pass' }))).toEqual({ ok: false, code: 'FAILED' });
   });
 
   it('sends staff to a safe next', async () => {
-    auth.verifyOtp.mockResolvedValue({ data: { user }, error: null });
+    auth.signInWithPassword.mockResolvedValue(granted);
     fetchProfile.mockResolvedValue({ role: 'admin', isActive: true });
-    await expect(verifyCode(null, form({ email: 'a@b.co', token: '123456', next: '/reports?w=2' }))).rejects.toThrow(
-      'REDIRECT /reports?w=2',
+    await expect(signIn(null, form({ username: 'admin', password: 'secret-pass', next: '/reports?w=2' }))).rejects.toThrow(
+      /^REDIRECT \/reports\?w=2$/,
     );
+    expect(fetchProfile).toHaveBeenCalledWith(expect.anything(), 'u1');
   });
 
-  it('never follows an off-site next', async () => {
-    auth.verifyOtp.mockResolvedValue({ data: { user }, error: null });
+  it('never follows an off-site next, nor back to the login page', async () => {
+    auth.signInWithPassword.mockResolvedValue(granted);
     fetchProfile.mockResolvedValue({ role: 'admin', isActive: true });
-    await expect(verifyCode(null, form({ email: 'a@b.co', token: '123456', next: '/\t/evil.example' }))).rejects.toThrow(
+    await expect(signIn(null, form({ username: 'admin', password: 'secret-pass', next: '/\t/evil.example' }))).rejects.toThrow(
+      /^REDIRECT \/$/,
+    );
+    await expect(signIn(null, form({ username: 'admin', password: 'secret-pass', next: '/login' }))).rejects.toThrow(
       /^REDIRECT \/$/,
     );
   });
 
-  it('sends a student to /unauthorized and a supervisor away from /habits', async () => {
-    auth.verifyOtp.mockResolvedValue({ data: { user }, error: null });
+  it('applies the role guard itself (a Server Action redirect bypasses proxy.ts)', async () => {
+    auth.signInWithPassword.mockResolvedValue(granted);
     fetchProfile.mockResolvedValue({ role: 'student', isActive: true });
-    await expect(verifyCode(null, form({ email: 'a@b.co', token: '123456' }))).rejects.toThrow('REDIRECT /unauthorized');
+    await expect(signIn(null, form({ username: 'student1', password: 'secret-pass' }))).rejects.toThrow(
+      /^REDIRECT \/unauthorized$/,
+    );
+    fetchProfile.mockResolvedValue({ role: 'admin', isActive: false });
+    await expect(signIn(null, form({ username: 'admin', password: 'secret-pass' }))).rejects.toThrow(
+      /^REDIRECT \/unauthorized$/,
+    );
+    fetchProfile.mockResolvedValue(null);
+    await expect(signIn(null, form({ username: 'admin', password: 'secret-pass' }))).rejects.toThrow(
+      /^REDIRECT \/unauthorized$/,
+    );
     fetchProfile.mockResolvedValue({ role: 'supervisor', isActive: true });
-    await expect(verifyCode(null, form({ email: 'a@b.co', token: '123456', next: '/habits' }))).rejects.toThrow(
+    await expect(signIn(null, form({ username: 'sup1', password: 'secret-pass', next: '/habits' }))).rejects.toThrow(
       /^REDIRECT \/$/,
     );
-  });
-});
-
-describe('resendCode', () => {
-  it('returns ok on success and SEND_FAILED otherwise', async () => {
-    auth.signInWithOtp.mockResolvedValue({ error: null });
-    expect(await resendCode('a@b.co')).toEqual({ ok: true });
-    auth.signInWithOtp.mockResolvedValue({ error: { message: 'x' } });
-    expect(await resendCode('a@b.co')).toEqual({ ok: false, code: 'SEND_FAILED' });
   });
 });
 
@@ -116,10 +146,13 @@ describe('signOut', () => {
 });
 
 describe('authErrorText', () => {
-  it('maps each failure code to its message and shows nothing otherwise', async () => {
-    const { authErrorText } = await import('@/lib/auth');
-    expect(authErrorText({ ok: false, code: 'UNKNOWN_EMAIL' })).toBe('هذا البريد غير مسجَّل لدينا. تواصل مع المشرف.');
-    expect(authErrorText({ ok: false, code: 'INVALID_CODE' })).toBe('الرمز غير صحيح أو انتهت صلاحيته. حاول مرة أخرى.');
+  it('shows the exact sign-in copy for each failure and nothing otherwise', () => {
+    expect(authErrorText({ ok: false, code: 'INVALID' })).toBe(
+      'اسم المستخدم أو كلمة المرور غير صحيحة. إن تكرّر ذلك فتواصل مع مشرفك.',
+    );
+    expect(authErrorText({ ok: false, code: 'RATE_LIMITED' })).toBe('محاولات كثيرة. انتظر قليلًا ثم حاول مجددًا.');
+    expect(authErrorText({ ok: false, code: 'NETWORK' })).toBe('تعذّر الاتصال. تحقّق من اتصالك وحاول مرة أخرى.');
+    expect(authErrorText({ ok: false, code: 'FAILED' })).toBe('تعذّر تسجيل الدخول. حاول مرة أخرى بعد قليل.');
     expect(authErrorText({ ok: true })).toBeNull();
     expect(authErrorText(null)).toBeNull();
   });

@@ -16,8 +16,9 @@ export default defineConfig({
   // Seeds the tier (b) users; a no-op without a Supabase stack.
   globalSetup: './e2e/seed.ts',
   fullyParallel: true,
-  // why: each sign-in issues a fresh one-time code that replaces the user's previous one, so the
-  // signed-in tier must not sign the same user in from two workers at once.
+  // why: the signed-in specs share one seeded stack and change it (settings, support requests, deleted and
+  // re-created accounts, auth.spec's password change and lock), and every password grant of the run draws on
+  // GoTrue's one per-IP token bucket; one worker keeps them in a known order.
   workers: signedInTier ? 1 : undefined,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,

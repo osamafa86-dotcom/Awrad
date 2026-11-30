@@ -21,12 +21,14 @@ export interface AccessInput {
 
 export const LOGIN_PATH = '/login';
 export const UNAUTHORIZED_PATH = '/unauthorized';
-const AUTH_PATHS = [LOGIN_PATH, '/verify'];
+/** The sign-in page (username + password); signed-in staff never see it. */
+const AUTH_PATHS = [LOGIN_PATH];
 /** Public pages anyone may open, signed in or not, whatever the role: the privacy policy (F-80) the mobile app links to. */
 const PUBLIC_PATHS = ['/privacy'];
 /** Route handlers that check the caller themselves (401/403 JSON); any other /api path is guarded like a page. */
 const SELF_GUARDED_ROUTES = ['/api/export'];
-/** Sections a supervisor may not manage (spec §5): habits and system settings. */
+/** Sections a supervisor may not manage (spec §5): habits and system settings. Everything else, «حسابي» (/account)
+ * included, is open to every active staff member. */
 const ADMIN_ONLY_SECTIONS = ['/habits', '/settings'];
 
 /** `/habits` matches `/habits` and `/habits/…`, not `/habitsx`. */

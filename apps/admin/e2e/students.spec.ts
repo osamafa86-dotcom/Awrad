@@ -43,7 +43,8 @@ test.describe('students, signed in', () => {
   test.describe('as the admin', () => {
     test.use({ storageState: authFile('admin') });
 
-    test('an admin invites a student, who then appears in the list as active in the chosen group', async ({ page }) => {
+    // Task 8: account creation moves to manage-user
+    test.fixme('an admin invites a student, who then appears in the list as active in the chosen group', async ({ page }) => {
       // Unique per run and per project, so a rerun never meets EMAIL_EXISTS.
       const email = `new-${Date.now()}-${test.info().project.name}@test.example`;
       const fullName = `طالب مدعو ${test.info().project.name}`;

@@ -1,5 +1,6 @@
 // كل نصوص واجهة لوحة الشيخ والمشرف. لا نصّ عربيّ داخل المكوّنات.
-// نصوص الدخول منقولة حرفيًا من تطبيق الطالب (apps/mobile/src/messages/ar.ts) ليتطابق التطبيقان.
+// نصوص الدخول منقولة حرفيًا من تطبيق الطالب (apps/mobile/src/messages/ar.ts) ليتطابق التطبيقان، عدا زرّ «دخول» (§7.4
+// من وثيقة تصميم الدخول باسم مستخدم).
 
 /** Keeps a number-with-symbol run (`10/13`, `91%`) in reading order inside Arabic text (DESIGN.md §7 rule 4). */
 function isolate(text: string): string {
@@ -30,6 +31,14 @@ const dayState = {
   future: 'لم يأتِ بعد',
 } as const;
 
+/** «حرفًا واحدًا · حرفين · 10 أحرف · 12 حرفًا» (Arabic number agreement, as the object of «اكتب»). */
+function letterCount(n: number): string {
+  if (n === 1) return 'حرفًا واحدًا';
+  if (n === 2) return 'حرفين';
+  if (n >= 3 && n <= 10) return `${n} أحرف`;
+  return `${n} حرفًا`;
+}
+
 /** «بند واحد · بندان · 3 بنود · 13 بندًا» (Arabic number agreement). */
 function itemCount(n: number): string {
   if (n === 1) return 'بند واحد';
@@ -58,33 +67,58 @@ export const ar = {
     habits: 'العادات',
     reports: 'التقارير',
     settings: 'الإعدادات',
+    /** The signed-in user's own page (/account), beside their name. */
+    account: 'حسابي',
     openMenu: 'فتح القائمة',
     closeMenu: 'إغلاق القائمة',
   },
   auth: {
     loginTitle: 'تسجيل الدخول',
-    loginSubtitle: 'اكتب بريدك الإلكتروني وسنرسل لك رمز دخول.',
-    emailLabel: 'البريد الإلكتروني',
-    emailPlaceholder: 'name@example.com',
-    sendCode: 'أرسل رمز الدخول',
-    sending: 'جارٍ الإرسال…',
-    verifyTitle: 'أدخل رمز الدخول',
-    verifySubtitle: 'أرسلنا رمزًا من 6 أرقام إلى',
-    otpLabel: 'رمز الدخول المكوّن من 6 أرقام',
-    verify: 'تأكيد الرمز',
-    verifying: 'جارٍ التحقّق…',
-    resend: 'إعادة الإرسال',
-    resendIn: (seconds: number) => `إعادة الإرسال بعد ${seconds} ث`,
-    resent: 'أرسلنا رمزًا جديدًا.',
-    changeEmail: 'تغيير البريد',
+    loginSubtitle: 'اكتب اسم المستخدم وكلمة المرور اللذين أعطاك إياهما مشرفك.',
+    usernameLabel: 'اسم المستخدم',
+    passwordLabel: 'كلمة المرور',
+    showPassword: 'إظهار كلمة المرور',
+    hidePassword: 'إخفاء كلمة المرور',
+    /** The sign-in button (spec §7.4). */
+    signIn: 'دخول',
+    signingIn: 'جارٍ الدخول…',
+    forgot: 'نسيت كلمة المرور؟ تواصل مع مشرفك',
     signOut: 'تسجيل الخروج',
-    /** Display text for each AuthErrorCode a sign-in Server Action returns. */
+    /** Display text for each AuthErrorCode the sign-in Server Action returns (the same copy as the student app). */
     errors: {
-      INVALID_EMAIL: 'اكتب بريدًا إلكترونيًا صحيحًا.',
-      UNKNOWN_EMAIL: 'هذا البريد غير مسجَّل لدينا. تواصل مع المشرف.',
-      SEND_FAILED: 'تعذّر إرسال الرمز. تحقّق من اتصالك وحاول مرة أخرى.',
-      INVALID_CODE: 'الرمز غير صحيح أو انتهت صلاحيته. حاول مرة أخرى.',
-      VERIFY_FAILED: 'تعذّر التحقّق من الرمز. تحقّق من اتصالك وحاول مرة أخرى.',
+      INVALID: 'اسم المستخدم أو كلمة المرور غير صحيحة. إن تكرّر ذلك فتواصل مع مشرفك.',
+      RATE_LIMITED: 'محاولات كثيرة. انتظر قليلًا ثم حاول مجددًا.',
+      NETWORK: 'تعذّر الاتصال. تحقّق من اتصالك وحاول مرة أخرى.',
+      FAILED: 'تعذّر تسجيل الدخول. حاول مرة أخرى بعد قليل.',
+    },
+  },
+  /** «حسابي» (/account): every staff member's own username and password. */
+  account: {
+    title: 'حسابي',
+    subtitle: 'اسمك واسم المستخدم الذي تدخل به، وتغيير كلمة المرور.',
+    name: 'الاسم',
+    username: 'اسم المستخدم',
+    loadFailed: 'تعذّر تحميل حسابك. تحقّق من الاتصال وأعد تحميل الصفحة.',
+    /** Change one's own password (verified against the current one first). */
+    password: {
+      title: 'تغيير كلمة المرور',
+      current: 'كلمة المرور الحالية',
+      next: 'كلمة المرور الجديدة',
+      /** Under the new-password field, before any attempt. */
+      nextHint: (min: number) => `${letterCount(min)} على الأقل، بلا مسافة في أولها أو آخرها.`,
+      confirm: 'تأكيد كلمة المرور الجديدة',
+      save: 'تغيير كلمة المرور',
+      saving: 'جارٍ الحفظ…',
+      saved: 'تم تغيير كلمة المرور ✓',
+      errors: {
+        WRONG_CURRENT: 'كلمة المرور الحالية غير صحيحة.',
+        RATE_LIMITED: 'محاولات كثيرة. انتظر قليلًا ثم حاول مجددًا.',
+        SAME_PASSWORD: 'كلمة المرور الجديدة يجب أن تختلف عن الحالية.',
+        TOO_SHORT: (min: number) => `كلمة المرور الجديدة قصيرة: اكتب ${letterCount(min)} على الأقل.`,
+        MISMATCH: 'تأكيد كلمة المرور لا يطابق الجديدة.',
+        SPACES: 'لا تبدأ كلمة المرور بمسافة ولا تنتهِ بها.',
+        FAILED: 'تعذّر تغيير كلمة المرور. تحقّق من اتصالك وحاول مرة أخرى.',
+      },
     },
   },
   dayState,

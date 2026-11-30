@@ -3,6 +3,7 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
 import {
   DELETION_REQUESTER,
+  E2E_PASSWORD,
   OTHER_GROUP_NAME,
   PERMANENT_DELETION,
   SEEDED_LOGS,
@@ -35,41 +36,44 @@ async function ensureGroup(db: SupabaseClient, name: string): Promise<string> {
   return created.data.id as string;
 }
 
-/** Pending invitation for `email`, reusing one a previous (interrupted) run left behind. */
-async function ensureInvitation(db: SupabaseClient, row: Record<string, unknown> & { email: string }) {
+/**
+ * Pending invitation for `email`, reusing one a previous (interrupted) run left behind. Returns its id: the new auth
+ * user names it (user_metadata.invitation_id), so handle_new_user builds the profile from this very row.
+ */
+async function ensureInvitation(db: SupabaseClient, row: Record<string, unknown> & { email: string }): Promise<string> {
   const pending = check(
     await db.from('invitations').select('id').eq('email', row.email).is('accepted_at', null).limit(1).maybeSingle(),
   );
-  if (pending.data) check(await db.from('invitations').update(row).eq('id', pending.data.id));
-  else check(await db.from('invitations').insert(row));
+  if (pending.data) {
+    check(await db.from('invitations').update(row).eq('id', pending.data.id));
+    return pending.data.id as string;
+  }
+  return (check(await db.from('invitations').insert(row).select('id').single()).data as { id: string }).id;
 }
 
-/** GoTrue's "too soon / too many" refusal: HTTP 429 or one of its rate-limit error codes. */
+/** GoTrue's "too many" refusal: HTTP 429 or its rate-limit error code. */
 function isRateLimited(error: { status?: number; code?: string } | null): boolean {
   if (!error) return false;
-  return error.status === 429 || ['over_request_rate_limit', 'over_email_send_rate_limit'].includes(error.code ?? '');
+  return error.status === 429 || error.code === 'over_request_rate_limit';
 }
 
 /**
- * A client signed in as `email`, without the sign-in screens: the service role mints a magic link and its
- * hashed token is verified on a fresh anon client (E2E_SUPABASE_ANON_KEY).
+ * A client signed in as `email`, without the sign-in form: the password grant (E2E_PASSWORD) on a fresh anon client
+ * (E2E_SUPABASE_ANON_KEY).
  */
-async function sessionFor(db: SupabaseClient, email: string): Promise<SupabaseClient> {
+async function sessionFor(email: string): Promise<SupabaseClient> {
   const url = process.env.E2E_SUPABASE_URL;
   const anonKey = process.env.E2E_SUPABASE_ANON_KEY;
   if (!url || !anonKey) throw new Error('E2E_SUPABASE_ANON_KEY is needed to seed logs through save_log');
-  let link = await db.auth.admin.generateLink({ type: 'magiclink', email });
-  // why: GoTrue may refuse a new link within `max_frequency` (1s) of the previous one for the same user, and
-  // the seed asks for the admin's twice (seedLogs, then resetPermanentDeletionFixture). Only that refusal is
-  // retried; any other error is thrown at once.
-  for (let attempt = 1; isRateLimited(link.error) && attempt < 5; attempt += 1) {
-    await new Promise((resolve) => setTimeout(resolve, 1_100));
-    link = await db.auth.admin.generateLink({ type: 'magiclink', email });
-  }
-  if (link.error) throw link.error;
   const client = createClient(url, anonKey, { auth: { persistSession: false, autoRefreshToken: false } });
-  const verified = await client.auth.verifyOtp({ token_hash: link.data.properties.hashed_token, type: 'magiclink' });
-  if (verified.error) throw verified.error;
+  let signedIn = await client.auth.signInWithPassword({ email, password: E2E_PASSWORD });
+  // why: the password grant shares GoTrue's token bucket (30 at once, then one every two seconds per IP) with every
+  // sign-in of the run. Only that refusal is retried; any other error is thrown at once.
+  for (let attempt = 1; isRateLimited(signedIn.error) && attempt < 5; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 2_100));
+    signedIn = await client.auth.signInWithPassword({ email, password: E2E_PASSWORD });
+  }
+  if (signedIn.error) throw signedIn.error;
   return client;
 }
 
@@ -174,7 +178,7 @@ async function saveDailyLog(admin: SupabaseClient, userId: string | undefined, d
  * logs too; CI starts a fresh stack every run.
  */
 async function seedLogs(db: SupabaseClient, ids: Map<string, string>): Promise<void> {
-  const admin = await sessionFor(db, TEST_USERS.admin.email);
+  const admin = await sessionFor(TEST_USERS.admin.email);
   try {
     for (const log of SEEDED_LOGS) await saveDailyLog(admin, ids.get(log.user), log.daysAgo, log.outcome);
 
@@ -198,9 +202,9 @@ async function seedLogs(db: SupabaseClient, ids: Map<string, string>): Promise<v
 type GroupIds = Record<'test' | 'other', string>;
 
 /**
- * Brings one TEST_USERS account to its known state: the auth user is created only if missing (the
- * `handle_new_user` trigger builds its profile from a pending invitation), then the profile and the
- * supervisor link are set explicitly. Returns the profile id.
+ * Brings one TEST_USERS account to its known state: the auth user is created only if missing, at its internal
+ * address with E2E_PASSWORD (the `handle_new_user` trigger builds its profile, username included, from the
+ * invitation it names), then the profile and the supervisor link are set explicitly. Returns the profile id.
  */
 async function ensureUser(
   db: SupabaseClient,
@@ -222,11 +226,13 @@ async function ensureUser(
   if (!userId) {
     // A deleted account leaves its accepted invitation behind (support.spec.ts deletes p4, privacy.spec.ts p5).
     check(await db.from('invitations').delete().eq('email', user.email).not('accepted_at', 'is', null));
-    await ensureInvitation(db, { email: user.email, ...profile });
+    const invitationId = await ensureInvitation(db, { email: user.email, ...profile });
+    // As manage-user creates accounts: the internal address, a password, and the invitation the profile comes from.
     const created = await db.auth.admin.createUser({
       email: user.email,
+      password: E2E_PASSWORD,
       email_confirm: true,
-      user_metadata: { full_name: user.fullName },
+      user_metadata: { full_name: user.fullName, invitation_id: invitationId },
     });
     if (created.error) throw created.error;
     userId = created.data.user.id;
@@ -339,7 +345,7 @@ export async function resetPermanentDeletionFixture(db: SupabaseClient | null = 
       ).data as { id: string }
     ).id;
 
-  const admin = await sessionFor(db, TEST_USERS.admin.email);
+  const admin = await sessionFor(TEST_USERS.admin.email);
   try {
     await saveDailyLog(admin, userId, PERMANENT_DELETION.daysAgo, PERMANENT_DELETION.outcome);
     const marked = await admin.rpc('set_attendance', {

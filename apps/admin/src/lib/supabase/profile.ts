@@ -26,3 +26,10 @@ export async function fetchProfile(client: TypedClient, userId: string): Promise
     groupId: data.group_id,
   };
 }
+
+/** The username a profile signs in with (shown on «حسابي»); null when the row is missing, a throw when the read fails. */
+export async function fetchUsername(client: TypedClient, userId: string): Promise<string | null> {
+  const { data, error } = await client.from('profiles').select('username').eq('id', userId).maybeSingle();
+  if (error) throw error;
+  return data?.username ?? null;
+}

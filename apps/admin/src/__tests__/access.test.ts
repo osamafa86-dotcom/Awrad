@@ -20,7 +20,8 @@ const rows: Row[] = [
   ['signed out on a nested route keeps the full path', '/students/abc', false, null, to('/login?next=%2Fstudents%2Fabc')],
   ['signed out on /unauthorized goes to login', '/unauthorized', false, null, to('/login?next=%2Funauthorized')],
   ['signed out may open the login page', '/login', false, null, allow],
-  ['signed out may open the verify page', '/verify', false, null, allow],
+  // The email-code page is gone (username + password sign-in): /verify is an ordinary, unknown path.
+  ['signed out on /verify goes to login like any other page', '/verify', false, null, to('/login?next=%2Fverify')],
 
   // Signed in but not allowed into the dashboard.
   ['a student is sent to /unauthorized', '/', true, student, to('/unauthorized')],
@@ -44,9 +45,16 @@ const rows: Row[] = [
   ['a supervisor may open the overview', '/', true, supervisor, allow],
   ['a path that only starts with "habits" is not the habits section', '/habitsx', true, supervisor, allow],
 
+  // «حسابي» (change one's own password) is open to every active staff member.
+  ['a supervisor may open their account page', '/account', true, supervisor, allow],
+  ['an admin may open their account page', '/account', true, admin, allow],
+  ['signed out on /account goes to login', '/account', false, null, to('/login?next=%2Faccount')],
+  ['a student on /account is sent to /unauthorized', '/account', true, student, to('/unauthorized')],
+  ['an inactive supervisor on /account is sent to /unauthorized', '/account', true, inactiveSupervisor, to('/unauthorized')],
+
   // Staff never see the sign-in pages or the refusal page.
   ['signed-in admin on /login goes to the overview', '/login', true, admin, to('/')],
-  ['signed-in supervisor on /verify goes to the overview', '/verify', true, supervisor, to('/')],
+  ['signed-in supervisor on /verify is left to the not-found page', '/verify', true, supervisor, allow],
   ['signed-in admin on /unauthorized goes to the overview', '/unauthorized', true, admin, to('/')],
 
   // Admins see everything.
@@ -101,7 +109,7 @@ describe('safeNext', () => {
     ['/students#row-3', '/students#row-3'],
     ['students', '/'],
     ['/login', '/'],
-    ['/verify?email=a@b.c', '/'],
+    ['/login?next=%2Fstudents', '/'],
   ])('%s → %s', (input, expected) => {
     expect(safeNext(input)).toBe(expected);
   });

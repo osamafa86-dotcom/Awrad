@@ -62,19 +62,15 @@ async function ensureDocsSession(): Promise<string> {
   return created.data.id as string;
 }
 
-// ───────────── Signed out: the sign-in screens ─────────────
+// ───────────── Signed out: the sign-in screen ─────────────
 
 test.describe('docs screenshots, signed out', () => {
   test.skip(!enabled, 'DOCS_SCREENSHOTS=1 turns the manual screenshots on');
 
-  test('sign-in screens', async ({ page }) => {
+  test('sign-in screen', async ({ page }) => {
     await page.goto('/login');
-    await expect(page.getByRole('button', { name: ar.auth.sendCode })).toBeVisible();
+    await expect(page.getByRole('button', { name: ar.auth.signIn, exact: true })).toBeVisible();
     await shot(page, 'login');
-
-    await page.goto(`/verify?email=${encodeURIComponent('name@example.com')}`);
-    await expect(page.getByLabel(ar.auth.otpLabel)).toBeVisible();
-    await shot(page, 'verify');
   });
 });
 

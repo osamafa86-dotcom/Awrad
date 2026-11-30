@@ -108,7 +108,6 @@ async function underTheBars(page: Page): Promise<string[]> {
 
 const SIGNED_OUT = [
   { name: 'login', url: '/login', heading: ar.auth.loginTitle },
-  { name: 'verify', url: `/verify?email=${encodeURIComponent(TEST_USERS.sup1.email)}`, heading: ar.auth.verifyTitle },
   { name: 'privacy', url: '/privacy', heading: null },
 ] as const;
 
@@ -247,6 +246,13 @@ const SIGNED_IN: ReadonlyArray<{ name: string; open(p: Page): Promise<void> }> =
     open: async (p) => {
       await p.goto('/reports');
       await expect(p.getByRole('heading', { level: 1 })).toBeVisible();
+    },
+  },
+  {
+    name: 'account',
+    open: async (p) => {
+      await p.goto('/account');
+      await expect(p.getByLabel(ar.account.password.current, { exact: true })).toBeVisible();
     },
   },
 ];

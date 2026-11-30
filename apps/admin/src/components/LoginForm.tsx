@@ -2,48 +2,99 @@
 
 import { useActionState, useState } from 'react';
 
-import { sendCode } from '@/actions/auth';
+import { signIn } from '@/actions/auth';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { authErrorText } from '@/lib/auth';
 import { ar } from '@/messages/ar';
 
-/** a-login: email field (LTR, design rule 5) and «أرسل رمز الدخول». */
+/**
+ * a-login (spec §7.4): username (LTR, no autocorrect or capitals) and password with a show/hide toggle, «دخول» last,
+ * then «نسيت كلمة المرور؟». One message for any wrong username or password; it goes once a field changes.
+ */
 export function LoginForm({ next }: { next: string | null }) {
-  const [state, action, pending] = useActionState(sendCode, null);
-  const error = authErrorText(state);
-  // Controlled so the address survives React's form reset after a failed attempt.
-  const [email, setEmail] = useState('');
+  const [state, action, pending] = useActionState(signIn, null);
+  // Controlled so what was typed survives React's form reset after a failed attempt.
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [reveal, setReveal] = useState(false);
+  // The message describes the last attempt only: typing again hides it until the next one.
+  const [edited, setEdited] = useState(false);
+  const error = edited ? null : authErrorText(state);
+  const invalid = !edited && state !== null && !state.ok && state.code === 'INVALID';
+  const fieldState = {
+    'aria-invalid': invalid ? true : undefined,
+    'aria-describedby': error ? 'login-error' : undefined,
+  } as const;
 
   return (
-    <form action={action} noValidate className="flex flex-col gap-16">
-      {next ? <input type="hidden" name="next" value={next} /> : null}
-      <div className="flex flex-col gap-8">
-        <label htmlFor="email" className="t-label-md text-fg-primary">
-          {ar.auth.emailLabel}
-        </label>
-        <Input
-          id="email"
-          name="email"
-          type="email"
-          dir="ltr"
-          autoComplete="email"
-          inputMode="email"
-          placeholder={ar.auth.emailPlaceholder}
-          value={email}
-          onChange={(event) => setEmail(event.target.value)}
-          aria-invalid={error ? true : undefined}
-          aria-describedby={error ? 'email-error' : undefined}
-        />
-        {error ? (
-          <p id="email-error" role="alert" className="t-body-sm text-status-notdone">
-            {error}
-          </p>
-        ) : null}
-      </div>
-      <Button type="submit" disabled={pending} aria-busy={pending}>
-        {pending ? ar.auth.sending : ar.auth.sendCode}
-      </Button>
-    </form>
+    <div className="flex flex-col gap-24">
+      <form action={action} onSubmit={() => setEdited(false)} noValidate className="flex flex-col gap-16">
+        {next ? <input type="hidden" name="next" value={next} /> : null}
+        <div className="flex flex-col gap-8">
+          <label htmlFor="username" className="t-label-md text-fg-primary">
+            {ar.auth.usernameLabel}
+          </label>
+          <Input
+            id="username"
+            name="username"
+            dir="ltr"
+            autoComplete="username"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            value={username}
+            onChange={(event) => {
+              setEdited(true);
+              setUsername(event.target.value);
+            }}
+            {...fieldState}
+          />
+        </div>
+        <div className="flex flex-col gap-8">
+          <label htmlFor="password" className="t-label-md text-fg-primary">
+            {ar.auth.passwordLabel}
+          </label>
+          <Input
+            id="password"
+            name="password"
+            type={reveal ? 'text' : 'password'}
+            dir="ltr"
+            autoComplete="current-password"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            value={password}
+            onChange={(event) => {
+              setEdited(true);
+              setPassword(event.target.value);
+            }}
+            {...fieldState}
+          />
+          <div className="flex justify-start">
+            <Button
+              type="button"
+              variant="quiet"
+              size="md"
+              className="px-8"
+              aria-controls="password"
+              aria-pressed={reveal}
+              onClick={() => setReveal((shown) => !shown)}
+            >
+              {reveal ? ar.auth.hidePassword : ar.auth.showPassword}
+            </Button>
+          </div>
+          {error ? (
+            <p id="login-error" role="alert" className="t-body-sm text-status-notdone">
+              {error}
+            </p>
+          ) : null}
+        </div>
+        <Button type="submit" disabled={pending} aria-busy={pending}>
+          {pending ? ar.auth.signingIn : ar.auth.signIn}
+        </Button>
+      </form>
+      <p className="t-body-sm text-center text-fg-secondary">{ar.auth.forgot}</p>
+    </div>
   );
 }

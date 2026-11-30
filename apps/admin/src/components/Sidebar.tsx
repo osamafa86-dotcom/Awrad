@@ -1,6 +1,6 @@
 'use client';
 
-import { LogOut } from 'lucide-react';
+import { LogOut, UserRound } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 
@@ -9,6 +9,9 @@ import { cn } from '@/lib/utils';
 import { ar } from '@/messages/ar';
 
 import { RubMark } from './RubMark';
+
+/** The signed-in user's own page: the username and the password change (open to every staff role). */
+const ACCOUNT_PATH = '/account';
 
 export interface SidebarProps {
   role: 'admin' | 'supervisor';
@@ -19,9 +22,10 @@ export interface SidebarProps {
   onNavigate?: () => void;
 }
 
-/** DESIGN.md §6 `Sidebar`: brand, the sections the role may open, the user and sign-out (a01). */
+/** DESIGN.md §6 `Sidebar`: brand, the sections the role may open, the user with «حسابي» and sign-out (a01). */
 export function Sidebar({ role, fullName, signOut, onNavigate }: SidebarProps) {
   const pathname = usePathname();
+  const onAccount = isCurrent(ACCOUNT_PATH, pathname);
   return (
     <aside className="flex h-full flex-col gap-24 bg-brand px-16 py-24 text-on-brand">
       <div className="flex items-center gap-12 px-8">
@@ -59,6 +63,19 @@ export function Sidebar({ role, fullName, signOut, onNavigate }: SidebarProps) {
 
       <div className="flex flex-col gap-8 border-t border-brand-active px-8 pt-16">
         <span className="t-body-strong">{fullName}</span>
+        <Link
+          href={ACCOUNT_PATH}
+          onClick={onNavigate}
+          aria-current={onAccount ? 'page' : undefined}
+          className={cn(
+            'flex min-h-44 items-center gap-8 rounded-md px-4 t-label-sm outline-none',
+            'hover:bg-brand-raised focus-visible:ring-2 focus-visible:ring-on-brand',
+            onAccount && 'bg-brand-active',
+          )}
+        >
+          <UserRound aria-hidden="true" className="size-20 shrink-0" />
+          <span>{ar.nav.account}</span>
+        </Link>
         <form action={signOut}>
           <button
             type="submit"

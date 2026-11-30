@@ -1,28 +1,43 @@
-// Tier (b) accounts. The local parts follow the repo's fixtures (p1, sup1, admin @test); the domain has
-// a dot because the sign-in form, like the mobile one, only accepts addresses with a domain suffix.
-// `group` is the group the account belongs to ('test' = TEST_GROUP_NAME, 'other' = OTHER_GROUP_NAME); a
-// supervisor also supervises their own group (group_supervisors).
+import { usernameToEmail } from '@awrad/domain';
+
+/**
+ * The password every tier (b) account is created with (test-only: a throwaway local stack). auth.spec.ts's password
+ * change sets another on its own account and puts this one back first thing on the next run.
+ */
+export const E2E_PASSWORD = 'e2e-pass-2026';
+
+/** One tier (b) account: its username, and the internal address GoTrue knows it by (usernameToEmail). */
+function account<const U extends string, const R>(username: U, rest: R) {
+  return { username, email: usernameToEmail(username), ...rest };
+}
+
+// Tier (b) accounts. The usernames follow the repo's fixtures (p1, sup1, admin) with an `e2e.` prefix: a username
+// has at least 3 characters. `group` is the group the account belongs to ('test' = TEST_GROUP_NAME, 'other' =
+// OTHER_GROUP_NAME); a supervisor also supervises their own group (group_supervisors).
 export const TEST_USERS = {
-  admin: { email: 'admin@test.example', fullName: 'مدير الاختبار', role: 'admin', group: null, isTracked: false },
-  sup1: { email: 'sup1@test.example', fullName: 'مشرف الاختبار', role: 'supervisor', group: 'test', isTracked: true },
-  p1: { email: 'p1@test.example', fullName: 'طالب الاختبار', role: 'student', group: 'test', isTracked: true },
+  admin: account('e2e.admin', { fullName: 'مدير الاختبار', role: 'admin', group: null, isTracked: false }),
+  sup1: account('e2e.sup1', { fullName: 'مشرف الاختبار', role: 'supervisor', group: 'test', isTracked: true }),
+  p1: account('e2e.p1', { fullName: 'طالب الاختبار', role: 'student', group: 'test', isTracked: true }),
   // A 40+ character name: the overview must wrap it, never clip it (DESIGN.md §7 rule 9).
-  p3: {
-    email: 'p3@test.example',
+  p3: account('e2e.p3', {
     fullName: 'عبدالرحمن بن محمد بن عبدالله بن إبراهيم آل سعيد',
     role: 'student',
     group: 'test',
     isTracked: true,
-  },
+  }),
   // The other group's supervisor and student (attendance: a supervisor marks only their groups' sections).
-  sup2: { email: 'sup2@test.example', fullName: 'مشرف المجموعة الأخرى', role: 'supervisor', group: 'other', isTracked: true },
-  p2: { email: 'p2@test.example', fullName: 'طالب المجموعة الأخرى', role: 'student', group: 'other', isTracked: true },
+  sup2: account('e2e.sup2', { fullName: 'مشرف المجموعة الأخرى', role: 'supervisor', group: 'other', isTracked: true }),
+  p2: account('e2e.p2', { fullName: 'طالب المجموعة الأخرى', role: 'student', group: 'other', isTracked: true }),
   // A throwaway student with an open account-deletion request: support.spec.ts deletes the account for good,
   // and the seed (or that spec's reset) creates it again when it is missing.
-  p4: { email: 'p4@test.example', fullName: 'طالب يطلب الحذف', role: 'student', group: 'test', isTracked: true },
+  p4: account('e2e.p4', { fullName: 'طالب يطلب الحذف', role: 'student', group: 'test', isTracked: true }),
   // Another throwaway student with one daily log: privacy.spec.ts deletes the account for good from its page
   // (the double confirmation) and checks the cascade; resetPermanentDeletionFixture() creates it again.
-  p5: { email: 'p5@test.example', fullName: 'طالب للحذف النهائي', role: 'student', group: 'test', isTracked: true },
+  p5: account('e2e.p5', { fullName: 'طالب للحذف النهائي', role: 'student', group: 'test', isTracked: true }),
+  // auth.spec.ts's own staff accounts, in no group and untracked so no other spec ever lists them: one changes its
+  // password on «حسابي», the other is locked by ten wrong passwords. The shared accounts are never touched.
+  account: account('e2e.account', { fullName: 'مشرف اختبار الحساب', role: 'supervisor', group: null, isTracked: false }),
+  locked: account('e2e.locked', { fullName: 'مشرف اختبار القفل', role: 'supervisor', group: null, isTracked: false }),
 } as const;
 
 export type TestUserKey = keyof typeof TEST_USERS;

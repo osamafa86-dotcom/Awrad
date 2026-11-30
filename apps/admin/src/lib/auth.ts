@@ -1,31 +1,30 @@
-// Pure helpers for the sign-in Server Actions (the same rules as the mobile login screens).
+// Pure helpers for the sign-in Server Action (the same rules as the mobile login screen, apps/mobile/src/lib/signIn.ts).
 
 import { ar } from '@/messages/ar';
 
-export const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-export const OTP_PATTERN = /^\d{6}$/;
-export const RESEND_SECONDS = 60;
+/** Why a sign-in failed. The Server Action returns these; the form maps them to ar.auth.errors. */
+export type AuthErrorCode = 'INVALID' | 'RATE_LIMITED' | 'NETWORK' | 'FAILED';
 
-/** Why a sign-in step failed. The Server Actions return these; the forms map them to ar.auth.errors. */
-export type AuthErrorCode = 'INVALID_EMAIL' | 'UNKNOWN_EMAIL' | 'SEND_FAILED' | 'INVALID_CODE' | 'VERIFY_FAILED';
-
-/** Outcome of a sign-in Server Action that did not redirect. */
+/** Outcome of the sign-in Server Action when it did not redirect. */
 export type AuthResult = { ok: true } | { ok: false; code: AuthErrorCode };
 
-interface AuthErrorLike {
-  code?: string;
-  message?: string;
+/** The parts of a GoTrue error (AuthApiError, AuthRetryableFetchError…) the classification reads. */
+export interface AuthFailure {
+  name?: string;
+  status?: number;
 }
 
-/** Supabase answers a not-yet-invited email with `otp_disabled` / "Signups not allowed". */
-export function isUnknownEmailError(error: AuthErrorLike): boolean {
-  return error.code === 'otp_disabled' || /signups? not allowed/i.test(error.message ?? '');
-}
-
-/** GoTrue reports a bad/stale code as otp_expired / invalid_otp-style errors; anything else is a failure. */
-export function isInvalidCodeError(error: AuthErrorLike): boolean {
-  if (error.code) return /invalid|expired/i.test(error.code);
-  return /invalid|expired/i.test(error.message ?? '');
+/**
+ * A refused password grant, as on mobile (`classifyAuthError`): 429 is rate limiting; status 0 or a retryable fetch
+ * error is the network; any other 4xx is a wrong username or password — a hook rejection for a locked account must
+ * read the same, whatever status GoTrue gives it; the rest is a failure.
+ */
+export function classifyAuthError(error: AuthFailure): AuthErrorCode {
+  const { status, name } = error;
+  if (status === 429) return 'RATE_LIMITED';
+  if (name === 'AuthRetryableFetchError' || status === 0) return 'NETWORK';
+  if (typeof status === 'number' && status >= 400 && status < 500) return 'INVALID';
+  return 'FAILED';
 }
 
 // Typed so a new AuthErrorCode without a message fails to compile.
