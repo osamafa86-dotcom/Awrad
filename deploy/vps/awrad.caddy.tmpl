@@ -15,6 +15,10 @@
 # no Web Analytics beacon (the privacy policy promises no third-party analytics) and rewrites nothing. Matched on the
 # response Content-Type, so static assets keep their own caching. The dashboard appends to Next's value; the static
 # export has none, so it is set there. The authoritative switch is off in the Cloudflare dashboard (Web Analytics).
+# The student web is also an installable app with a service worker (PWA brief 2026-11-30): its HTML and sw.js are
+# no-cache (revalidated on every load, so a deploy is seen at once and the worker's network-first navigations never get
+# a stale page), and the manifest gets its registered type even where Caddy's MIME table lacks .webmanifest.
+# sw.js sits at the root, so its scope is / without Service-Worker-Allowed.
 
 # Sheikh's dashboard (Next.js standalone)
 __ADMIN__ {
@@ -47,8 +51,12 @@ __APP__ {
 	}
 	header {
 		match header Content-Type text/html*
-		Cache-Control "no-transform"
+		Cache-Control "no-cache, no-transform"
 	}
+	@sw path /sw.js
+	header @sw Cache-Control "no-cache"
+	@manifest path /manifest.webmanifest
+	header @manifest Content-Type "application/manifest+json"
 	encode zstd gzip
 	root * /srv/www/__SITE__-app/current
 	# A past day or week is one exported page with placeholder params (QA-15); /index.html is the / redirect route.

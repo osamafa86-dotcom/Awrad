@@ -37,6 +37,10 @@ if ! pnpm --filter mobile exec expo export -p web --max-workers 2 >/tmp/export.l
 fi
 tail -3 /tmp/export.log
 test -f apps/mobile/dist/index.html || { echo "web-build: dist/index.html missing"; exit 1; }
+# The installable web app (PWA brief 2026-11-30): Expo copies apps/mobile/public/ to the export root.
+for f in manifest.webmanifest sw.js offline.html icons/icon-192.png icons/apple-touch-icon.png; do
+  test -f "apps/mobile/dist/$f" || { echo "web-build: dist/$f missing"; exit 1; }
+done
 # -w: whole words, as in CI — expo-router's own `__internal__previewId` does not count.
 if grep -rlw "fakeSupabase\|__preview" apps/mobile/dist/ >/dev/null; then echo "web-build: preview code in the export"; exit 1; fi
 

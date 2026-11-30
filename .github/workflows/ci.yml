@@ -69,9 +69,20 @@ jobs:
           pnpm --filter mobile exec expo export -p web
           # -w: whole words, so expo-router's own `__internal__previewId` does not count.
           if grep -rlw "fakeSupabase\|__preview" apps/mobile/dist/; then echo "preview code in production export" && exit 1; fi
+          # Build A of the PWA update check (e2e/pwa-update.spec.ts).
+          cp -r apps/mobile/dist "$RUNNER_TEMP/pwa-A"
+      - name: Second production export (PWA update check, build B)
+        # One inlined value differs, so every bundle hash differs: a new deploy.
+        env:
+          EXPO_PUBLIC_SUPABASE_URL: http://127.0.0.1:54321
+          EXPO_PUBLIC_SUPABASE_ANON_KEY: ci-dummy-anon-key
+          EXPO_PUBLIC_ADMIN_URL: http://127.0.0.1:3001
+        run: pnpm --filter mobile exec expo export -p web --output-dir "$RUNNER_TEMP/pwa-B"
       - name: Preview export
         env:
           EXPO_PUBLIC_PREVIEW: '1'
+          # Settings shows «سياسة الخصوصية» only with it (the phone-fit checks cover that row).
+          EXPO_PUBLIC_ADMIN_URL: http://127.0.0.1:3000
         run: pnpm --filter mobile exec expo export -p web --clear
       - run: npx playwright install --with-deps chromium
         working-directory: apps/mobile
@@ -79,6 +90,8 @@ jobs:
         env:
           EXPO_PUBLIC_PREVIEW: '1'
           E2E_SKIP_EXPORT: '1'
+          PWA_UPDATE_A: ${{ runner.temp }}/pwa-A
+          PWA_UPDATE_B: ${{ runner.temp }}/pwa-B
         run: pnpm --filter mobile e2e:web
       - uses: actions/upload-artifact@v4
         if: always()

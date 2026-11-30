@@ -247,8 +247,18 @@ for name in ("__API__", "__MAIL__"):
 html = "match header Content-Type text/html*"
 if html not in blocks.get("__ADMIN__", "") or '"^(.+)$" "$1, no-transform"' not in blocks.get("__ADMIN__", ""):
     problems.append("__ADMIN__ HTML lacks an appended Cache-Control no-transform")
-if html not in blocks.get("__APP__", "") or 'Cache-Control "no-transform"' not in blocks.get("__APP__", ""):
-    problems.append("__APP__ HTML lacks Cache-Control no-transform")
+# PWA brief §A.3/§A.6: the student web's HTML is also no-cache (always revalidated: a deploy is seen at the next load,
+# the service worker's network-first navigations never get a stale page), the worker script too, and the manifest
+# carries its registered type whatever Caddy's MIME table knows.
+app = blocks.get("__APP__", "")
+if html not in app or 'Cache-Control "no-cache, no-transform"' not in app:
+    problems.append("__APP__ HTML lacks Cache-Control no-cache, no-transform")
+for want in ("@sw path /sw.js", 'header @sw Cache-Control "no-cache"', "@manifest path /manifest.webmanifest",
+             'header @manifest Content-Type "application/manifest+json"'):
+    if want not in app:
+        problems.append("__APP__ lacks %r" % want)
+if "Service-Worker-Allowed" in app:
+    problems.append("__APP__ sets Service-Worker-Allowed (sw.js sits at the root; its scope is / already)")
 for name in ("__API__", "__MAIL__"):
     if "no-transform" in blocks.get(name, ""):
         problems.append("%s must not touch Cache-Control" % name)
@@ -260,7 +270,7 @@ if sorted(blocks) != ["__ADMIN__", "__API__", "__APP__", "__MAIL__"]:
 print("; ".join(problems))
 sys.exit(1 if problems else 0)
 PY
-); then ok "awrad.caddy.tmpl: client IP to GoTrue's rate limit, security headers and HTML no-transform on admin/app"
+); then ok "awrad.caddy.tmpl: client IP to GoTrue's rate limit, security headers, HTML no-transform on admin/app, PWA headers on app"
 else ko "awrad.caddy.tmpl: $msg"; fi
 
 assert_env "staging (SITE=awrad, *.emdatra.org)" "$T/staging.env" \
