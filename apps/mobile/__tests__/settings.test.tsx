@@ -13,6 +13,7 @@ import { fakeDb, fakeProfile, resetFakeDb, USER_ID } from './helpers/today-fixtu
 const mockDb = {
   profile: {
     ...fakeProfile,
+    username: 'anas.t' as string | null,
     group_id: fakeProfile.group_id as string | null,
     reminder_time: null as string | null,
     weekly_reminder: true,
@@ -25,8 +26,10 @@ const mockDb = {
   profileUpdates: [] as Array<Record<string, unknown>>,
   upserts: [] as Array<{ row: Record<string, unknown>; options: unknown }>,
   deletes: [] as Array<Record<string, unknown>>,
-  email: 'student.one@example.com' as string | undefined,
+  email: 'anas.t@users.awrad.local' as string | undefined,
 };
+const mockSignInWithPassword = jest.fn();
+const mockUpdateUser = jest.fn();
 const mockSignOut = jest.fn();
 const mockRefreshProfile = jest.fn().mockResolvedValue(undefined);
 const mockRequestDeletion = jest.fn();
@@ -94,7 +97,11 @@ jest.mock('../src/lib/supabase', () => {
   return {
     supabase: {
       from: mk,
-      auth: { getSession: async () => ({ data: { session: { user: { id: f.USER_ID } } } }) },
+      auth: {
+        getSession: async () => ({ data: { session: { user: { id: f.USER_ID } } } }),
+        signInWithPassword: (...a: unknown[]) => mockSignInWithPassword(...a),
+        updateUser: (...a: unknown[]) => mockUpdateUser(...a),
+      },
     },
   };
 });
@@ -159,7 +166,7 @@ beforeEach(async () => {
   await AsyncStorage.clear();
   resetFakeDb();
   resetSettingsCache();
-  mockDb.profile = { ...fakeProfile, reminder_time: null, weekly_reminder: true, timezone: null };
+  mockDb.profile = { ...fakeProfile, username: 'anas.t', reminder_time: null, weekly_reminder: true, timezone: null };
   mockDb.pushTokens = [];
   mockDb.deletionOpen = false;
   mockDb.failProfileUpdate = false;
@@ -167,7 +174,9 @@ beforeEach(async () => {
   mockDb.profileUpdates = [];
   mockDb.upserts = [];
   mockDb.deletes = [];
-  mockDb.email = 'student.one@example.com';
+  mockDb.email = 'anas.t@users.awrad.local';
+  mockSignInWithPassword.mockResolvedValue({ data: {}, error: null });
+  mockUpdateUser.mockResolvedValue({ data: {}, error: null });
   process.env.EXPO_PUBLIC_ADMIN_URL = 'http://127.0.0.1:3000';
   mockGetPerms.mockResolvedValue({ status: 'undetermined' });
   mockRequestPerms.mockResolvedValue({ status: 'granted' });
@@ -522,15 +531,18 @@ describe('settings — account header (OQ-4)', () => {
     fakeDb.group = { id: 'g-1', name: 'حلقة الفجر', timezone: 'Asia/Riyadh', week_starts_on: 0 };
   });
 
-  test("the student's full name, group name and email are at the top, above the reminders", async () => {
+  test("the student's full name, group name and username are at the top, above the reminders; no email", async () => {
     await renderSettings();
     const header = screen.getByTestId('account-header');
     expect(within(header).getByTestId('account-name')).toHaveTextContent(fakeProfile.full_name);
     await waitFor(() => expect(within(header).getByTestId('account-group')).toHaveTextContent('حلقة الفجر'));
-    expect(within(header).getByTestId('account-email')).toHaveTextContent(/student\.one@example\.com/);
-    // Labelled for screen readers; the email is read left to right (design rule 5).
+    expect(within(header).getByTestId('account-username')).toHaveTextContent(/anas\.t/);
+    // Labelled for screen readers; the username is read left to right (design rule 5).
     expect(within(header).getByLabelText(`${ar.settings.account.group}: حلقة الفجر`)).toBeTruthy();
-    expect(within(header).getByLabelText(`${ar.settings.account.email}: student.one@example.com`)).toBeTruthy();
+    expect(within(header).getByLabelText(`${ar.settings.account.username}: anas.t`)).toBeTruthy();
+    // No email anywhere: neither the internal address nor a testID for one.
+    expect(screen.queryByTestId('account-email')).toBeNull();
+    expect(JSON.stringify(screen.toJSON())).not.toMatch(/@users\.awrad\.local|@/);
     // Order on screen: the header comes before the first section.
     const tree = JSON.stringify(screen.toJSON());
     expect(tree.indexOf(fakeProfile.full_name)).toBeLessThan(tree.indexOf(ar.settings.reminders));
@@ -546,7 +558,7 @@ describe('settings — account header (OQ-4)', () => {
     expect(name.props.ellipsizeMode).toBeUndefined();
     expect(name.props.adjustsFontSizeToFit).toBeUndefined();
     expect(truncatingStyle(name.props.style)).toEqual([]);
-    for (const id of ['account-group', 'account-email']) {
+    for (const id of ['account-group', 'account-username']) {
       const line = screen.getByTestId(id);
       expect(line.props.numberOfLines).toBeUndefined();
       expect(truncatingStyle(line.props.style)).toEqual([]);
@@ -554,31 +566,95 @@ describe('settings — account header (OQ-4)', () => {
     expect(truncatingStyle(screen.getByTestId('account-header').props.style)).toEqual([]);
   });
 
-  // Review N1: on web the email's start-aligned box grew to the address's full width and ran out of the card.
-  test('a long email is capped at the card width and may break anywhere on web (F-54)', async () => {
-    const LONG_EMAIL = 'ahmad.abdulrahman.alhusaini.student2026@example.com';
-    mockDb.email = LONG_EMAIL;
-    const os = jest.replaceProperty(Platform, 'OS', 'web');
-    try {
-      await renderSettings();
-      const email = screen.getByTestId('account-email');
-      expect(email).toHaveTextContent(new RegExp(LONG_EMAIL.replace(/\./g, '\\.')));
-      expect(email.props.numberOfLines).toBeUndefined();
-      const style = Object.assign({}, ...[email.props.style].flat(Infinity).filter(Boolean)) as Record<string, unknown>;
-      expect(style.maxWidth).toBe('100%');
-      expect(style.wordBreak).toBe('break-all');
-      expect(truncatingStyle(email.props.style)).toEqual([]);
-    } finally {
-      os.restore();
-    }
-  });
-
-  test('a student without a group sees no group line; without an email, no email line', async () => {
-    mockDb.profile = { ...mockDb.profile, group_id: null };
-    mockDb.email = undefined;
+  test('a student without a group sees no group line; without a username, no username line', async () => {
+    mockDb.profile = { ...mockDb.profile, group_id: null, username: null };
     await renderSettings();
     expect(screen.getByTestId('account-name')).toHaveTextContent(fakeProfile.full_name);
     expect(screen.queryByTestId('account-group')).toBeNull();
-    expect(screen.queryByTestId('account-email')).toBeNull();
+    expect(screen.queryByTestId('account-username')).toBeNull();
+  });
+});
+
+describe('settings — change password', () => {
+  const fill = async (current: string, next: string, confirm: string) => {
+    await fireEvent.changeText(screen.getByLabelText(ar.settings.password.current), current);
+    await fireEvent.changeText(screen.getByLabelText(ar.settings.password.next), next);
+    await fireEvent.changeText(screen.getByLabelText(ar.settings.password.confirm), confirm);
+  };
+  const save = async () => {
+    await fireEvent.press(screen.getByRole('button', { name: ar.settings.password.save }));
+    await act(async () => {});
+  };
+
+  test('the section sits between «حول» and sign-out, with three secret LTR fields', async () => {
+    await renderSettings();
+    const tree = JSON.stringify(screen.toJSON());
+    expect(tree.indexOf(ar.settings.about)).toBeLessThan(tree.indexOf(ar.settings.password.title));
+    expect(tree.indexOf(ar.settings.password.title)).toBeLessThan(tree.indexOf(ar.settings.signOut));
+    for (const label of [ar.settings.password.current, ar.settings.password.next, ar.settings.password.confirm]) {
+      const field = screen.getByLabelText(label);
+      expect(field.props.secureTextEntry).toBe(true);
+      expect(field.props.autoCapitalize).toBe('none');
+    }
+    expect(screen.getByLabelText(ar.settings.password.current).props.autoComplete).toBe('current-password');
+    expect(screen.getByLabelText(ar.settings.password.next).props.autoComplete).toBe('new-password');
+  });
+
+  test('a too-short new password shows the exact TOO_SHORT copy and makes no request', async () => {
+    await renderSettings();
+    await fill('rk47-mz29', 'short12', 'short12');
+    await save();
+    expect(screen.getByText(ar.settings.password.errors.TOO_SHORT)).toBeTruthy();
+    expect(ar.settings.password.errors.TOO_SHORT).toBe('كلمة المرور الجديدة قصيرة: اكتب ٨ أحرف على الأقل.');
+    expect(mockSignInWithPassword).not.toHaveBeenCalled();
+    expect(mockUpdateUser).not.toHaveBeenCalled();
+  });
+
+  test('a wrong current password shows WRONG_CURRENT and keeps what was typed', async () => {
+    mockSignInWithPassword.mockResolvedValue({ data: {}, error: { name: 'AuthApiError', status: 400 } });
+    await renderSettings();
+    await fill('nope-nope', 'a-new-secret', 'a-new-secret');
+    await save();
+    expect(screen.getByText(ar.settings.password.errors.WRONG_CURRENT)).toBeTruthy();
+    expect(mockUpdateUser).not.toHaveBeenCalled();
+    expect(screen.getByLabelText(ar.settings.password.next).props.value).toBe('a-new-secret');
+  });
+
+  test('success checks the current password with the account address, updates once, clears the fields and says saved', async () => {
+    await renderSettings();
+    await fill('rk47-mz29', 'a-new-secret', 'a-new-secret');
+    await save();
+    expect(mockSignInWithPassword).toHaveBeenCalledWith({ email: 'anas.t@users.awrad.local', password: 'rk47-mz29' });
+    expect(mockUpdateUser).toHaveBeenCalledTimes(1);
+    expect(mockUpdateUser).toHaveBeenCalledWith({ password: 'a-new-secret' });
+    expect(screen.getByText(ar.settings.password.saved)).toBeTruthy();
+    for (const label of [ar.settings.password.current, ar.settings.password.next, ar.settings.password.confirm]) {
+      expect(screen.getByLabelText(label).props.value).toBe('');
+    }
+  });
+
+  test('the save button is disabled while the change is pending, and a second press does nothing', async () => {
+    let release: (v: unknown) => void = () => {};
+    mockUpdateUser.mockReturnValue(new Promise((resolve) => (release = resolve)));
+    await renderSettings();
+    await fill('rk47-mz29', 'a-new-secret', 'a-new-secret');
+    await fireEvent.press(screen.getByRole('button', { name: ar.settings.password.save }));
+    await act(async () => {});
+    const busy = screen.getByRole('button', { name: ar.settings.password.save });
+    expect(busy.props.accessibilityState?.disabled ?? busy.props['aria-disabled']).toBeTruthy();
+    await fireEvent.press(busy);
+    await act(async () => {});
+    expect(mockUpdateUser).toHaveBeenCalledTimes(1);
+    await act(async () => release({ data: {}, error: null }));
+    expect(screen.getByText(ar.settings.password.saved)).toBeTruthy();
+  });
+
+  test('editing a field clears the error message', async () => {
+    await renderSettings();
+    await fill('rk47-mz29', 'a-new-secret', 'different-one');
+    await save();
+    expect(screen.getByText(ar.settings.password.errors.MISMATCH)).toBeTruthy();
+    await fireEvent.changeText(screen.getByLabelText(ar.settings.password.confirm), 'a-new-secret');
+    expect(screen.queryByText(ar.settings.password.errors.MISMATCH)).toBeNull();
   });
 });

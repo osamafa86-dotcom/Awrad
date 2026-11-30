@@ -1,3 +1,4 @@
+import { MIN_PASSWORD_LENGTH, usernameToEmail } from '@awrad/domain';
 import { requestAccountDeletion } from '@awrad/supabase-client';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import Constants from 'expo-constants';
@@ -16,6 +17,7 @@ import {
   unregisterThisDevice,
   type DevicePushStatus,
 } from '../lib/notifications';
+import { changePassword } from '../lib/changePassword';
 import { supabase } from '../lib/supabase';
 import { useTheme } from '../lib/theme';
 import { zoneName } from '../lib/timezones';
@@ -66,17 +68,17 @@ function Section({ title, children }: { title?: string; children: ReactNode }) {
   );
 }
 
-/** Web only: let a long unbroken string (an email) wrap at any character (React Native's style types lack it). */
+/** Web only: let a long unbroken string (a username) wrap at any character (React Native's style types lack it). */
 function breakAnywhereOnWeb(): TextStyle | null {
   // why: react-native-web passes CSS `word-break` through; native Text wraps such strings on its own.
   return Platform.OS === 'web' ? ({ wordBreak: 'break-all' } as TextStyle) : null;
 }
 
 /**
- * OQ-4 (owner decision): who is signed in — full name, group and email — so a shared phone shows whose account
- * this is. Every line wraps (DESIGN rule 9: no truncation of a name); the email reads left to right, isolated.
+ * OQ-4 (owner decision): who is signed in — full name, group and username — so a shared phone shows whose account
+ * this is. Every line wraps (DESIGN rule 9: no truncation of a name); the username reads left to right, isolated.
  */
-function AccountHeader({ name, group, email }: { name: string; group: string | null; email: string | null }) {
+function AccountHeader({ name, group, username }: { name: string; group: string | null; username: string | null }) {
   const { colors, radius, space, type } = useTheme();
   return (
     <View
@@ -102,22 +104,116 @@ function AccountHeader({ name, group, email }: { name: string; group: string | n
           {group}
         </Text>
       ) : null}
-      {email ? (
-        // The isolated email makes its own line left-to-right; the wrapper keeps that line at the start edge
-        // like the lines above it (no physical alignment). Review N1: that wrapper sizes the text to its content, so a
-        // long address with no break point ran out of the card on web and lost its start — capped at the card's width,
-        // and on web it may break anywhere (an email has no words to keep whole).
+      {username ? (
+        // The isolated username makes its own line left-to-right; the wrapper keeps that line at the start edge
+        // like the lines above it (no physical alignment). A username is at most 30 characters with no break point,
+        // so it is capped at the card's width and on web may break anywhere.
         <View style={{ alignItems: 'flex-start' }}>
           <Text
-            testID="account-email"
-            accessibilityLabel={`${ar.settings.account.email}: ${email}`}
+            testID="account-username"
+            accessibilityLabel={`${ar.settings.account.username}: ${username}`}
             style={[type.bodySm, { color: colors.textSecondary, maxWidth: '100%' }, breakAnywhereOnWeb()]}
           >
-            {`\u2066${email}\u2069`}
+            {`\u2066${username}\u2069`}
           </Text>
         </View>
       ) : null}
     </View>
+  );
+}
+
+/**
+ * The student's own password change. Errors use the login screen's pattern (TextField's polite alert under the last
+ * field); the success note is a polite live region. The three fields clear on success only.
+ */
+function PasswordSection({ email }: { email: string | null }) {
+  const { colors, space, type } = useTheme();
+  const [current, setCurrent] = useState('');
+  const [next, setNext] = useState('');
+  const [confirm, setConfirm] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState(false);
+  const [pending, setPending] = useState(false);
+
+  const edit = (set: (v: string) => void) => (text: string) => {
+    set(text);
+    setError(null);
+    setDone(false);
+  };
+
+  const submit = async () => {
+    if (pending || !email) return;
+    setError(null);
+    setDone(false);
+    setPending(true);
+    try {
+      const result = await changePassword(supabase.auth, email, { current, next, confirm }, MIN_PASSWORD_LENGTH.student);
+      if (result.ok) {
+        setCurrent('');
+        setNext('');
+        setConfirm('');
+        setDone(true);
+      } else {
+        setError(ar.settings.password.errors[result.error]);
+      }
+    } finally {
+      setPending(false);
+    }
+  };
+
+  const secret = {
+    ltr: true,
+    secureTextEntry: true,
+    autoCapitalize: 'none',
+    autoCorrect: false,
+    returnKeyType: 'next',
+  } as const;
+  return (
+    <Section title={ar.settings.password.title}>
+      <View style={{ gap: space.s16, padding: space.s16 }}>
+        <TextField
+          label={ar.settings.password.current}
+          value={current}
+          onChangeText={edit(setCurrent)}
+          autoComplete="current-password"
+          textContentType="password"
+          {...secret}
+        />
+        <TextField
+          label={ar.settings.password.next}
+          value={next}
+          onChangeText={edit(setNext)}
+          autoComplete="new-password"
+          textContentType="newPassword"
+          {...secret}
+        />
+        <TextField
+          label={ar.settings.password.confirm}
+          value={confirm}
+          onChangeText={edit(setConfirm)}
+          error={error ?? undefined}
+          autoComplete="new-password"
+          textContentType="newPassword"
+          {...secret}
+          returnKeyType="go"
+          onSubmitEditing={() => void submit()}
+        />
+        <Text
+          testID="password-saved"
+          accessibilityLiveRegion="polite"
+          style={[type.caption, { color: colors.textLink, minHeight: type.caption.lineHeight }]}
+        >
+          {done ? ar.settings.password.saved : ''}
+        </Text>
+        <Button
+          label={pending ? ar.settings.password.saving : ar.settings.password.save}
+          accessibilityLabel={ar.settings.password.save}
+          loading={pending}
+          disabled={pending || !email}
+          onPress={() => void submit()}
+        />
+      </View>
+    </Section>
   );
 }
 
@@ -303,7 +399,7 @@ export function SettingsView() {
           <AccountHeader
             name={profile.full_name}
             group={profile.group_id ? app.groupName : null}
-            email={session?.user.email ?? null}
+            username={profile.username ?? null}
           />
         ) : null}
 
@@ -467,6 +563,10 @@ export function SettingsView() {
             onPress={() => router.navigate('/(tabs)/weekly')}
           />
         </Section>
+
+        <PasswordSection
+          email={profile?.username ? usernameToEmail(profile.username) : (session?.user.email ?? null)}
+        />
 
         <Section>
           <ListRow

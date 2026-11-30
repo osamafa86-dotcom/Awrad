@@ -295,7 +295,24 @@ export const ar = {
     /** OQ-4 (owner decision): who is signed in, at the top of Settings (labels are read by screen readers). */
     account: {
       group: 'المجموعة',
-      email: 'البريد الإلكتروني',
+      username: 'اسم المستخدم',
+    },
+    /** Change the student's own password (verified against the current one first). */
+    password: {
+      title: 'كلمة المرور',
+      current: 'كلمة المرور الحالية',
+      next: 'كلمة المرور الجديدة',
+      confirm: 'تأكيد كلمة المرور الجديدة',
+      save: 'تغيير كلمة المرور',
+      saving: 'جارٍ الحفظ…',
+      saved: 'تم تغيير كلمة المرور ✓',
+      errors: {
+        WRONG_CURRENT: 'كلمة المرور الحالية غير صحيحة.',
+        TOO_SHORT: 'كلمة المرور الجديدة قصيرة: اكتب ٨ أحرف على الأقل.',
+        MISMATCH: 'تأكيد كلمة المرور لا يطابق الجديدة.',
+        SPACES: 'لا تبدأ كلمة المرور بمسافة ولا تنتهِ بها.',
+        FAILED: 'تعذّر تغيير كلمة المرور. تحقّق من اتصالك وحاول مرة أخرى.',
+      },
     },
     saveFailed: 'تعذّر حفظ التغيير، تحقّق من الاتصال وأعد المحاولة.',
     reminders: 'التذكيرات',

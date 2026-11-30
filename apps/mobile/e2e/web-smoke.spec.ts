@@ -1,12 +1,11 @@
 import tokens from '@awrad/design-tokens/tokens.json';
-import { usernameToEmail } from '@awrad/domain';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import path from 'node:path';
 
 import { formatDayMonth } from '../src/lib/format';
 import { ar } from '../src/messages/ar';
-import { PREVIEW_SUPPORT_OPEN, PREVIEW_USERNAME, PREVIEW_WEEK_REVIEW, previewGroup, previewProfile } from '../src/preview/fixtures';
+import { PREVIEW_PASSWORD, PREVIEW_SUPPORT_OPEN, PREVIEW_USERNAME, PREVIEW_WEEK_REVIEW, previewGroup, previewProfile } from '../src/preview/fixtures';
 
 // Task 2.8 web smoke test, against the preview export (PREVIEW-2: fake data client, fixed "today"
 // 2026-11-26, student «أحمد محمد» with a 12-day streak). Screenshots go to e2e/screenshots (git-ignored,
@@ -422,23 +421,25 @@ test('support request status: sent on this week, seen on a past week opened by U
   expect(errors).toEqual([]);
 });
 
-// OQ-4: who is signed in, at the top of Settings; every line whole at the smallest phone width.
+// OQ-4: who is signed in, at the top of Settings; every line whole at the smallest phone width. The sign-in address is
+// internal: the card shows the username and no email anywhere.
 test.describe('settings account header (OQ-4)', () => {
   test.use({ viewport: { width: 320, height: 568 } });
-  test('name, group and email at the top, wrapped, never clipped', async ({ page }) => {
+  test('name, group and username at the top, wrapped, never clipped; no email', async ({ page }) => {
     const errors = trackErrors(page);
     await page.goto('/__preview/settings');
     const header = visibleTestId(page, 'account-header');
     await expect(header).toBeVisible();
     await expect(visibleTestId(page, 'account-name')).toHaveText(previewProfile.full_name);
     await expect(visibleTestId(page, 'account-group')).toHaveText(previewGroup.name);
-    await expect(visibleTestId(page, 'account-email')).toContainText(usernameToEmail(PREVIEW_USERNAME));
-    // Task 6 removes this row (no real email any more); until then the card still holds the address.
+    await expect(visibleTestId(page, 'account-username')).toContainText(PREVIEW_USERNAME);
+    await expect(page.getByText('@users.awrad.local')).toHaveCount(0);
+    expect(await page.locator('body').innerText()).not.toContain('@');
     const card = await rectOf(header);
-    const email = await rectOf(visibleTestId(page, 'account-email'));
-    expect(email.x, 'email starts inside the card').toBeGreaterThanOrEqual(card.x);
-    expect(email.x2, 'email ends inside the card').toBeLessThanOrEqual(card.x2);
-    for (const id of ['account-name', 'account-group', 'account-email']) {
+    const username = await rectOf(visibleTestId(page, 'account-username'));
+    expect(username.x, 'username starts inside the card').toBeGreaterThanOrEqual(card.x);
+    expect(username.x2, 'username ends inside the card').toBeLessThanOrEqual(card.x2);
+    for (const id of ['account-name', 'account-group', 'account-username']) {
       await expectNotClipped(page, id);
       const style = await visibleTestId(page, id).evaluate((el) => {
         const s = getComputedStyle(el);
@@ -450,6 +451,26 @@ test.describe('settings account header (OQ-4)', () => {
     // Above the first section.
     const reminders = page.getByText(ar.settings.reminders, { exact: true }).filter({ visible: true }).first();
     expect((await rectOf(header)).bottom).toBeLessThanOrEqual((await rectOf(reminders)).top);
+    await expectNoHorizontalOverflow(page);
+    expect(errors).toEqual([]);
+  });
+
+  test('the password section has three secret fields of at least 16 px, and a short new password is refused', async ({ page }) => {
+    const errors = trackErrors(page);
+    await page.goto('/__preview/settings');
+    const labels = [ar.settings.password.current, ar.settings.password.next, ar.settings.password.confirm];
+    for (const label of labels) {
+      const field = page.getByLabel(label, { exact: true }).filter({ visible: true });
+      await field.scrollIntoViewIfNeeded();
+      await expect(field).toHaveAttribute('type', 'password');
+      expect(parseFloat(await field.evaluate((el) => getComputedStyle(el).fontSize)), `${label} font size`).toBeGreaterThanOrEqual(16);
+    }
+    expect(await smallTextFields(page), 'text fields under 16 px').toEqual([]);
+    await page.getByLabel(labels[0]!, { exact: true }).filter({ visible: true }).fill(PREVIEW_PASSWORD);
+    await page.getByLabel(labels[1]!, { exact: true }).filter({ visible: true }).fill('short');
+    await page.getByLabel(labels[2]!, { exact: true }).filter({ visible: true }).fill('short');
+    await page.getByRole('button', { name: ar.settings.password.save }).filter({ visible: true }).click();
+    await expect(page.getByText(ar.settings.password.errors.TOO_SHORT).filter({ visible: true })).toBeVisible();
     await expectNoHorizontalOverflow(page);
     expect(errors).toEqual([]);
   });
