@@ -1,0 +1,116 @@
+// Username + password account helpers. No imports: this file runs unchanged in Node, React Native/web
+// and Deno. `supabase/functions/_shared/account.ts` is a byte-identical copy (drift-tested).
+
+export const INTERNAL_EMAIL_DOMAIN = 'users.awrad.local';
+export const USERNAME_PATTERN = /^[a-z0-9][a-z0-9._-]{2,29}$/;
+/** Lowercase letters and digits without the look-alikes i, l, o, 0, 1. 31 symbols. */
+export const PASSWORD_ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
+export const MIN_PASSWORD_LENGTH = { student: 8, staff: 10 } as const;
+
+export type AccountKind = 'student' | 'staff';
+
+const FALLBACK_USERNAME = 'student';
+const SUGGESTION_MAX = 20;
+
+const LETTERS: Record<string, string> = {};
+const addLetters = (chars: string, latin: string): void => {
+  for (const c of chars) LETTERS[c] = latin;
+};
+addLetters('اأإآع', 'a');
+addLetters('ب', 'b');
+addLetters('تط', 't');
+addLetters('ثذ', 'th');
+addLetters('ج', 'j');
+addLetters('حه', 'h');
+addLetters('خ', 'kh');
+addLetters('دض', 'd');
+addLetters('ر', 'r');
+addLetters('زظ', 'z');
+addLetters('سص', 's');
+addLetters('ش', 'sh');
+addLetters('غ', 'gh');
+addLetters('ف', 'f');
+addLetters('ق', 'q');
+addLetters('ك', 'k');
+addLetters('ل', 'l');
+addLetters('م', 'm');
+addLetters('ن', 'n');
+addLetters('ة', 'a');
+addLetters('و', 'w');
+addLetters('يى', 'y');
+// ء ئ ؤ are deliberately absent: dropped.
+
+/** Arabic-Indic (٠-٩) and Eastern Arabic-Indic (۰-۹) digits to ASCII. */
+function asciiDigits(input: string): string {
+  return input.replace(/[٠-٩۰-۹]/g, (c) => {
+    const code = c.charCodeAt(0);
+    return String(code >= 0x06f0 ? code - 0x06f0 : code - 0x0660);
+  });
+}
+
+/** Trim, lowercase and map Arabic digits to ASCII. Does not validate. */
+export function normalizeUsername(input: string): string {
+  return asciiDigits(input.trim()).toLowerCase();
+}
+
+/** On an already-normalized value. */
+export function isValidUsername(username: string): boolean {
+  return USERNAME_PATTERN.test(username);
+}
+
+/** The internal sign-in address for a username. Throws on an invalid username. */
+export function usernameToEmail(username: string): string {
+  if (!isValidUsername(username)) throw new Error('INVALID_USERNAME');
+  return `${username}@${INTERNAL_EMAIL_DOMAIN}`;
+}
+
+function randomBytes(n: number): Uint8Array {
+  return globalThis.crypto.getRandomValues(new Uint8Array(n));
+}
+
+/** Random password in groups of 4 joined by `-` (student: 2 groups, staff: 3). Rejection-sampled, no modulo bias. */
+export function generatePassword(kind: AccountKind): string {
+  const groups = kind === 'student' ? 2 : 3;
+  const length = groups * 4;
+  const size = PASSWORD_ALPHABET.length;
+  const limit = 256 - (256 % size);
+  let out = '';
+  while (out.length < length) {
+    for (const b of randomBytes(length * 2)) {
+      if (b < limit && out.length < length) out += PASSWORD_ALPHABET[b % size];
+    }
+  }
+  return out.replace(/(.{4})(?=.)/g, '$1-');
+}
+
+function transliterate(word: string): string {
+  let out = '';
+  for (const ch of asciiDigits(word)) {
+    const mapped = LETTERS[ch];
+    if (mapped !== undefined) {
+      out += mapped;
+      continue;
+    }
+    // Latin letters and digits pass through lowercased, minus diacritics. Anything else is dropped.
+    out += ch
+      .normalize('NFD')
+      .toLowerCase()
+      .replace(/[^a-z0-9]/g, '');
+  }
+  return out;
+}
+
+/** A valid username from a display name: first two words transliterated, joined by `.`. May be taken. */
+export function suggestUsername(fullName: string): string {
+  const words = fullName
+    .split(/\s+/)
+    .map(transliterate)
+    .filter((w) => w.length > 0)
+    .slice(0, 2);
+  const joined = words.join('.').slice(0, SUGGESTION_MAX).replace(/\.+$/, '');
+  return joined.length < 3 ? FALLBACK_USERNAME : joined;
+}
+
+export function accountKind(role: 'student' | 'supervisor' | 'admin'): AccountKind {
+  return role === 'student' ? 'student' : 'staff';
+}
