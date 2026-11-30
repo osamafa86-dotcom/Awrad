@@ -20,6 +20,8 @@ export interface AppSettings {
 
 export interface UseSettings extends AppSettings {
   loading: boolean;
+  /** The student's group name (OQ-4, Settings header); null without a group or until loaded. RLS: groups are readable. */
+  groupName: string | null;
   /** The zone without the student's own choice: the group's, then Asia/Riyadh (QA-43: «افتراضي المجموعة»). */
   groupTimezone: string;
 }
@@ -37,7 +39,7 @@ const DEFAULTS: Omit<AppSettings, 'timezone'> = {
 
 interface Loaded {
   shared: Omit<AppSettings, 'timezone' | 'weekStartsOn'>;
-  group: { timezone: string | null; weekStartsOn: WeekStart } | null;
+  group: { timezone: string | null; weekStartsOn: WeekStart; name: string | null } | null;
 }
 
 // One fetch per group, shared by every screen (module-level store).
@@ -63,7 +65,7 @@ async function load(groupId: string | null): Promise<Loaded> {
     .select('key, value')
     .in('key', ['backfill_days', 'streak_threshold_pct', 'hijri_adjustment_days', 'weekly_grace_days', 'default_reminder_time']);
   const groupReq = groupId
-    ? supabase.from('groups').select('timezone, week_starts_on').eq('id', groupId).maybeSingle()
+    ? supabase.from('groups').select('timezone, week_starts_on, name').eq('id', groupId).maybeSingle()
     : Promise.resolve({ data: null, error: null });
   const [settings, group] = await Promise.all([settingsReq, groupReq]);
   const byKey = new Map((settings.data ?? []).map((r) => [r.key, r.value as unknown]));
@@ -79,6 +81,7 @@ async function load(groupId: string | null): Promise<Loaded> {
       ? {
           timezone: group.data.timezone,
           weekStartsOn: num(group.data.week_starts_on, 0) as WeekStart,
+          name: group.data.name ?? null,
         }
       : null,
   };
@@ -97,7 +100,7 @@ function loadCached(groupId: string | null): Promise<Loaded> {
   return p;
 }
 
-/** `app_settings` + the student's group (BR-05, BR-08, BR-09), fetched once and shared. */
+/** `app_settings` + the student's group (BR-05, BR-08, BR-09; its name for the Settings header, OQ-4), fetched once and shared. */
 export function useSettings(): UseSettings {
   const { profile } = useAppSession();
   const groupId = profile?.group_id ?? null;
@@ -123,6 +126,7 @@ export function useSettings(): UseSettings {
     weekStartsOn: value?.group?.weekStartsOn ?? DEFAULTS.weekStartsOn,
     timezone: profile?.timezone ?? value?.group?.timezone ?? FALLBACK_TIMEZONE,
     groupTimezone: value?.group?.timezone ?? FALLBACK_TIMEZONE,
+    groupName: value?.group?.name ?? null,
     loading: current === null,
   };
 }

@@ -286,6 +286,11 @@ export const ar = {
     backToToday: 'العودة إلى اليوم',
   },
   settings: {
+    /** OQ-4 (owner decision): who is signed in, at the top of Settings (labels are read by screen readers). */
+    account: {
+      group: 'المجموعة',
+      email: 'البريد الإلكتروني',
+    },
     saveFailed: 'تعذّر حفظ التغيير، تحقّق من الاتصال وأعد المحاولة.',
     reminders: 'التذكيرات',
     dailyReminder: 'التذكير اليومي',

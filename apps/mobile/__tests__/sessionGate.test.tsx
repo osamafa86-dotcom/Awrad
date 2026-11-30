@@ -31,6 +31,7 @@ async function renderGate(props: GateProps, initialUrl = '/today') {
       '(auth)/login': () => <Text>LOGIN-SCREEN</Text>,
       '(tabs)/_layout': Gate,
       '(tabs)/today': () => <Text>TODAY-SCREEN</Text>,
+      '(tabs)/settings': () => <Text>SETTINGS-SCREEN</Text>,
     },
     { initialUrl },
   );
@@ -103,6 +104,13 @@ describe('SessionGate', () => {
     expect(Linking.openURL).toHaveBeenCalledWith('http://127.0.0.1:3000');
     await fireEvent.press(screen.getByRole('button', { name: ar.auth.signOut }));
     expect(onSignOut).toHaveBeenCalledTimes(1);
+  });
+
+  // OQ-4: the account header lives in the students' Settings; staff (untracked) keep this screen, even by URL.
+  it('an untracked account opening Settings by URL still gets the staff-on-web screen', async () => {
+    await renderGate({ session, profile: profile({ is_tracked: false }), loading: false }, '/settings');
+    expect(await screen.findByText(ar.auth.staffTitle)).toBeTruthy();
+    expect(screen.queryByText('SETTINGS-SCREEN')).toBeNull();
   });
 
   it('inactive wins over untracked', async () => {

@@ -4,7 +4,7 @@ import path from 'node:path';
 
 import { formatDayMonth } from '../src/lib/format';
 import { ar } from '../src/messages/ar';
-import { PREVIEW_SUPPORT_OPEN, PREVIEW_WEEK_REVIEW, previewProfile } from '../src/preview/fixtures';
+import { PREVIEW_EMAIL, PREVIEW_SUPPORT_OPEN, PREVIEW_WEEK_REVIEW, previewGroup, previewProfile } from '../src/preview/fixtures';
 
 // Task 2.8 web smoke test, against the preview export (PREVIEW-2: fake data client, fixed "today"
 // 2026-11-26, student «أحمد محمد» with a 12-day streak). Screenshots go to e2e/screenshots (git-ignored,
@@ -388,4 +388,32 @@ test('support request status: sent on this week, seen on a past week opened by U
   await expect(visibleTestId(page, 'week-title')).toBeVisible();
   await expect(visibleTestId(page, 'support-status')).toHaveText(ar.weekly.supportStatus.handled);
   expect(errors).toEqual([]);
+});
+
+// OQ-4: who is signed in, at the top of Settings; every line whole at the smallest phone width.
+test.describe('settings account header (OQ-4)', () => {
+  test.use({ viewport: { width: 320, height: 568 } });
+  test('name, group and email at the top, wrapped, never clipped', async ({ page }) => {
+    const errors = trackErrors(page);
+    await page.goto('/__preview/settings');
+    const header = visibleTestId(page, 'account-header');
+    await expect(header).toBeVisible();
+    await expect(visibleTestId(page, 'account-name')).toHaveText(previewProfile.full_name);
+    await expect(visibleTestId(page, 'account-group')).toHaveText(previewGroup.name);
+    await expect(visibleTestId(page, 'account-email')).toContainText(PREVIEW_EMAIL);
+    for (const id of ['account-name', 'account-group', 'account-email']) {
+      await expectNotClipped(page, id);
+      const style = await visibleTestId(page, id).evaluate((el) => {
+        const s = getComputedStyle(el);
+        return { whiteSpace: s.whiteSpace, textOverflow: s.textOverflow };
+      });
+      expect(style.whiteSpace, `${id} white-space`).not.toBe('nowrap');
+      expect(style.textOverflow, `${id} text-overflow`).not.toBe('ellipsis');
+    }
+    // Above the first section.
+    const reminders = page.getByText(ar.settings.reminders, { exact: true }).filter({ visible: true }).first();
+    expect((await rectOf(header)).bottom).toBeLessThanOrEqual((await rectOf(reminders)).top);
+    await expectNoHorizontalOverflow(page);
+    expect(errors).toEqual([]);
+  });
 });

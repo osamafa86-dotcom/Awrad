@@ -66,6 +66,53 @@ function Section({ title, children }: { title?: string; children: ReactNode }) {
   );
 }
 
+/**
+ * OQ-4 (owner decision): who is signed in — full name, group and email — so a shared phone shows whose account
+ * this is. Every line wraps (DESIGN rule 9: no truncation of a name); the email reads left to right, isolated.
+ */
+function AccountHeader({ name, group, email }: { name: string; group: string | null; email: string | null }) {
+  const { colors, radius, space, type } = useTheme();
+  return (
+    <View
+      testID="account-header"
+      style={{
+        gap: space.s4,
+        padding: space.s16,
+        borderRadius: radius.lg,
+        borderWidth: 1,
+        borderColor: colors.borderSubtle,
+        backgroundColor: colors.bgSurface,
+      }}
+    >
+      <Text testID="account-name" style={[type.titleLg, { color: colors.textPrimary }]}>
+        {name}
+      </Text>
+      {group ? (
+        <Text
+          testID="account-group"
+          accessibilityLabel={`${ar.settings.account.group}: ${group}`}
+          style={[type.bodyMd, { color: colors.textSecondary }]}
+        >
+          {group}
+        </Text>
+      ) : null}
+      {email ? (
+        // The isolated email makes its own line left-to-right; the wrapper keeps that line at the start edge
+        // like the lines above it (no physical alignment), and it still wraps when longer than the card.
+        <View style={{ alignItems: 'flex-start' }}>
+          <Text
+            testID="account-email"
+            accessibilityLabel={`${ar.settings.account.email}: ${email}`}
+            style={[type.bodySm, { color: colors.textSecondary }]}
+          >
+            {`\u2066${email}\u2069`}
+          </Text>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 /** Web has no native picker: a typed `HH:MM` field that commits only a valid 24h time. */
 function WebTimeField({ value, onCommit }: { value: string; onCommit: (t: string) => void }) {
   const { space } = useTheme();
@@ -102,7 +149,7 @@ function openExternal(url: string): void {
 /** الإعدادات (F-50…F-52; DESIGN.md m24, m25, d24, w02). Data lives in the hooks; this only composes rows. */
 export function SettingsView() {
   const { colors, radius, space, type } = useTheme();
-  const { session, signOut } = useAppSession();
+  const { session, profile, signOut } = useAppSession();
   const uid = session?.user.id ?? null;
   const prefs = useProfileSettings();
   const app = useSettings();
@@ -243,6 +290,14 @@ export function SettingsView() {
         >
           {ar.tabs.settings}
         </Text>
+
+        {profile ? (
+          <AccountHeader
+            name={profile.full_name}
+            group={profile.group_id ? app.groupName : null}
+            email={session?.user.email ?? null}
+          />
+        ) : null}
 
         {prefs.error ? banner(ar.settings.saveFailed, 'error') : null}
         <Text

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import { Platform } from 'react-native';
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -7,11 +7,17 @@ import SettingsScreen from '../app/(tabs)/settings';
 import { resetSettingsCache } from '../src/hooks/useSettings';
 import { DEVICE_TOKEN_KEY, registerForPush } from '../src/lib/notifications';
 import { ar } from '../src/messages/ar';
-import { fakeProfile, resetFakeDb, USER_ID } from './helpers/today-fixture';
+import { fakeDb, fakeProfile, resetFakeDb, USER_ID } from './helpers/today-fixture';
 
 // --- mutable test state, read by the mocks below -------------------------------------------------
 const mockDb = {
-  profile: { ...fakeProfile, reminder_time: null as string | null, weekly_reminder: true, timezone: null as string | null },
+  profile: {
+    ...fakeProfile,
+    group_id: fakeProfile.group_id as string | null,
+    reminder_time: null as string | null,
+    weekly_reminder: true,
+    timezone: null as string | null,
+  },
   pushTokens: [] as Array<Record<string, unknown>>,
   deletionOpen: false,
   failProfileUpdate: false,
@@ -19,6 +25,7 @@ const mockDb = {
   profileUpdates: [] as Array<Record<string, unknown>>,
   upserts: [] as Array<{ row: Record<string, unknown>; options: unknown }>,
   deletes: [] as Array<Record<string, unknown>>,
+  email: 'student.one@example.com' as string | undefined,
 };
 const mockSignOut = jest.fn();
 const mockRefreshProfile = jest.fn().mockResolvedValue(undefined);
@@ -93,7 +100,7 @@ jest.mock('../src/lib/supabase', () => {
 });
 jest.mock('../src/hooks/SessionProvider', () => ({
   useAppSession: () => ({
-    session: { user: { id: 'u-1' } },
+    session: { user: { id: 'u-1', email: mockDb.email } },
     profile: mockDb.profile,
     loading: false,
     error: null,
@@ -160,6 +167,7 @@ beforeEach(async () => {
   mockDb.profileUpdates = [];
   mockDb.upserts = [];
   mockDb.deletes = [];
+  mockDb.email = 'student.one@example.com';
   process.env.EXPO_PUBLIC_ADMIN_URL = 'http://127.0.0.1:3000';
   mockGetPerms.mockResolvedValue({ status: 'undetermined' });
   mockRequestPerms.mockResolvedValue({ status: 'granted' });
@@ -479,4 +487,69 @@ test('sign-out calls signOut', async () => {
   await renderSettings();
   await fireEvent.press(screen.getByRole('button', { name: ar.settings.signOut }));
   expect(mockSignOut).toHaveBeenCalled();
+});
+
+// ───────────── OQ-4 (owner decision): who is signed in, at the top of Settings ─────────────
+
+/** A 60-character full name (a fictional one, with spaces): it must wrap, never be cut. */
+const LONG_NAME = 'عبد الرحمن بن عبد العزيز بن محمد بن صالح بن عبد الله الحسيني';
+
+/** Styles that would cut a line short instead of wrapping it. */
+function truncatingStyle(style: unknown): string[] {
+  const flat = (Array.isArray(style) ? style.flat(Infinity) : [style]).filter(Boolean) as Array<Record<string, unknown>>;
+  const merged = Object.assign({}, ...flat) as Record<string, unknown>;
+  const found: string[] = [];
+  if (merged.whiteSpace === 'nowrap') found.push('whiteSpace: nowrap');
+  if (merged.textOverflow !== undefined) found.push(`textOverflow: ${String(merged.textOverflow)}`);
+  if (merged.overflow === 'hidden') found.push('overflow: hidden');
+  if (merged.height !== undefined || merged.maxHeight !== undefined) found.push('fixed height');
+  if (merged.flexWrap === 'nowrap') found.push('flexWrap: nowrap');
+  return found;
+}
+
+describe('settings — account header (OQ-4)', () => {
+  beforeEach(() => {
+    fakeDb.group = { id: 'g-1', name: 'حلقة الفجر', timezone: 'Asia/Riyadh', week_starts_on: 0 };
+  });
+
+  test("the student's full name, group name and email are at the top, above the reminders", async () => {
+    await renderSettings();
+    const header = screen.getByTestId('account-header');
+    expect(within(header).getByTestId('account-name')).toHaveTextContent(fakeProfile.full_name);
+    await waitFor(() => expect(within(header).getByTestId('account-group')).toHaveTextContent('حلقة الفجر'));
+    expect(within(header).getByTestId('account-email')).toHaveTextContent(/student\.one@example\.com/);
+    // Labelled for screen readers; the email is read left to right (design rule 5).
+    expect(within(header).getByLabelText(`${ar.settings.account.group}: حلقة الفجر`)).toBeTruthy();
+    expect(within(header).getByLabelText(`${ar.settings.account.email}: student.one@example.com`)).toBeTruthy();
+    // Order on screen: the header comes before the first section.
+    const tree = JSON.stringify(screen.toJSON());
+    expect(tree.indexOf(fakeProfile.full_name)).toBeLessThan(tree.indexOf(ar.settings.reminders));
+  });
+
+  test('a 60-character name wraps: no numberOfLines, ellipsis or clipping style on the name or its card', async () => {
+    expect([...LONG_NAME]).toHaveLength(60);
+    mockDb.profile = { ...mockDb.profile, full_name: LONG_NAME };
+    await renderSettings();
+    const name = screen.getByTestId('account-name');
+    expect(name).toHaveTextContent(LONG_NAME);
+    expect(name.props.numberOfLines).toBeUndefined();
+    expect(name.props.ellipsizeMode).toBeUndefined();
+    expect(name.props.adjustsFontSizeToFit).toBeUndefined();
+    expect(truncatingStyle(name.props.style)).toEqual([]);
+    for (const id of ['account-group', 'account-email']) {
+      const line = screen.getByTestId(id);
+      expect(line.props.numberOfLines).toBeUndefined();
+      expect(truncatingStyle(line.props.style)).toEqual([]);
+    }
+    expect(truncatingStyle(screen.getByTestId('account-header').props.style)).toEqual([]);
+  });
+
+  test('a student without a group sees no group line; without an email, no email line', async () => {
+    mockDb.profile = { ...mockDb.profile, group_id: null };
+    mockDb.email = undefined;
+    await renderSettings();
+    expect(screen.getByTestId('account-name')).toHaveTextContent(fakeProfile.full_name);
+    expect(screen.queryByTestId('account-group')).toBeNull();
+    expect(screen.queryByTestId('account-email')).toBeNull();
+  });
 });

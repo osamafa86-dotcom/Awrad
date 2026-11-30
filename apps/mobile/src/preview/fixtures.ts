@@ -127,6 +127,8 @@ export const PREVIEW_TODAY = '2026-11-26';
 export const PREVIEW_NOW = new Date('2026-11-26T09:00:00Z');
 export const PREVIEW_USER_ID = '00000000-0000-4000-8000-0000000000c1';
 export const PREVIEW_GROUP_ID = '00000000-0000-4000-8000-0000000000b1';
+/** The preview student's sign-in email (fictional; shown in the Settings header, OQ-4). */
+export const PREVIEW_EMAIL = 'ahmad@example.com';
 const PREVIEW_JOINED = '2026-10-12';
 /** The review saved for the current week (2026-11-22), shown on the weekly preview. */
 export const PREVIEW_WEEK_REVIEW = 'أحتاج وقتًا أطول لدروس التزكية.';
@@ -276,7 +278,7 @@ export function seedPreviewDb(db: FakeDb): void {
       id: PREVIEW_USER_ID,
       aud: 'authenticated',
       role: 'authenticated',
-      email: 'ahmad@example.com',
+      email: PREVIEW_EMAIL,
       app_metadata: {},
       user_metadata: {},
       created_at: previewProfile.created_at,
