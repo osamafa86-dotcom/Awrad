@@ -233,9 +233,13 @@ services:
       args:
         NEXT_PUBLIC_SUPABASE_URL: https://${API_HOST:?ضع API_HOST في .env (اسم الواجهة)}
         NEXT_PUBLIC_SUPABASE_ANON_KEY: ${ANON_KEY:?}
+        # The student web's address in the credentials message staff copy after creating an account or resetting
+        # its password (Task 8). Build-time (NEXT_PUBLIC_*); repeated under environment like the two above.
+        NEXT_PUBLIC_STUDENT_APP_URL: https://${APP_HOST:?ضع APP_HOST في .env (اسم ويب الطالب)}
     environment:
       NEXT_PUBLIC_SUPABASE_URL: https://${API_HOST:?ضع API_HOST في .env (اسم الواجهة)}
       NEXT_PUBLIC_SUPABASE_ANON_KEY: ${ANON_KEY:?}
+      NEXT_PUBLIC_STUDENT_APP_URL: https://${APP_HOST:?ضع APP_HOST في .env (اسم ويب الطالب)}
       HOSTNAME: 0.0.0.0
       PORT: "3000"
     user: node

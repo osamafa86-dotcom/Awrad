@@ -19,6 +19,7 @@ import type {
 import { cn } from '@/lib/utils';
 import { ar } from '@/messages/ar';
 
+import { AccountActions } from './AccountActions';
 import { MonthCalendar, type CalendarDay } from './MonthCalendar';
 import { StatusChip } from './StatusChip';
 import { StudentEditPanel } from './StudentEditPanel';
@@ -31,6 +32,16 @@ export interface StudentLinks {
   nextMonth: string | null;
   /** The same page with one more page of logs, while older logs exist. */
   olderLogs: string | null;
+}
+
+/** The account tools (spec §7.3) for a viewer who manages this account: an admin, or the student's supervisor. */
+export interface AccountTools {
+  /** False on an admin's own page (they change their password on «حسابي»). */
+  canReset: boolean;
+  /** login_locked_until: the end of a lock (ISO), or null. */
+  lockedUntil: string | null;
+  /** The student app's address, for the credentials message. */
+  appUrl: string;
 }
 
 export interface StudentDetailProps {
@@ -48,14 +59,29 @@ export interface StudentDetailProps {
   canEdit: boolean;
   /** The viewer is looking at their own profile (no deactivate or delete). */
   isSelf?: boolean;
+  /** Reset, rename and the lock line; null when the viewer may not manage this account. */
+  account: AccountTools | null;
   groups: GroupOption[];
   links: StudentLinks;
 }
 
 /** a02 — the student page: header, summary, any month, the whole record, attendance (and the admin's tools). */
 export function StudentDetail(props: StudentDetailProps) {
-  const { student, today, month, hijriAdjustment, summary, calendar, logs, attendance, canEdit, isSelf, groups, links } =
-    props;
+  const {
+    student,
+    today,
+    month,
+    hijriAdjustment,
+    summary,
+    calendar,
+    logs,
+    attendance,
+    canEdit,
+    isSelf,
+    account,
+    groups,
+    links,
+  } = props;
   return (
     <div className="flex flex-col gap-32">
       <header className="flex flex-col gap-16">
@@ -74,6 +100,11 @@ export function StudentDetail(props: StudentDetailProps) {
             <dl className="flex flex-wrap items-center gap-x-16 gap-y-4 t-body-sm text-fg-secondary">
               <Fact label={t.group}>{student.groupName ?? ar.students.noGroup}</Fact>
               {student.role !== 'student' ? <Fact label={t.role}>{ar.students.roles[student.role]}</Fact> : null}
+              <Fact label={t.username}>
+                <bdi dir="ltr" data-testid="student-username">
+                  {student.username}
+                </bdi>
+              </Fact>
               <Fact label={t.joinedAt}>
                 {formatHijri(student.joinedAt, hijriAdjustment)} · {formatGregorian(student.joinedAt)}
               </Fact>
@@ -81,6 +112,17 @@ export function StudentDetail(props: StudentDetailProps) {
           </div>
           <StatusChip active={student.isActive} />
         </div>
+        {account ? (
+          <AccountActions
+            userId={student.id}
+            fullName={student.fullName}
+            username={student.username}
+            role={student.role}
+            canReset={account.canReset}
+            lockedUntil={account.lockedUntil}
+            appUrl={account.appUrl}
+          />
+        ) : null}
       </header>
 
       <Section id="student-summary" title={t.summaryTitle}>

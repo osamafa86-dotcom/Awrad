@@ -1,10 +1,13 @@
 import { todayIn } from '@awrad/domain';
+import type { TypedClient } from '@awrad/supabase-client';
 import { notFound } from 'next/navigation';
 
-import { StudentDetail } from '@/components/students/StudentDetail';
+import { StudentDetail, type AccountTools } from '@/components/students/StudentDetail';
 import type { CalendarDay } from '@/components/students/MonthCalendar';
+import { studentAppUrl } from '@/lib/env';
 import { monthBounds, resolveStudentMonth } from '@/lib/month';
 import { DEFAULT_TIMEZONE, LOGS_PAGE, parseLogsParam, studentHref, type GroupOption } from '@/lib/students';
+import type { CurrentProfile } from '@/lib/supabase/profile';
 import { createClient, getCurrentProfile } from '@/lib/supabase/server';
 import {
   getStudentProfile,
@@ -14,10 +17,32 @@ import {
   loadCalendar,
   loadLogs,
   loadSummary,
+  lockedUntil,
+  supervisedGroupIds,
   type Loaded,
+  type StudentProfile,
 } from '@/lib/supabase/students';
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
+
+/**
+ * Spec §7.3: an admin manages any account; a supervisor only the students of the groups they supervise. manage-user
+ * decides again on every call; this only leaves out the tools it would refuse.
+ */
+async function managesAccount(
+  client: TypedClient,
+  viewer: CurrentProfile | null,
+  student: StudentProfile,
+): Promise<boolean> {
+  if (viewer?.role === 'admin') return true;
+  if (viewer?.role !== 'supervisor' || student.role !== 'student' || student.groupId === null) return false;
+  try {
+    return (await supervisedGroupIds(client, viewer.id)).has(student.groupId);
+  } catch (error) {
+    console.error('students: load supervised groups failed', error);
+    return false;
+  }
+}
 
 /**
  * a02 — F-61: one person's summary and full record (supervisors read only; RLS hides other groups). Ruling FIN-1:
@@ -38,6 +63,7 @@ export default async function StudentPage({
   if (!student) notFound();
 
   const canEdit = viewer?.role === 'admin';
+  const canManage = await managesAccount(supabase, viewer, student);
   const today = todayIn(student.timezone ?? DEFAULT_TIMEZONE);
   const { month, prev, next } = resolveStudentMonth(query.month, today, student.joinedAt);
   const { from, to } = monthBounds(month);
@@ -45,7 +71,7 @@ export default async function StudentPage({
   // «عرض السجلّات الأقدم» keeps a month the viewer navigated to, and adds none otherwise.
   const shownMonth = query.month ? month : undefined;
 
-  const [adjustment, summary, calendarRows, logs, attendance, groups] = await Promise.all([
+  const [adjustment, summary, calendarRows, logs, attendance, groups, lockEnd] = await Promise.all([
     hijriAdjustment(supabase),
     loadSummary(supabase, id),
     loadCalendar(supabase, id, from, to),
@@ -55,7 +81,11 @@ export default async function StudentPage({
           console.error('students: load groups failed', error);
           return [];
         }) : Promise.resolve([]),
+    canManage ? lockedUntil(supabase, id) : Promise.resolve(null),
   ]);
+  const account: AccountTools | null = canManage
+    ? { canReset: viewer?.id !== student.id, lockedUntil: lockEnd, appUrl: studentAppUrl() }
+    : null;
   const calendar: Loaded<Map<string, CalendarDay>> = calendarRows.ok
     ? { ok: true, data: new Map(calendarRows.data.map((d) => [d.date, d])) }
     : calendarRows;
@@ -72,6 +102,7 @@ export default async function StudentPage({
       attendance={attendance}
       canEdit={canEdit}
       isSelf={viewer?.id === student.id}
+      account={account}
       groups={groups}
       links={{
         prevMonth: prev ? studentHref(id, { month: prev, logs: logLimit }) : null,

@@ -82,7 +82,8 @@ export const ar = {
     /** The sign-in button (spec §7.4). */
     signIn: 'دخول',
     signingIn: 'جارٍ الدخول…',
-    forgot: 'نسيت كلمة المرور؟ تواصل مع مشرفك',
+    /** Staff ask the dashboard's admin (Task 7 review: «مشرفك» is the student app's wording). */
+    forgot: 'نسيت كلمة المرور؟ اطلب من مدير اللوحة إعادة تعيينها.',
     signOut: 'تسجيل الخروج',
     /** Display text for each AuthErrorCode the sign-in Server Action returns (the same copy as the student app). */
     errors: {
@@ -152,8 +153,8 @@ export const ar = {
     empty: {
       title: 'لا طلاب بعد',
       body: 'تظهر هنا أيام كل طالب مُتابَع في آخر 14 يومًا.',
-      inviteHint: 'ادعُ طلابك من صفحة الطلاب ليبدؤوا التسجيل.',
-      invite: 'دعوة طالب',
+      createHint: 'أنشئ حسابات طلابك من صفحة الطلاب ليبدؤوا التسجيل.',
+      create: 'حساب جديد',
     },
     loadFailed: 'تعذّر تحميل النظرة العامة. تحقّق من الاتصال وأعد تحميل الصفحة.',
   },
@@ -169,9 +170,10 @@ export const ar = {
   },
   students: {
     title: 'الطلاب',
-    invite: 'دعوة طالب',
-    searchLabel: 'ابحث بالاسم',
-    searchPlaceholder: 'ابحث بالاسم',
+    /** The button to «حساب جديد» (admins, and supervisors of at least one group). */
+    newAccountButton: 'حساب جديد',
+    searchLabel: 'ابحث بالاسم أو اسم المستخدم',
+    searchPlaceholder: 'ابحث بالاسم أو اسم المستخدم',
     groupFilter: 'المجموعة',
     statusFilter: 'الحالة',
     allGroups: 'كل المجموعات',
@@ -179,35 +181,95 @@ export const ar = {
     noGroup: 'بلا مجموعة',
     status: { active: 'نشط', inactive: 'معطَّل' },
     roles: { student: 'طالب', supervisor: 'مشرف', admin: 'مدير' },
-    columns: { name: 'الاسم', group: 'المجموعة', status: 'الحالة', joinedAt: 'تاريخ الانضمام', tracked: 'مُتابَع' },
+    columns: {
+      name: 'الاسم',
+      username: 'اسم المستخدم',
+      group: 'المجموعة',
+      status: 'الحالة',
+      joinedAt: 'تاريخ الانضمام',
+      tracked: 'مُتابَع',
+    },
     tracked: { yes: 'نعم', no: 'لا' },
     /** Rows shown after the filters out of all loaded, as a bidi-isolated counter. */
     count: (shown: number, total: number) => `المعروض: ${isolate(`${shown}/${total}`)}`,
-    empty: { title: 'لا طلاب بعد', body: 'يظهر هنا من تدعوهم إلى البرنامج.' },
-    emptyFiltered: 'لا أحد بهذا الاسم.',
+    empty: { title: 'لا طلاب بعد', body: 'يظهر هنا من تنشئ حساباتهم في البرنامج.' },
+    emptyFiltered: 'لا أحد يطابق هذا البحث.',
     emptyForFilters: 'لا أحد يطابق هذه التصفية.',
     loadFailed: 'تعذّر تحميل القائمة. تحقّق من الاتصال وأعد تحميل الصفحة.',
-    inviteForm: {
-      title: 'دعوة طالب',
-      subtitle: 'ينشئ حساب الطالب ويرسل إليه بريدًا بخطوات الدخول.',
-      fullName: 'الاسم الكامل',
-      email: 'البريد الإلكتروني',
-      emailPlaceholder: 'name@example.com',
+    /** «حساب جديد» (spec §7.6): an admin picks the role; a supervisor creates students of their groups. */
+    newAccount: {
+      title: 'حساب جديد',
+      subtitle: 'بعد الإنشاء تظهر كلمة المرور مرة واحدة، فأعطها مع اسم المستخدم لصاحب الحساب.',
+      fullName: 'الاسم',
+      username: 'اسم المستخدم',
+      usernameHint: 'يُقترح من الاسم ويمكنك تعديله: حروف لاتينية صغيرة وأرقام.',
+      role: 'الدور',
+      /** Under the role when it is supervisor: their groups are given in Settings. */
+      supervisorHint: 'بعد الإنشاء أسند إليه مجموعاته من الإعدادات.',
       group: 'المجموعة',
       groupPlaceholder: 'اختر المجموعة',
-      joinedAt: 'تاريخ الانضمام إلى البرنامج',
-      joinedAtHint: 'افتراضيًا اليوم؛ تبدأ منه السلاسل والنسب.',
-      tracked: 'مُتابَع (يسجّل أوراده ويظهر في المتابعة)',
-      cancel: 'إلغاء',
-      submit: 'أرسل الدعوة',
-      submitting: 'جارٍ الإرسال…',
       noGroups: 'أنشئ مجموعة أولًا من الإعدادات.',
+      joinedAt: 'تاريخ الانضمام',
+      joinedAtHint: 'افتراضيًا اليوم؛ تبدأ منه السلاسل والنسب.',
+      tracked: 'يُتابَع',
+      trackedHint: 'يسجّل أوراده ويظهر في المتابعة والتذكيرات.',
+      cancel: 'إلغاء',
+      submit: 'إنشاء الحساب',
+      submitting: 'جارٍ الإنشاء…',
     },
+    /** The credentials, shown once after a creation or a reset (spec §7.2). */
+    credentials: {
+      createdTitle: 'الحساب جاهز',
+      resetTitle: 'كلمة المرور الجديدة',
+      username: 'اسم المستخدم',
+      password: 'كلمة المرور',
+      once: 'لن تظهر كلمة المرور مرة أخرى بعد إغلاق هذه النافذة',
+      copyPassword: 'نسخ كلمة المرور',
+      copyMessageStudent: 'نسخ رسالة للطالب',
+      copyMessageStaff: 'نسخ رسالة',
+      copiedPassword: 'نُسخت كلمة المرور ✓',
+      copiedMessage: 'نُسخت الرسالة ✓',
+      copyFailed: 'تعذّر النسخ. انسخها يدويًا.',
+      close: 'تم',
+      /** The WhatsApp-ready message (credentialsMessage): the student app for a student, the dashboard for staff. */
+      message: (url: string, username: string, password: string) =>
+        [
+          'السلام عليكم ورحمة الله،',
+          'حسابك في «أوراد» جاهز:',
+          `الرابط: ${url}`,
+          `اسم المستخدم: ${username}`,
+          `كلمة المرور: ${password}`,
+          'احفظها، ويمكنك تغييرها من الإعدادات.',
+        ].join('\n'),
+    },
+    /** «إعادة تعيين كلمة المرور» on the student page, confirmed first. */
+    reset: {
+      button: 'إعادة تعيين كلمة المرور',
+      title: (name: string) => `إعادة تعيين كلمة مرور «${name}»؟`,
+      body: 'تتوقّف كلمة المرور الحالية فورًا، ويخرج صاحب الحساب من أجهزته، ويُفتح الدخول إن كان مقفلًا. تظهر لك الكلمة الجديدة مرة واحدة.',
+      confirm: 'إعادة التعيين',
+      confirming: 'جارٍ إعادة التعيين…',
+      cancel: 'إلغاء',
+    },
+    /** «تغيير اسم المستخدم» on the student page: a small dialog. */
+    rename: {
+      button: 'تغيير اسم المستخدم',
+      title: 'تغيير اسم المستخدم',
+      body: 'يدخل صاحب الحساب بالاسم الجديد من الآن، وتبقى كلمة مروره كما هي.',
+      label: 'اسم المستخدم الجديد',
+      save: 'حفظ',
+      saving: 'جارٍ الحفظ…',
+      cancel: 'إلغاء',
+    },
+    /** Spec §7.5: the account is locked after ten wrong passwords; `time` is HH:MM on the viewer's clock. */
+    lockedUntil: (time: string) =>
+      `الدخول مقفل مؤقتًا حتى ${time} بعد محاولات خاطئة كثيرة. إعادة تعيين كلمة المرور تفتحه.`,
     detail: {
       back: 'الطلاب',
       group: 'المجموعة',
       joinedAt: 'انضمّ',
       role: 'الدور',
+      username: 'اسم المستخدم',
       summaryTitle: 'الملخّص',
       stats: {
         daysLogged: 'أيام مسجَّلة',
@@ -263,17 +325,19 @@ export const ar = {
     },
     /** Display text for each code a students Server Action returns. */
     errors: {
-      FORBIDDEN: 'هذا الإجراء للمدير وحده.',
+      FORBIDDEN: 'لا تملك صلاحية هذا الإجراء.',
       SELF_FORBIDDEN: 'لا يمكنك تعطيل حسابك أو حذفه بنفسك.',
-      EMAIL_EXISTS: 'هذا البريد مسجَّل لحساب آخر.',
       INVALID_INPUT: 'راجع الحقول المعلَّمة.',
-      INVITE_FAILED: 'تعذّرت الدعوة. تحقّق من الاتصال وحاول مرة أخرى.',
+      USERNAME_TAKEN: 'اسم المستخدم هذا لحساب آخر. اختر غيره.',
+      NOT_FOUND: 'هذا الحساب غير موجود.',
+      FAILED: 'تعذّرت العملية. تحقّق من الاتصال وحاول مرة أخرى.',
       SAVE_FAILED: 'تعذّر حفظ التغييرات. حاول مرة أخرى.',
       DELETE_FAILED: 'تعذّر حذف الحساب. حاول مرة أخرى.',
     },
     fieldErrors: {
-      email: 'اكتب بريدًا إلكترونيًا صحيحًا.',
       full_name: 'اكتب الاسم.',
+      username: 'من 3 إلى 30: حروف لاتينية صغيرة وأرقام، ويجوز بعد أولها النقطة والشرطة والشرطة السفلية.',
+      role: 'اختر الدور.',
       group_id: 'اختر مجموعة.',
       joined_at: 'اختر تاريخًا لا يتجاوز اليوم.',
     },

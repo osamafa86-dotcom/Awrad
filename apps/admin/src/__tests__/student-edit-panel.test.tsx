@@ -17,6 +17,7 @@ import { StudentEditPanel } from '@/components/students/StudentEditPanel';
 const student = {
   id: 's1',
   fullName: 'أحمد محمد',
+  username: 'ahmad.m',
   role: 'student' as const,
   groupId: null,
   groupName: null,

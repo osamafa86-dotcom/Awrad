@@ -1,13 +1,19 @@
 import { render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
-vi.mock('@/actions/students', () => ({ updateStudent: vi.fn(), deleteStudent: vi.fn() }));
+vi.mock('@/actions/students', () => ({
+  updateStudent: vi.fn(),
+  deleteStudent: vi.fn(),
+  resetPassword: vi.fn(),
+  renameUser: vi.fn(),
+}));
 
 import { StudentDetail, type StudentDetailProps } from '@/components/students/StudentDetail';
 
 const student = {
   id: 's1',
   fullName: 'أحمد محمد',
+  username: 'ahmad.m',
   role: 'student' as const,
   groupId: 'g1',
   groupName: 'المجموعة الأولى',
@@ -44,11 +50,41 @@ function props(overrides: Partial<StudentDetailProps> = {}): StudentDetailProps 
     },
     attendance: { ok: true, data: [] },
     canEdit: false,
+    account: null,
     groups: [],
     links: { prevMonth: '/students/s1?month=2026-09', nextMonth: '/students/s1?month=2026-11', olderLogs: '/students/s1?month=2026-10&logs=60' },
     ...overrides,
   };
 }
+
+describe('StudentDetail — the account (username sign-in)', () => {
+  it('shows the username, left to right, to every viewer', () => {
+    render(<StudentDetail {...props()} />);
+    const username = screen.getByTestId('student-username');
+    expect(username).toHaveTextContent('ahmad.m');
+    expect(username).toHaveAttribute('dir', 'ltr');
+    expect(screen.getByText('اسم المستخدم:')).toBeInTheDocument();
+  });
+
+  it('has no account tools for a viewer who may not manage this account', () => {
+    render(<StudentDetail {...props()} />);
+    expect(screen.queryByRole('button', { name: 'إعادة تعيين كلمة المرور' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'تغيير اسم المستخدم' })).not.toBeInTheDocument();
+  });
+
+  it('offers the reset, the rename and the lock line to a viewer who manages it', () => {
+    render(
+      <StudentDetail
+        {...props({
+          account: { canReset: true, lockedUntil: '2026-11-30T12:34:00.000Z', appUrl: 'https://app.awrad.example' },
+        })}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'إعادة تعيين كلمة المرور' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'تغيير اسم المستخدم' })).toBeInTheDocument();
+    expect(screen.getByText(/^الدخول مقفل مؤقتًا حتى \d{2}:\d{2} بعد محاولات خاطئة كثيرة\./)).toBeInTheDocument();
+  });
+});
 
 describe('StudentDetail — the full record (F-61, DESIGN.md §7 rule 9)', () => {
   it('shows a long note in full, as text a phone or keyboard user can read (no excerpt, no tooltip)', () => {

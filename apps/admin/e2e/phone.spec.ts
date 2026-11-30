@@ -228,6 +228,13 @@ const SIGNED_IN: ReadonlyArray<{ name: string; open(p: Page): Promise<void> }> =
     },
   },
   {
+    name: 'new account',
+    open: async (p) => {
+      await p.goto('/students/new');
+      await expect(p.getByLabel(ar.students.newAccount.username, { exact: true })).toBeVisible();
+    },
+  },
+  {
     name: 'attendance',
     open: async (p) => {
       await p.goto('/attendance');

@@ -12,11 +12,12 @@ import { IDS_PER_QUERY, PAGE_SIZE } from './postgrest';
 // why: `!group_id` names the FK. PostgREST also sees profiles ↔ groups many-to-many through group_supervisors,
 // and rejects an unhinted embed with PGRST201 ("more than one relationship was found").
 const PROFILE_COLUMNS =
-  'id, full_name, role, group_id, is_active, is_tracked, joined_at, timezone, groups!group_id(name, timezone, week_starts_on)';
+  'id, full_name, username, role, group_id, is_active, is_tracked, joined_at, timezone, groups!group_id(name, timezone, week_starts_on)';
 
 interface ProfileJoin {
   id: string;
   full_name: string;
+  username: string;
   role: Role;
   group_id: string | null;
   is_active: boolean;
@@ -30,6 +31,7 @@ function toRow(p: ProfileJoin): StudentRow {
   return {
     id: p.id,
     fullName: p.full_name,
+    username: p.username,
     role: p.role,
     groupId: p.group_id,
     groupName: p.groups?.name ?? null,
@@ -64,6 +66,21 @@ export async function supervisedGroupIds(client: TypedClient, userId: string): P
   const { data, error } = await client.from('group_supervisors').select('group_id').eq('user_id', userId);
   if (error) throw error;
   return new Set(data.map((row) => row.group_id));
+}
+
+/**
+ * When the account's sign-in lock ends (login_locked_until, spec §7.5), or null when it is not locked or cannot be
+ * read: the line is a hint for the viewer, so a failed read only logs. The function answers null to anyone who may
+ * not see the account (its generated type says string; it is nullable).
+ */
+export async function lockedUntil(client: TypedClient, userId: string): Promise<string | null> {
+  const { data, error } = await client.rpc('login_locked_until', { p_user_id: userId });
+  if (error) {
+    console.error('students: load lock failed', error);
+    return null;
+  }
+  // why: the generated Returns is `string`, but the SQL returns null for an account that is not locked.
+  return (data as string | null) ?? null;
 }
 
 /** The hijri_adjustment_days setting (BR-09); 0 when it cannot be read. */
