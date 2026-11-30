@@ -1,4 +1,5 @@
-import type { Metadata } from 'next';
+import { darkColors, lightColors } from '@awrad/design-tokens';
+import type { Metadata, Viewport } from 'next';
 import { IBM_Plex_Sans_Arabic, Markazi_Text } from 'next/font/google';
 import type { ReactNode } from 'react';
 
@@ -26,6 +27,26 @@ const markazi = Markazi_Text({
 export const metadata: Metadata = {
   title: ar.app.title,
   description: ar.app.tagline,
+  // Home-screen install on iOS (PWA brief §B.1); the manifest (app/manifest.ts) serves Android. `default`: an opaque
+  // status bar with the page laid out below it (`black-translucent` would draw white text over the light pages).
+  appleWebApp: { capable: true, title: ar.app.shortName, statusBarStyle: 'default' },
+  icons: { apple: [{ url: '/icons/apple-touch-icon.png', sizes: '180x180' }] },
+  // Next writes only mobile-web-app-capable; iOS before 16.4 (no manifest support) reads the Apple name.
+  other: { 'apple-mobile-web-app-capable': 'yes' },
+};
+
+/**
+ * Edge to edge on phones (viewport-fit=cover; the shells pad the notch and the home indicator), zoom never locked
+ * (inputs are 16 px, so iOS does not zoom in on focus). The bar above the app takes the header's surface colour.
+ */
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  viewportFit: 'cover',
+  themeColor: [
+    { media: '(prefers-color-scheme: light)', color: lightColors.bgSurface },
+    { media: '(prefers-color-scheme: dark)', color: darkColors.bgSurface },
+  ],
 };
 
 // D20: the theme follows the system and can be forced with data-theme on <html>. Runs before

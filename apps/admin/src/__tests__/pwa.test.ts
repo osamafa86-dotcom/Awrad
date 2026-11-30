@@ -1,0 +1,94 @@
+// @vitest-environment node
+// PWA brief §B.1: the dashboard installs to a phone's home screen as «لوحة أوراد» — a manifest, the viewport and the
+// iOS tags — with no zoom lock and no service worker.
+import { darkColors, lightColors } from '@awrad/design-tokens';
+import fs from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
+
+import manifest from '../../app/manifest';
+import { config } from '../../proxy';
+import { ar } from '../messages/ar';
+
+vi.mock('next/font/google', () => ({
+  IBM_Plex_Sans_Arabic: () => ({ variable: 'font-plex' }),
+  Markazi_Text: () => ({ variable: 'font-markazi' }),
+}));
+
+const PUBLIC = path.join(__dirname, '..', '..', 'public');
+
+/** A PNG's pixel size and colour type from its IHDR chunk. */
+function png(src: string) {
+  const buf = fs.readFileSync(path.join(PUBLIC, src));
+  return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20), colorType: buf[25] };
+}
+
+describe('dashboard manifest', () => {
+  const m = manifest();
+
+  it('installs «لوحة أوراد» in Arabic (RTL), standalone, opening on the overview', () => {
+    expect(m).toMatchObject({
+      name: ar.app.title,
+      short_name: ar.app.shortName,
+      description: ar.app.tagline,
+      lang: 'ar',
+      dir: 'rtl',
+      start_url: '/',
+      scope: '/',
+      display: 'standalone',
+    });
+  });
+
+  it('takes its splash and theme colour from the brand token', () => {
+    expect(m.background_color).toBe(lightColors.bgBrand);
+    expect(m.theme_color).toBe(lightColors.bgBrand);
+  });
+
+  it('lists 192/512 icons and a 512 maskable one, opaque PNGs of their declared size', () => {
+    expect(m.icons?.map((i) => `${i.sizes} ${i.purpose}`)).toEqual(['192x192 any', '512x512 any', '512x512 maskable']);
+    for (const icon of m.icons ?? []) {
+      const file = png(icon.src);
+      expect(`${file.width}x${file.height}`).toBe(icon.sizes);
+      expect(file.colorType).toBe(2);
+    }
+  });
+});
+
+describe('root layout', async () => {
+  const { metadata, viewport } = await import('../../app/layout');
+
+  it('fills the screen (viewport-fit cover) and never locks zoom', () => {
+    expect(viewport).toMatchObject({ width: 'device-width', initialScale: 1, viewportFit: 'cover' });
+    expect(viewport).not.toHaveProperty('maximumScale');
+    expect(viewport).not.toHaveProperty('userScalable');
+  });
+
+  it('colours the bar above the app like the dashboard header, per scheme', () => {
+    expect(viewport.themeColor).toEqual([
+      { media: '(prefers-color-scheme: light)', color: lightColors.bgSurface },
+      { media: '(prefers-color-scheme: dark)', color: darkColors.bgSurface },
+    ]);
+  });
+
+  it('names the home-screen app and gives iOS its icon and status bar', () => {
+    expect(metadata.appleWebApp).toEqual({ capable: true, title: ar.app.shortName, statusBarStyle: 'default' });
+    expect(metadata.other).toEqual({ 'apple-mobile-web-app-capable': 'yes' });
+    expect(metadata.icons).toMatchObject({ apple: [{ url: '/icons/apple-touch-icon.png', sizes: '180x180' }] });
+    expect(png('/icons/apple-touch-icon.png')).toEqual({ width: 180, height: 180, colorType: 2 });
+  });
+});
+
+describe('role guard (proxy.ts)', () => {
+  // The matcher is a path-to-regexp pattern whose only group is a plain regular expression.
+  const guarded = (pathname: string) => config.matcher.some((m) => new RegExp(`^${m}$`).test(pathname));
+
+  it('lets the manifest and the icons through signed out (an install must not get the login page)', () => {
+    expect(guarded('/manifest.webmanifest')).toBe(false);
+    expect(guarded('/icons/icon-192.png')).toBe(false);
+    expect(guarded('/icons/apple-touch-icon.png')).toBe(false);
+  });
+
+  it('still guards every page', () => {
+    for (const page of ['/', '/students', '/login', '/privacy', '/api/export']) expect(guarded(page)).toBe(true);
+  });
+});

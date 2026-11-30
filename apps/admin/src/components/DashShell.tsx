@@ -26,7 +26,8 @@ export function DashShell({ children, ...sidebar }: DashShellProps) {
       </div>
 
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex items-center gap-8 border-b border-line-subtle bg-surface px-8 py-4 lg:hidden">
+        {/* Installed on a phone, the header clears the status bar and the content's end the home indicator. */}
+        <header className="flex items-center gap-8 border-b border-line-subtle bg-surface px-8 pt-[calc(var(--space-4)+env(safe-area-inset-top))] pb-4 lg:hidden">
           <Sheet open={open} onOpenChange={setOpen}>
             <SheetTrigger
               aria-label={ar.nav.openMenu}
@@ -50,7 +51,9 @@ export function DashShell({ children, ...sidebar }: DashShellProps) {
           <span className="t-display-section text-fg-primary">{ar.app.name}</span>
         </header>
 
-        <main className="flex-1 px-16 py-24 lg:px-32 lg:py-32">{children}</main>
+        <main className="flex-1 px-16 pt-24 pb-[calc(var(--space-24)+env(safe-area-inset-bottom))] lg:px-32 lg:pt-32 lg:pb-[calc(var(--space-32)+env(safe-area-inset-bottom))]">
+          {children}
+        </main>
       </div>
     </div>
   );

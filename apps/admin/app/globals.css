@@ -91,6 +91,40 @@ body {
   font-family: var(--font-ui);
 }
 
+/* Phones (PWA brief §B.2). The page never pans sideways — wide tables scroll in their own box — and never bounces;
+   `clip`, not `hidden`, so body is no scroll container and the sticky sidebar still sticks. Text keeps its size when
+   the phone rotates. Double-tap zoom is off on everything tappable (no delay, no jump); pinch zoom stays free. In
+   landscape the content clears the notch (viewport-fit=cover): the same inset on both sides, whichever has it. */
+html,
+body {
+  overflow-x: clip;
+  overscroll-behavior: none;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+body {
+  padding-inline: max(env(safe-area-inset-left), env(safe-area-inset-right));
+}
+a,
+button,
+input,
+textarea,
+select,
+label,
+summary,
+[role="button"],
+[role="link"],
+[role="tab"],
+[role="radio"],
+[role="checkbox"],
+[role="switch"],
+[role="combobox"],
+[role="option"],
+[role="menuitem"],
+[tabindex] {
+  touch-action: manipulation;
+}
+
 /* Sheet (drawer) and Dialog motion. */
 @keyframes sheet-in {
   from { translate: -100% 0; }

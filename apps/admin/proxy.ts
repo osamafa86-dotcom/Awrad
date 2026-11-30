@@ -58,8 +58,8 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Every page; not Next's assets or static files.
+  // Every page; not Next's assets or static files, nor the web app manifest (an install fetches it signed out).
   matcher: [
-    '/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|txt)$).*)',
+    '/((?!_next/static|_next/image|favicon.ico|manifest\\.webmanifest$|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|txt)$).*)',
   ],
 };

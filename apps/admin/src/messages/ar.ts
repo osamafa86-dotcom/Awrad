@@ -43,8 +43,10 @@ export const ar = {
     name: 'أوراد',
     /** The system name under the app name on the sign-in screens (spec §11.1 m01). */
     tagline: 'نظام متابعة الأوراد',
-    /** Browser tab title. */
+    /** Browser tab title; also the installed app's full name (manifest `name`). */
     title: 'أوراد — لوحة الإشراف',
+    /** The installed app's name under its home-screen icon (PWA brief §B.1). */
+    shortName: 'لوحة أوراد',
   },
   nav: {
     /** Accessible name of the sidebar navigation. */
