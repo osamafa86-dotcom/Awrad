@@ -11,6 +11,13 @@ const command = process.env.E2E_SKIP_BUILD === '1' ? start : `pnpm exec next bui
 const DOCS_SPEC = /docs-screenshots\.spec\.ts$/;
 const signedInTier = Boolean(process.env.E2E_SUPABASE_URL && process.env.E2E_SERVICE_ROLE_KEY);
 
+// The credentials dialog shows a generated password, and the HTML report is a public artifact (Global Constraints: no
+// password in test snapshots). So nothing records the page on its own: no trace (its DOM snapshots cannot be masked),
+// no screenshot or video on failure, and no «copy prompt» page snapshot (Playwright writes the page's accessibility
+// tree, text included, into error-context.md of a failed test unless this is set; the runner and its workers read it).
+// The specs' own screenshots mask the password (students.spec.ts phoneShot), and no assertion prints one.
+process.env.PLAYWRIGHT_NO_COPY_PROMPT = '1';
+
 export default defineConfig({
   testDir: './e2e',
   // Seeds the tier (b) users; a no-op without a Supabase stack.
@@ -22,12 +29,15 @@ export default defineConfig({
   workers: signedInTier ? 1 : undefined,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
-  reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : [['list']],
+  reporter: process.env.CI ? [['list'], ['html', { open: 'never', noCopyPrompt: true }]] : [['list']],
   use: {
     baseURL: `http://127.0.0.1:${PORT}`,
     browserName: 'chromium',
     locale: 'ar',
+    // Off, on purpose (see above): a trace or a failure screenshot would carry a readable generated password.
     trace: 'off',
+    screenshot: 'off',
+    video: 'off',
     // Optional local override, e.g. PW_CHROMIUM_EXECUTABLE=/opt/pw-browsers/chromium.
     launchOptions: process.env.PW_CHROMIUM_EXECUTABLE ? { executablePath: process.env.PW_CHROMIUM_EXECUTABLE } : {},
   },

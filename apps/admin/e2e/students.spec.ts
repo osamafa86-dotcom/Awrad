@@ -22,17 +22,35 @@ const n = ar.students.newAccount;
 const c = ar.students.credentials;
 /** A generated student password as the dialog shows it: two groups of four from PASSWORD_ALPHABET. */
 const STUDENT_PASSWORD = new RegExp(`^[${PASSWORD_ALPHABET}]{4}-[${PASSWORD_ALPHABET}]{4}$`);
+/** A generated staff password: three groups of four. */
+const STAFF_PASSWORD = new RegExp(`^[${PASSWORD_ALPHABET}]{4}(-[${PASSWORD_ALPHABET}]{4}){2}$`);
+
+/**
+ * Checks something about a generated password without printing it. A failed expect prints its operands into the log
+ * and the HTML report, and this repository is public (Global Constraints: no password in test snapshots): only a
+ * boolean and the description reach them. Never hand the password, or text that holds it, to expect() itself.
+ */
+function expectQuietly(holds: boolean, what: string): void {
+  expect(holds, what).toBe(true);
+}
 
 /** A username no run has used: `e2e.<tag>.<time><project initial>` (well under 30 characters). */
 function freshUsername(tag: string): string {
   return `e2e.${tag}.${Date.now().toString(36)}${test.info().project.name[0]}`;
 }
 
-/** A 390×844 picture for the report (mobile project only): the brief's screenshots come from CI's HTML report. */
+/**
+ * A 390×844 picture for the report (mobile project only): the brief's screenshots come from CI's HTML report. The
+ * credentials dialog's password is masked (a solid box): the report is a public artifact.
+ */
 async function phoneShot(page: Page, name: string, fullPage = false): Promise<void> {
   if (test.info().project.name !== 'mobile') return;
   // animations: 'disabled' ends the dialogs' fade-in first, so a picture never catches one half drawn.
-  const body = await page.screenshot({ fullPage, animations: 'disabled' });
+  const body = await page.screenshot({
+    fullPage,
+    animations: 'disabled',
+    mask: [page.getByTestId('credentials-password')],
+  });
   await test.info().attach(name, { body, contentType: 'image/png' });
 }
 
@@ -104,19 +122,21 @@ test.describe('students, signed in', () => {
 
       const dialog = await createStudent(page, fullName, username, true);
       await expect(dialog.getByText(username, { exact: true })).toHaveAttribute('dir', 'ltr');
-      await expect(dialog).toContainText(c.once);
+      // Not toContainText on the dialog: a failure would print its whole text, the password with it.
+      await expect(dialog.getByText(c.once)).toBeVisible();
       const password = await shownPassword(dialog);
-      expect(password).toMatch(STUDENT_PASSWORD);
+      expectQuietly(STUDENT_PASSWORD.test(password), 'the shown password is two groups of four from the alphabet');
       await phoneShot(page, 'credentials-dialog');
 
       await context.grantPermissions(['clipboard-read', 'clipboard-write']);
       await dialog.getByRole('button', { name: c.copyPassword }).click();
       await expect(dialog.getByRole('status')).toHaveText(c.copiedPassword);
-      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(password);
+      const copied = await page.evaluate(() => navigator.clipboard.readText());
+      expectQuietly(copied === password, '«نسخ كلمة المرور» copies exactly the shown password');
       await dialog.getByRole('button', { name: c.copyMessageStudent }).click();
       const message = await page.evaluate(() => navigator.clipboard.readText());
-      expect(message).toContain(`اسم المستخدم: ${username}`);
-      expect(message).toContain(`كلمة المرور: ${password}`);
+      expectQuietly(message.includes(`اسم المستخدم: ${username}`), 'the message names the username');
+      expectQuietly(message.includes(`كلمة المرور: ${password}`), 'the message carries the shown password');
 
       // The student signs in with exactly what the dialog showed.
       expect((await passwordGrant(username, password)).ok).toBe(true);
@@ -235,7 +255,7 @@ test.describe('students, signed in', () => {
         await page.getByRole('button', { name: ar.students.reset.confirm }).click();
         const shown = page.getByRole('dialog', { name: c.resetTitle });
         await expect(shown).toBeVisible({ timeout: 20_000 });
-        expect(await shownPassword(shown)).toMatch(STUDENT_PASSWORD);
+        expectQuietly(STUDENT_PASSWORD.test(await shownPassword(shown)), 'the new password is a student password');
         await shown.getByRole('button', { name: c.close }).click();
 
         await expect(page.getByText(/الدخول مقفل مؤقتًا/)).toHaveCount(0);
@@ -255,6 +275,7 @@ test.describe('students, signed in', () => {
       await expect(page.getByRole('link', { name: TEST_USERS.sup1.fullName })).toBeVisible();
       await expect(page.getByRole('link', { name: TEST_USERS.p1.fullName })).toHaveCount(0);
     });
+
   });
 
   test.describe('as a supervisor', () => {
@@ -279,7 +300,7 @@ test.describe('students, signed in', () => {
       await page.keyboard.press('Escape');
 
       const dialog = await createStudent(page, fullName, username);
-      expect(await shownPassword(dialog)).toMatch(STUDENT_PASSWORD);
+      expectQuietly(STUDENT_PASSWORD.test(await shownPassword(dialog)), 'the shown password is a student password');
       await dialog.getByRole('button', { name: c.close }).click();
       await expect(page).toHaveURL(/\/students\/[0-9a-f-]{36}$/);
       const id = idFromUrl(page.url());
@@ -310,7 +331,7 @@ test.describe('students, signed in', () => {
       const shown = page.getByRole('dialog', { name: c.resetTitle });
       await expect(shown).toBeVisible({ timeout: 20_000 });
       const password = await shownPassword(shown);
-      expect(password).toMatch(STUDENT_PASSWORD);
+      expectQuietly(STUDENT_PASSWORD.test(password), 'the new password is a student password');
       await shown.getByRole('button', { name: c.close }).click();
 
       expect((await passwordGrant(username, E2E_PASSWORD)).ok).toBe(false);
