@@ -25,6 +25,15 @@ const ALL = 'all';
 const features = tableFeatures({});
 const helper = createColumnHelper<typeof features, StudentRow>();
 
+/** Staff in the list (an admin sees every account): «مشرف» or «مدير» after the name, in text, never colour alone. */
+function RoleChip({ role }: { role: Exclude<StudentRow['role'], 'student'> }) {
+  return (
+    <span className="inline-flex items-center rounded-sm border border-line-subtle px-8 py-2 t-label-sm whitespace-nowrap text-fg-secondary">
+      {t.roles[role]}
+    </span>
+  );
+}
+
 function columnsFor(hijriAdjustment: number) {
   return helper.columns([
     helper.accessor('fullName', {
@@ -39,6 +48,7 @@ function columnsFor(hijriAdjustment: number) {
           >
             {row.original.fullName}
           </Link>
+          {row.original.role !== 'student' ? <RoleChip role={row.original.role} /> : null}
         </span>
       ),
     }),

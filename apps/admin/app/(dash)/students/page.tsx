@@ -6,7 +6,10 @@ import { ar } from '@/messages/ar';
 
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
-/** a08 — F-61: everyone the viewer may follow (RLS scopes a supervisor to their groups). */
+/**
+ * a08 — F-61: everyone the viewer may follow (RLS scopes a supervisor to their groups); an admin also sees every staff
+ * account, marked with its role, to reach its page (spec §7.3).
+ */
 export default async function StudentsPage({ searchParams }: { searchParams: SearchParams }) {
   const filters = parseFilters(await searchParams);
   const profile = await getCurrentProfile();
@@ -19,7 +22,7 @@ export default async function StudentsPage({ searchParams }: { searchParams: Sea
   try {
     const supabase = await createClient();
     [rows, groups, adjustment] = await Promise.all([
-      listStudents(supabase, filters),
+      listStudents(supabase, filters, profile?.role ?? null),
       listGroups(supabase),
       hijriAdjustment(supabase),
     ]);

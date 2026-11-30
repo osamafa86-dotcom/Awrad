@@ -84,6 +84,18 @@ describe('StudentsTable', () => {
     expect(screen.queryByRole('link', { name: 'حساب جديد' })).not.toBeInTheDocument();
   });
 
+  it('marks staff with their role next to the name (an admin sees every admin); students carry no marker', () => {
+    const sheikh: StudentRow = { id: 'a1', fullName: 'الشيخ', username: 'admin', role: 'admin', groupId: null, groupName: null, isActive: true, isTracked: false, joinedAt: '2026-09-01' };
+    render(<StudentsTable rows={[...rows, sheikh]} groups={groups} canCreate filters={{}} />);
+    const nameCell = (name: RegExp) => within(screen.getByRole('row', { name })).getAllByRole('cell')[0]!;
+    expect(within(nameCell(/الشيخ/)).getByText('مدير')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'الشيخ' })).toHaveAttribute('href', '/students/a1');
+    expect(within(nameCell(/أحمد علي/)).getByText('مشرف')).toBeInTheDocument();
+    for (const student of [/أحمد محمد/, /خالد سعيد/]) {
+      expect(within(nameCell(student)).queryByText(/^(طالب|مشرف|مدير)$/)).not.toBeInTheDocument();
+    }
+  });
+
   it('shows the empty state when there are no students at all', () => {
     render(<StudentsTable rows={[]} groups={groups} canCreate filters={{}} />);
     expect(screen.getByText('لا طلاب بعد')).toBeInTheDocument();

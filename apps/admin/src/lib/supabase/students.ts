@@ -42,11 +42,18 @@ function toRow(p: ProfileJoin): StudentRow {
 }
 
 /**
- * Students and supervisors, plus any admin who is tracked (spec §5: role ≠ tracking), sorted by name.
- * Group and status filters run here; the name search runs in the browser.
+ * The people on the students page, sorted by name. Group and status filters run here; the name search runs in the
+ * browser. An admin gets every account, staff included (final review I3): the list is the way to a person's page, and
+ * spec §7.3 has another admin reset the sheikh's password there. Anyone else keeps the earlier list: students and
+ * supervisors (RLS: a supervisor's groups), and an admin only when tracked (spec §5: role ≠ tracking).
  */
-export async function listStudents(client: TypedClient, filters: StudentFilters): Promise<StudentRow[]> {
-  let query = client.from('profiles').select(PROFILE_COLUMNS).or('role.neq.admin,is_tracked.eq.true');
+export async function listStudents(
+  client: TypedClient,
+  filters: StudentFilters,
+  viewerRole: Role | null,
+): Promise<StudentRow[]> {
+  let query = client.from('profiles').select(PROFILE_COLUMNS);
+  if (viewerRole !== 'admin') query = query.or('role.neq.admin,is_tracked.eq.true');
   if (filters.group) query = query.eq('group_id', filters.group);
   if (filters.status) query = query.eq('is_active', filters.status === 'active');
   const { data, error } = await query.order('full_name');

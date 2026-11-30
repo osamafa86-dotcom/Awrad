@@ -276,6 +276,50 @@ test.describe('students, signed in', () => {
       await expect(page.getByRole('link', { name: TEST_USERS.p1.fullName })).toHaveCount(0);
     });
 
+    // Final review I3: the list is the way to a person's page, and spec §7.3 has another admin reset the sheikh there.
+    test('the admin sees every admin in the list, marked «مدير», and opens their pages; no reset on their own', async ({
+      page,
+    }) => {
+      const username = freshUsername('adm');
+      const fullName = `مدير جديد ${username}`;
+      usernames.push(username);
+
+      await page.goto('/students/new');
+      await page.getByRole('combobox', { name: n.role }).click();
+      await page.getByRole('option', { name: ar.students.roles.admin, exact: true }).click();
+      await expect(page.getByRole('combobox', { name: n.group })).toHaveCount(0);
+      await fillNameAndUsername(page, fullName, username);
+      await page.getByRole('button', { name: n.submit }).click();
+      const dialog = page.getByRole('dialog', { name: c.createdTitle });
+      await expect(dialog).toBeVisible({ timeout: 20_000 });
+      expectQuietly(STAFF_PASSWORD.test(await shownPassword(dialog)), 'a staff password is three groups of four');
+      await dialog.getByRole('button', { name: c.close }).click();
+      await expect(page).toHaveURL(/\/students\/[0-9a-f-]{36}$/);
+      createdIds.push(idFromUrl(page.url()));
+
+      // Both admins are listed, untracked as they are, each marked with the role.
+      await page.goto('/students');
+      const created = page.getByRole('row', { name: new RegExp(fullName) });
+      await expect(created.getByText(ar.students.roles.admin, { exact: true })).toBeVisible();
+      const self = page.getByRole('row', { name: new RegExp(TEST_USERS.admin.fullName) });
+      await expect(self.getByText(ar.students.roles.admin, { exact: true })).toBeVisible();
+      const student = page.getByRole('row', { name: new RegExp(TEST_USERS.p1.fullName) });
+      await expect(student.getByText(ar.students.roles.student, { exact: true })).toHaveCount(0);
+      await phoneShot(page, 'students-with-staff', true);
+
+      // The other admin's page, from the list: the account tools are there.
+      await created.getByRole('link', { name: fullName }).click();
+      await expect(page.getByRole('heading', { level: 1, name: fullName })).toBeVisible();
+      await expect(page.getByRole('button', { name: ar.students.reset.button })).toBeVisible();
+      await expect(page.getByRole('button', { name: ar.students.rename.button })).toBeVisible();
+
+      // Their own page, from the list: no reset (their password changes on «حسابي», with the current one).
+      await page.goto('/students');
+      await page.getByRole('link', { name: TEST_USERS.admin.fullName, exact: true }).click();
+      await expect(page.getByRole('heading', { level: 1, name: TEST_USERS.admin.fullName })).toBeVisible();
+      await expect(page.getByTestId('student-username')).toHaveText(TEST_USERS.admin.username);
+      await expect(page.getByRole('button', { name: ar.students.reset.button })).toHaveCount(0);
+    });
   });
 
   test.describe('as a supervisor', () => {
