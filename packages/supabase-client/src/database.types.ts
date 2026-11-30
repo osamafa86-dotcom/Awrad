@@ -486,6 +486,7 @@ export type Database = {
           reminder_time: string | null;
           role: Database['public']['Enums']['user_role'];
           timezone: string | null;
+          username: string;
           weekly_reminder: boolean;
         };
         ComputedFields: never;
@@ -500,6 +501,7 @@ export type Database = {
           reminder_time?: string | null;
           role?: Database['public']['Enums']['user_role'];
           timezone?: string | null;
+          username: string;
           weekly_reminder?: boolean;
         };
         Update: {
@@ -513,6 +515,7 @@ export type Database = {
           reminder_time?: string | null;
           role?: Database['public']['Enums']['user_role'];
           timezone?: string | null;
+          username?: string;
           weekly_reminder?: boolean;
         };
         Relationships: [
@@ -769,6 +772,7 @@ export type Database = {
         Args: Record<PropertyKey, never>;
         Returns: Database['public']['Enums']['user_role'];
       };
+      derive_username: { Args: { p_email: string }; Returns: string };
       due_reminders: {
         Args: { p_now: string };
         Returns: {
