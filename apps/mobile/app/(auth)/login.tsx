@@ -1,83 +1,93 @@
-import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Text } from 'react-native';
+import { Text, View } from 'react-native';
 
 import { AuthScreen } from '../../src/components/AuthScreen';
 import { Button } from '../../src/components/Button';
 import { TextField } from '../../src/components/TextField';
 import { setDocumentTitle } from '../../src/lib/documentTitle';
+import { signIn } from '../../src/lib/signIn';
 import { supabase } from '../../src/lib/supabase';
 import { useTheme } from '../../src/lib/theme';
 import { ar } from '../../src/messages/ar';
 
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-/** Supabase answers a not-yet-invited email with `otp_disabled` / "Signups not allowed". */
-export function isUnknownEmailError(error: { code?: string; message?: string }): boolean {
-  return error.code === 'otp_disabled' || /signups? not allowed/i.test(error.message ?? '');
-}
-
 export default function Login() {
-  const { colors, type } = useTheme();
+  const { colors, space, type } = useTheme();
   useEffect(() => setDocumentTitle(ar.auth.loginTitle), []);
-  const [email, setEmail] = useState('');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [reveal, setReveal] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [sending, setSending] = useState(false);
+  const [pending, setPending] = useState(false);
 
   const submit = async () => {
-    const address = email.trim().toLowerCase();
-    if (!EMAIL_PATTERN.test(address)) {
-      setError(ar.auth.invalidEmail);
-      return;
-    }
+    if (pending) return;
     setError(null);
-    setSending(true);
+    setPending(true);
     try {
-      const { error: failure } = await supabase.auth.signInWithOtp({
-        email: address,
-        // Accounts are created by invitation only: an unknown email must not self-register.
-        options: { shouldCreateUser: false },
-      });
-      if (failure) {
-        setError(isUnknownEmailError(failure) ? ar.auth.unknownEmail : ar.auth.sendFailed);
-        return;
-      }
-      router.push({ pathname: '/(auth)/verify', params: { email: address } });
-    } catch {
-      setError(ar.auth.sendFailed);
+      const result = await signIn(supabase.auth, username, password);
+      // On success the session guard (AuthRouteGuard) moves the student on.
+      if (!result.ok) setError(ar.auth.errors[result.error]);
     } finally {
-      setSending(false);
+      setPending(false);
     }
+  };
+
+  const clearError = () => {
+    if (error) setError(null);
   };
 
   return (
     <AuthScreen
       title={ar.auth.loginTitle}
       subtitle={ar.auth.loginSubtitle}
-      footer={<Text style={[type.bodySm, { color: colors.textSecondary }]}>{ar.auth.notRegistered}</Text>}
+      footer={<Text style={[type.bodySm, { color: colors.textSecondary }]}>{ar.auth.forgot}</Text>}
     >
       <TextField
-        label={ar.auth.emailLabel}
-        placeholder={ar.auth.emailPlaceholder}
-        value={email}
+        label={ar.auth.usernameLabel}
+        value={username}
         onChangeText={(text) => {
-          setEmail(text);
-          if (error) setError(null);
+          setUsername(text);
+          clearError();
         }}
-        error={error ?? undefined}
         ltr
-        keyboardType="email-address"
         autoCapitalize="none"
-        autoComplete="email"
+        autoComplete="username"
         autoCorrect={false}
-        textContentType="emailAddress"
-        returnKeyType="send"
-        onSubmitEditing={() => void submit()}
+        textContentType="username"
+        returnKeyType="next"
       />
+      <View style={{ gap: space.s4 }}>
+        <TextField
+          label={ar.auth.passwordLabel}
+          value={password}
+          onChangeText={(text) => {
+            setPassword(text);
+            clearError();
+          }}
+          error={error ?? undefined}
+          ltr
+          secureTextEntry={!reveal}
+          autoCapitalize="none"
+          autoComplete="current-password"
+          autoCorrect={false}
+          textContentType="password"
+          returnKeyType="go"
+          onSubmitEditing={() => void submit()}
+        />
+        <View style={{ alignItems: 'flex-start' }}>
+          <Button
+            variant="quiet"
+            size="sm"
+            fullWidth={false}
+            label={reveal ? ar.auth.hidePassword : ar.auth.showPassword}
+            onPress={() => setReveal((v) => !v)}
+          />
+        </View>
+      </View>
       <Button
-        label={sending ? ar.auth.sending : ar.auth.sendCode}
-        accessibilityLabel={ar.auth.sendCode}
-        loading={sending}
+        label={pending ? ar.auth.signingIn : ar.auth.signIn}
+        accessibilityLabel={ar.auth.signIn}
+        loading={pending}
         onPress={() => void submit()}
       />
     </AuthScreen>

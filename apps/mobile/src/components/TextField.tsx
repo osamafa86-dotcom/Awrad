@@ -19,6 +19,7 @@ export interface TextFieldProps
     | 'editable'
     | 'autoFocus'
     | 'testID'
+    | 'secureTextEntry'
   > {
   label: string;
   helper?: string;

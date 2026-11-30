@@ -14,6 +14,7 @@ import {
   computeDayStatus,
   computeStreaks,
   isActiveOn,
+  usernameToEmail,
   type DayState,
   type EntryInput,
   type EntryStatus,
@@ -22,7 +23,7 @@ import {
 import type { TypedClient } from '@awrad/supabase-client';
 
 import { localToday, setNowOverride } from '../lib/clock';
-import { PREVIEW_NOW, seedPreviewDb } from './fixtures';
+import { PREVIEW_NOW, PREVIEW_PASSWORD, PREVIEW_USERNAME, seedPreviewDb } from './fixtures';
 
 export interface FakeLogRow {
   id: string;
@@ -486,8 +487,15 @@ const auth = {
     emit('SIGNED_OUT');
     return { error: null };
   },
-  signInWithOtp: async () => ({ data: {}, error: null }),
-  verifyOtp: async () => ({ data: { session: fakeDb.session }, error: null }),
+  /** Accepts the preview student's pair; 429 for the password 'rate-limit'; 400 for anything else. */
+  signInWithPassword: async ({ email, password }: { email: string; password: string }) => {
+    if (password === 'rate-limit') return { data: { session: null, user: null }, error: { name: 'AuthApiError', status: 429 } };
+    if (email === usernameToEmail(PREVIEW_USERNAME) && password === PREVIEW_PASSWORD) {
+      return { data: { session: fakeDb.session, user: fakeDb.session?.user ?? null }, error: null };
+    }
+    return { data: { session: null, user: null }, error: { name: 'AuthApiError', status: 400 } };
+  },
+  updateUser: async () => ({ data: { user: fakeDb.session?.user ?? null }, error: null }),
 };
 
 /** The fake client; `marker` lets a bundle check tell a preview export apart from production. */

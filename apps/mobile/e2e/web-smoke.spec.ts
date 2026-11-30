@@ -1,11 +1,12 @@
 import tokens from '@awrad/design-tokens/tokens.json';
+import { usernameToEmail } from '@awrad/domain';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import path from 'node:path';
 
 import { formatDayMonth } from '../src/lib/format';
 import { ar } from '../src/messages/ar';
-import { PREVIEW_EMAIL, PREVIEW_SUPPORT_OPEN, PREVIEW_WEEK_REVIEW, previewGroup, previewProfile } from '../src/preview/fixtures';
+import { PREVIEW_SUPPORT_OPEN, PREVIEW_USERNAME, PREVIEW_WEEK_REVIEW, previewGroup, previewProfile } from '../src/preview/fixtures';
 
 // Task 2.8 web smoke test, against the preview export (PREVIEW-2: fake data client, fixed "today"
 // 2026-11-26, student «أحمد محمد» with a 12-day streak). Screenshots go to e2e/screenshots (git-ignored,
@@ -119,6 +120,23 @@ test.describe('login', () => {
     expect(await page.evaluate(() => document.documentElement.lang)).toBe('ar');
     await expectNoHorizontalOverflow(page);
     await page.screenshot({ path: path.join(SCREENSHOTS, `login-${test.info().project.name.replace('mobile-', '')}.png`), fullPage: true });
+    expect(errors).toEqual([]);
+  });
+
+  test('has username and password fields, and a wrong password shows the exact message', async ({ page }) => {
+    const errors = trackErrors(page);
+    await page.goto('/__preview/login');
+    const username = page.getByLabel(ar.auth.usernameLabel, { exact: true }).filter({ visible: true });
+    const password = page.getByLabel(ar.auth.passwordLabel, { exact: true }).filter({ visible: true });
+    await expect(username).toBeVisible();
+    await expect(password).toHaveAttribute('type', 'password');
+    await page.getByRole('button', { name: ar.auth.showPassword }).filter({ visible: true }).click();
+    await expect(password).not.toHaveAttribute('type', 'password');
+    await username.fill(PREVIEW_USERNAME);
+    await password.fill('not-the-password');
+    await page.getByRole('button', { name: ar.auth.signIn }).filter({ visible: true }).click();
+    await expect(page.getByText(ar.auth.errors.INVALID, { exact: true }).filter({ visible: true })).toBeVisible();
+    await expectNoHorizontalOverflow(page);
     expect(errors).toEqual([]);
   });
 });
@@ -414,13 +432,12 @@ test.describe('settings account header (OQ-4)', () => {
     await expect(header).toBeVisible();
     await expect(visibleTestId(page, 'account-name')).toHaveText(previewProfile.full_name);
     await expect(visibleTestId(page, 'account-group')).toHaveText(previewGroup.name);
-    await expect(visibleTestId(page, 'account-email')).toContainText(PREVIEW_EMAIL);
-    // Review N1: a 51-character address wraps inside the card instead of running out of it (its start was cut off).
+    await expect(visibleTestId(page, 'account-email')).toContainText(usernameToEmail(PREVIEW_USERNAME));
+    // Task 6 removes this row (no real email any more); until then the card still holds the address.
     const card = await rectOf(header);
     const email = await rectOf(visibleTestId(page, 'account-email'));
     expect(email.x, 'email starts inside the card').toBeGreaterThanOrEqual(card.x);
     expect(email.x2, 'email ends inside the card').toBeLessThanOrEqual(card.x2);
-    expect(email.height, 'the long email takes more than one line').toBeGreaterThan(30);
     for (const id of ['account-name', 'account-group', 'account-email']) {
       await expectNotClipped(page, id);
       const style = await visibleTestId(page, id).evaluate((el) => {
@@ -454,7 +471,7 @@ const scheme = () => test.info().project.name.replace('mobile-', '') as 'light' 
 
 /**
  * Every screen of the student web app, opened the way a student reaches it: the tab routes carry the tab bar; a past
- * day/week is a direct URL (served as Caddy serves it, e2e/serve.json); login/verify are their preview routes (the
+ * day/week is a direct URL (served as Caddy serves it, e2e/serve.json); login is its preview route (the
  * preview session is signed in); the deletion sheet is opened from Settings.
  */
 const PHONE_SCREENS: ReadonlyArray<{ name: string; tabs: boolean; open(p: Page): Promise<void> }> = [
@@ -464,14 +481,6 @@ const PHONE_SCREENS: ReadonlyArray<{ name: string; tabs: boolean; open(p: Page):
     open: async (p) => {
       await p.goto('/__preview/login');
       await expect(p.getByRole('heading', { name: ar.auth.loginTitle }).filter({ visible: true })).toBeVisible();
-    },
-  },
-  {
-    name: 'verify',
-    tabs: false,
-    open: async (p) => {
-      await p.goto(`/__preview/verify?email=${encodeURIComponent(PREVIEW_EMAIL)}`);
-      await expect(p.getByRole('heading', { name: ar.auth.verifyTitle }).filter({ visible: true })).toBeVisible();
     },
   },
   {

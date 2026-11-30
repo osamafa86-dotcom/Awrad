@@ -1,6 +1,6 @@
 // Fixture data for the jest suites and the dev-only preview mode (PREVIEW-2). It mirrors
 // supabase/seed.sql; habit names and people are data, allowed in fixtures (AGENTS.md §3). Fictional names only.
-import { addDays, type EntryStatus, type HabitDef, type HabitItemDef } from '@awrad/domain';
+import { addDays, usernameToEmail, type EntryStatus, type HabitDef, type HabitItemDef } from '@awrad/domain';
 
 import type { FakeDb, FakeLogRow } from './fakeSupabase';
 
@@ -127,11 +127,9 @@ export const PREVIEW_TODAY = '2026-11-26';
 export const PREVIEW_NOW = new Date('2026-11-26T09:00:00Z');
 export const PREVIEW_USER_ID = '00000000-0000-4000-8000-0000000000c1';
 export const PREVIEW_GROUP_ID = '00000000-0000-4000-8000-0000000000b1';
-/**
- * The preview student's sign-in email (fictional; shown in the Settings header, OQ-4). Long on purpose (51 characters,
- * no break point): the web smoke checks it wraps inside the card at 320 px (review N1, F-54).
- */
-export const PREVIEW_EMAIL = 'ahmad.abdulrahman.alhusaini.student2026@example.com';
+/** The preview student's sign-in (fictional). The fake sign-in accepts exactly this pair. */
+export const PREVIEW_USERNAME = 'anas.t';
+export const PREVIEW_PASSWORD = 'rk47-mz29';
 const PREVIEW_JOINED = '2026-10-12';
 /** The review saved for the current week (2026-11-22), shown on the weekly preview. */
 export const PREVIEW_WEEK_REVIEW = 'أحتاج وقتًا أطول لدروس التزكية.';
@@ -142,6 +140,7 @@ export const PREVIEW_SUPPORT_HANDLED = 'أحتاج شرحًا لمسألة في 
 export const previewProfile = {
   id: PREVIEW_USER_ID,
   full_name: 'أحمد محمد',
+  username: PREVIEW_USERNAME,
   role: 'student' as const,
   group_id: PREVIEW_GROUP_ID,
   joined_at: PREVIEW_JOINED,
@@ -281,7 +280,7 @@ export function seedPreviewDb(db: FakeDb): void {
       id: PREVIEW_USER_ID,
       aud: 'authenticated',
       role: 'authenticated',
-      email: PREVIEW_EMAIL,
+      email: usernameToEmail(PREVIEW_USERNAME),
       app_metadata: {},
       user_metadata: {},
       created_at: previewProfile.created_at,

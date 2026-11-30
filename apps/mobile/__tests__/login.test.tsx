@@ -1,23 +1,28 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 
 import Login from '../app/(auth)/login';
 import { ar } from '../src/messages/ar';
 
-const mockSignInWithOtp = jest.fn();
+const mockSignInWithPassword = jest.fn();
 jest.mock('../src/lib/supabase', () => ({
-  supabase: { auth: { signInWithOtp: (...a: unknown[]) => mockSignInWithOtp(...a) } },
+  supabase: { auth: { signInWithPassword: (...a: unknown[]) => mockSignInWithPassword(...a) } },
 }));
 const mockPush = jest.fn();
+const mockReplace = jest.fn();
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
-  router: { push: (...a: unknown[]) => mockPush(...a), replace: jest.fn() },
+  router: { push: (...a: unknown[]) => mockPush(...a), replace: (...a: unknown[]) => mockReplace(...a) },
 }));
 
-async function submit(email: string) {
+const INVALID = 'اسم المستخدم أو كلمة المرور غير صحيحة. إن تكرّر ذلك فتواصل مع مشرفك.';
+const RATE_LIMITED = 'محاولات كثيرة. انتظر قليلًا ثم حاول مجددًا.';
+
+async function fill(username: string, password: string) {
   await render(<Login />);
-  await fireEvent.changeText(screen.getByLabelText(ar.auth.emailLabel), email);
-  await fireEvent.press(screen.getByRole('button', { name: ar.auth.sendCode }));
+  await fireEvent.changeText(screen.getByLabelText(ar.auth.usernameLabel), username);
+  await fireEvent.changeText(screen.getByLabelText(ar.auth.passwordLabel), password);
 }
+const press = () => fireEvent.press(screen.getByRole('button', { name: ar.auth.signIn }));
 
 describe('login screen', () => {
   beforeEach(() => jest.clearAllMocks());
@@ -28,65 +33,102 @@ describe('login screen', () => {
     expect(screen.getByText(ar.app.tagline)).toBeTruthy();
   });
 
-  it('requests an OTP without creating users, then opens the verify screen with the email', async () => {
-    mockSignInWithOtp.mockResolvedValue({ data: {}, error: null });
-    await submit('student@example.com');
-    await waitFor(() => expect(mockPush).toHaveBeenCalled());
-    expect(mockSignInWithOtp).toHaveBeenCalledWith({
-      email: 'student@example.com',
-      options: { shouldCreateUser: false },
-    });
-    expect(mockPush).toHaveBeenCalledWith({
-      pathname: '/(auth)/verify',
-      params: { email: 'student@example.com' },
-    });
-  });
-
-  it('trims and lower-cases the email', async () => {
-    mockSignInWithOtp.mockResolvedValue({ data: {}, error: null });
-    await submit('  Student@Example.COM ');
-    await waitFor(() => expect(mockSignInWithOtp).toHaveBeenCalled());
-    expect(mockSignInWithOtp.mock.calls[0]![0].email).toBe('student@example.com');
-  });
-
-  it('shows the unknown-email message for otp_disabled', async () => {
-    mockSignInWithOtp.mockResolvedValue({
-      data: {},
-      error: { code: 'otp_disabled', message: 'Signups not allowed for otp' },
-    });
-    await submit('nobody@example.com');
-    expect(await screen.findByText(ar.auth.unknownEmail)).toBeTruthy();
-    expect(mockPush).not.toHaveBeenCalled();
-  });
-
-  it('shows the unknown-email message when only the message says signups are not allowed', async () => {
-    mockSignInWithOtp.mockResolvedValue({ data: {}, error: { message: 'Signups not allowed for this instance' } });
-    await submit('nobody@example.com');
-    expect(await screen.findByText(ar.auth.unknownEmail)).toBeTruthy();
-  });
-
-  it('shows a generic failure for other errors, including thrown network errors', async () => {
-    mockSignInWithOtp.mockResolvedValueOnce({ data: {}, error: { code: 'over_email_send_rate_limit', message: 'x' } });
-    await submit('student@example.com');
-    expect(await screen.findByText(ar.auth.sendFailed)).toBeTruthy();
-    expect(screen.queryByText(ar.auth.unknownEmail)).toBeNull();
-
-    mockSignInWithOtp.mockRejectedValueOnce(new Error('network'));
-    await fireEvent.press(screen.getByRole('button', { name: ar.auth.sendCode }));
-    await waitFor(() => expect(mockSignInWithOtp).toHaveBeenCalledTimes(2));
-    expect(await screen.findByText(ar.auth.sendFailed)).toBeTruthy();
-  });
-
-  it('rejects an obviously invalid email without calling the server', async () => {
+  it('labels the two fields in Arabic', async () => {
     await render(<Login />);
-    await fireEvent.changeText(screen.getByLabelText(ar.auth.emailLabel), 'not-an-email');
-    await fireEvent.press(screen.getByRole('button', { name: ar.auth.sendCode }));
-    expect(screen.getByText(ar.auth.invalidEmail)).toBeTruthy();
-    expect(mockSignInWithOtp).not.toHaveBeenCalled();
+    expect(ar.auth.usernameLabel).toBe('اسم المستخدم');
+    expect(ar.auth.passwordLabel).toBe('كلمة المرور');
+    expect(screen.getByLabelText('اسم المستخدم')).toBeTruthy();
+    expect(screen.getByLabelText('كلمة المرور')).toBeTruthy();
+  });
+
+  it('keeps the username as typed: no capitalization, no autocorrect, username autofill, LTR', async () => {
+    await render(<Login />);
+    const field = screen.getByLabelText(ar.auth.usernameLabel);
+    expect(field.props.autoCapitalize).toBe('none');
+    expect(field.props.autoCorrect).toBe(false);
+    expect(field.props.autoComplete).toBe('username');
+    expect(field.props.textContentType).toBe('username');
+    expect(JSON.stringify(field.props.style)).toContain('"writingDirection":"ltr"');
+  });
+
+  it('hides the password, and the toggle shows then hides it again', async () => {
+    await render(<Login />);
+    const field = () => screen.getByLabelText(ar.auth.passwordLabel);
+    expect(field().props.secureTextEntry).toBe(true);
+    expect(field().props.autoComplete).toBe('current-password');
+    expect(field().props.textContentType).toBe('password');
+    expect(JSON.stringify(field().props.style)).toContain('"writingDirection":"ltr"');
+    await fireEvent.press(screen.getByRole('button', { name: ar.auth.showPassword }));
+    expect(field().props.secureTextEntry).toBe(false);
+    await fireEvent.press(screen.getByRole('button', { name: ar.auth.hidePassword }));
+    expect(field().props.secureTextEntry).toBe(true);
+  });
+
+  it('signs in with the typed username and password and leaves navigation to the session guard', async () => {
+    mockSignInWithPassword.mockResolvedValue({ data: {}, error: null });
+    await fill('  Anas.T ', ' rk47-mz29 ');
+    await press();
+    await waitFor(() => expect(mockSignInWithPassword).toHaveBeenCalled());
+    expect(mockSignInWithPassword).toHaveBeenCalledWith({ email: 'anas.t@users.awrad.local', password: 'rk47-mz29' });
+    expect(mockPush).not.toHaveBeenCalled();
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
+
+  it('signs in a username typed with Arabic-Indic digits', async () => {
+    mockSignInWithPassword.mockResolvedValue({ data: {}, error: null });
+    await fill('anas١٢', 'rk47-mz29');
+    await press();
+    await waitFor(() => expect(mockSignInWithPassword).toHaveBeenCalled());
+    expect(mockSignInWithPassword.mock.calls[0]![0].email).toBe('anas12@users.awrad.local');
+  });
+
+  it('shows the exact wrong-credentials message', async () => {
+    mockSignInWithPassword.mockResolvedValue({ data: {}, error: { name: 'AuthApiError', status: 400 } });
+    await fill('anas.t', 'wrong-pass');
+    await press();
+    expect(await screen.findByText(INVALID)).toBeTruthy();
+    expect(ar.auth.errors.INVALID).toBe(INVALID);
+  });
+
+  it('shows the same message for an invalid username without calling the server', async () => {
+    await fill('أنس', 'rk47-mz29');
+    await press();
+    expect(await screen.findByText(INVALID)).toBeTruthy();
+    expect(mockSignInWithPassword).not.toHaveBeenCalled();
+  });
+
+  it('shows the exact rate-limit message for 429', async () => {
+    mockSignInWithPassword.mockResolvedValue({ data: {}, error: { name: 'AuthApiError', status: 429 } });
+    await fill('anas.t', 'rk47-mz29');
+    await press();
+    expect(await screen.findByText(RATE_LIMITED)).toBeTruthy();
+    expect(ar.auth.errors.RATE_LIMITED).toBe(RATE_LIMITED);
+  });
+
+  it('shows the network and generic failures', async () => {
+    mockSignInWithPassword.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await fill('anas.t', 'rk47-mz29');
+    await press();
+    expect(await screen.findByText(ar.auth.errors.NETWORK)).toBeTruthy();
+    mockSignInWithPassword.mockResolvedValueOnce({ data: {}, error: { name: 'AuthApiError', status: 500 } });
+    await press();
+    expect(await screen.findByText(ar.auth.errors.FAILED)).toBeTruthy();
+  });
+
+  it('disables the button while the request is pending', async () => {
+    let resolve!: (v: unknown) => void;
+    mockSignInWithPassword.mockReturnValue(new Promise((r) => (resolve = r)));
+    await fill('anas.t', 'rk47-mz29');
+    await press();
+    const button = await screen.findByRole('button', { name: ar.auth.signIn });
+    expect(button.props['aria-disabled'] ?? button.props.accessibilityState?.disabled).toBeTruthy();
+    await press();
+    expect(mockSignInWithPassword).toHaveBeenCalledTimes(1);
+    await act(async () => resolve({ data: {}, error: null }));
   });
 
   it('shows the contact-the-supervisor footer', async () => {
     await render(<Login />);
-    expect(screen.getByText(ar.auth.notRegistered)).toBeTruthy();
+    expect(screen.getByText(ar.auth.forgot)).toBeTruthy();
   });
 });
