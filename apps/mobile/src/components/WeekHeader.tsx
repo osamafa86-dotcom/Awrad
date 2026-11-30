@@ -17,7 +17,10 @@ export interface WeekHeaderProps {
   onNext(): void;
   canPrev: boolean;
   canNext: boolean;
-  /** Hide the arrows (a week opened from the history list stays fixed). */
+  /**
+   * Hide the arrows (a week opened from the history list stays fixed). That page's header bar title is its h1 on web,
+   * so the week title is an h2 there (review M5, QA-20).
+   */
   hideNav?: boolean;
 }
 
@@ -49,7 +52,7 @@ export function WeekHeader({
       <Text
         testID="week-title"
         accessibilityRole="header"
-        {...headingLevel(1)}
+        {...headingLevel(hideNav ? 2 : 1)}
         style={[type.titleLg, { color: colors.textPrimary, textAlign: 'center' }]}
       >
         {ar.weekly.title(formatDayMonth(weekStart), formatDayMonth(weekEnd))}

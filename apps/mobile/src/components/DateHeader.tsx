@@ -19,7 +19,10 @@ export interface DateHeaderProps {
   onNext(): void;
   canPrev: boolean;
   canNext: boolean;
-  /** Hide the previous/next arrows (a log opened from the history list stays on its date). */
+  /**
+   * Hide the previous/next arrows (a log opened from the history list stays on its date). That page has a header bar
+   * whose title is the page's h1 on web, so the big date is an h2 there (review M5, QA-20: one h1 per screen).
+   */
   hideNav?: boolean;
   /** One mark per active habit, in order. */
   marks: Array<{ id: string; status: EntryStatus | undefined }>;
@@ -70,7 +73,7 @@ export function DateHeader(props: DateHeaderProps) {
       <Text
         testID="date-header-title"
         accessibilityRole="header"
-        {...headingLevel(1)}
+        {...headingLevel(hideNav ? 2 : 1)}
         style={[type.displayHijri, { color: colors.textPrimary, textAlign: 'center' }]}
       >
         {hijri.formatted}

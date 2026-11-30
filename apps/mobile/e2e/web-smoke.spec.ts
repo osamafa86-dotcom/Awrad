@@ -373,6 +373,19 @@ test('a past day opened by URL hydrates cleanly; back is «رجوع»; no curren
   expect(errors.filter((e) => /418|hydrat/i.test(e))).toEqual([]);
 });
 
+// Review M5 (QA-20): a log page had two h1 — the header bar's title and the big date / week header.
+test('a log page opened by URL has exactly one h1 (QA-20)', async ({ page }) => {
+  for (const [url, testId] of [
+    ['/log/daily/2026-11-25', 'date-header-title'],
+    ['/log/weekly/2026-11-15', 'week-title'],
+  ] as const) {
+    await page.goto(url);
+    await expect(visibleTestId(page, testId)).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1 }).filter({ visible: true })).toHaveCount(1);
+    await expect(visibleTestId(page, testId)).toHaveAttribute('aria-level', '2');
+  }
+});
+
 // ───────────────────────── Owner decisions (2026-11-30) ─────────────────────────
 
 // OQ-3: under the support field, the student sees what became of the request (never the staff's note).
