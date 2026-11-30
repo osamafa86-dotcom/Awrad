@@ -21,6 +21,7 @@ import { DayStatusBanner } from './DayStatusBanner';
 import { HabitChecklist } from './HabitChecklist';
 import { HabitRow } from './HabitRow';
 import { SaveBar } from './SaveBar';
+import { SupportStatus } from './SupportStatus';
 import { TextField } from './TextField';
 import { WeekHeader } from './WeekHeader';
 
@@ -123,14 +124,17 @@ export function WeeklyView({ weekStart, readOnly = false }: WeeklyViewProps = {}
           onChangeText={s.setReviewText}
           editable={!readOnly}
         />
-        <TextField
-          label={ar.weekly.supportLabel}
-          helper={ar.weekly.supportHelper}
-          multiline
-          value={s.supportRequestText}
-          onChangeText={s.setSupportRequestText}
-          editable={!readOnly}
-        />
+        <View style={{ gap: space.s8 }}>
+          <TextField
+            label={ar.weekly.supportLabel}
+            helper={ar.weekly.supportHelper}
+            multiline
+            value={s.supportRequestText}
+            onChangeText={s.setSupportRequestText}
+            editable={!readOnly}
+          />
+          {s.supportStatus ? <SupportStatus status={s.supportStatus} /> : null}
+        </View>
       </>
     );
   })();

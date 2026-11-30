@@ -4,7 +4,7 @@ import path from 'node:path';
 
 import { formatDayMonth } from '../src/lib/format';
 import { ar } from '../src/messages/ar';
-import { PREVIEW_WEEK_REVIEW, previewProfile } from '../src/preview/fixtures';
+import { PREVIEW_SUPPORT_OPEN, PREVIEW_WEEK_REVIEW, previewProfile } from '../src/preview/fixtures';
 
 // Task 2.8 web smoke test, against the preview export (PREVIEW-2: fake data client, fixed "today"
 // 2026-11-26, student «أحمد محمد» with a 12-day streak). Screenshots go to e2e/screenshots (git-ignored,
@@ -371,4 +371,21 @@ test('a past day opened by URL hydrates cleanly; back is «رجوع»; no curren
   await page.goto('/log/weekly/2026-11-15');
   await expect(visibleTestId(page, 'week-title')).toBeVisible();
   expect(errors.filter((e) => /418|hydrat/i.test(e))).toEqual([]);
+});
+
+// ───────────────────────── Owner decisions (2026-11-30) ─────────────────────────
+
+// OQ-3: under the support field, the student sees what became of the request (never the staff's note).
+test('support request status: sent on this week, seen on a past week opened by URL (OQ-3)', async ({ page }) => {
+  const errors = trackErrors(page);
+  await page.goto('/__preview/weekly');
+  await expect(page.getByLabel(ar.weekly.supportLabel, { exact: true }).filter({ visible: true })).toHaveValue(
+    PREVIEW_SUPPORT_OPEN,
+  );
+  await expect(visibleTestId(page, 'support-status')).toHaveText(ar.weekly.supportStatus.open);
+  await expectNoHorizontalOverflow(page);
+  await page.goto('/log/weekly/2026-11-15');
+  await expect(visibleTestId(page, 'week-title')).toBeVisible();
+  await expect(visibleTestId(page, 'support-status')).toHaveText(ar.weekly.supportStatus.handled);
+  expect(errors).toEqual([]);
 });

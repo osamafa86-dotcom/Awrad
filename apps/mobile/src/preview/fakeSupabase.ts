@@ -32,6 +32,8 @@ export interface FakeLogRow {
   note: string | null;
   review_text?: string | null;
   support_request_text?: string | null;
+  /** logs.support_status (OQ-3); absent = 'none'. */
+  support_status?: 'none' | 'open' | 'handled';
   updated_at?: string;
   log_entries: Array<{
     id: string;
@@ -265,7 +267,7 @@ function builder(table: string) {
   return b;
 }
 
-// ───────────────────────────── RPCs (emulating migrations 0006/0007) ─────────────────────────────
+// ───────────────────────────── RPCs (emulating migrations 0006/0007/0016/0020/0021/0022) ─────────────────────────────
 
 function thresholdPct(): number {
   const v = fakeDb.settings.find((s) => s.key === 'streak_threshold_pct')?.value;
@@ -394,6 +396,16 @@ function saveLog(args: Record<string, unknown>): string {
   const id = existing?.id ?? `log-${period}-${periodStart}`;
   const entries = (args.p_entries as Array<{ habit_id: string; status: EntryStatus; checked_item_ids?: string[] }>) ?? [];
   const userId = (fakeDb.session?.user.id ?? fakeDb.profile?.id ?? '') as string;
+  // 0016/0020 (BR-10): the request text is weekly-only, trimmed, empty = none; the same text keeps «handled»,
+  // a changed one re-opens it.
+  const raw = period === 'weekly' ? args.p_support_request_text : null;
+  const supportText = typeof raw === 'string' && raw.trim() !== '' ? raw.trim() : null;
+  const supportStatus: FakeLogRow['support_status'] =
+    supportText === null
+      ? 'none'
+      : existing?.support_status === 'handled' && existing.support_request_text === supportText
+        ? 'handled'
+        : 'open';
   const row: FakeLogRow = {
     id,
     user_id: userId,
@@ -401,7 +413,8 @@ function saveLog(args: Record<string, unknown>): string {
     period_start: periodStart,
     note: (args.p_note as string | null) ?? null,
     review_text: (args.p_review_text as string | null) ?? null,
-    support_request_text: (args.p_support_request_text as string | null) ?? null,
+    support_request_text: supportText,
+    support_status: supportStatus,
     updated_at: nextStamp(),
     log_entries: entries.map((e) => ({
       id: `${id}-${e.habit_id}`,

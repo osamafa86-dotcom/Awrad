@@ -4,7 +4,7 @@ import { renderRouter, screen, waitFor } from 'expo-router/testing-library';
 import LogDetail from '../app/log/[period]/[date]';
 import { resetSettingsCache } from '../src/hooks/useSettings';
 import { ar } from '../src/messages/ar';
-import { dailyHabits, quran, resetFakeDb, weeklyHabits, memorization } from './helpers/today-fixture';
+import { dailyHabits, fakeDb, quran, resetFakeDb, weeklyHabits, memorization } from './helpers/today-fixture';
 
 jest.mock('../src/lib/supabase', () => ({
   supabase: jest.requireActual('./helpers/today-fixture').fakeSupabase,
@@ -123,4 +123,47 @@ test('the current-streak chip shows on today only, not on a past day', async () 
   await open('/log/daily/2026-11-25', quran.name);
   await waitFor(() => expect(mockFetchActiveHabits).toHaveBeenCalledWith(expect.anything(), '2026-11-25', 'daily'));
   expect(screen.queryByLabelText(ar.today.streak(4))).toBeNull();
+});
+
+// OQ-3 (owner decision): a past week opened from the history shows what became of its support request.
+describe('log detail — weekly support request status (OQ-3)', () => {
+  const STAFF_NOTE = 'ملاحظة داخلية للطاقم فقط';
+  function seed(status: 'open' | 'handled') {
+    fakeDb.logs['2026-11-15'] = {
+      id: 'lw',
+      user_id: 'u-1',
+      period: 'weekly',
+      period_start: '2026-11-15',
+      note: null,
+      review_text: null,
+      support_request_text: 'أحتاج توجيهًا في الفقه',
+      support_status: status,
+      updated_at: '2026-11-21T18:00:00.000Z',
+      log_entries: weeklyHabits.map((h, i) => ({
+        id: `w${i}`,
+        habit_id: h.id,
+        status: 'done' as const,
+        log_entry_items: h.items.map((it) => ({ entry_id: `w${i}`, habit_item_id: it.id })),
+      })),
+      // why: even a row that carried the staff note must not put it on screen.
+      ...(status === 'handled' ? { handled_note: STAFF_NOTE } : {}),
+    } as (typeof fakeDb.logs)[string];
+  }
+
+  test('an open request: «sent» under the support field of the read-only week', async () => {
+    seed('open');
+    await open('/log/weekly/2026-11-15', memorization.name);
+    expect(screen.getByText(ar.today.banner.readOnly)).toBeTruthy();
+    await waitFor(() => expect(screen.getByTestId('support-status')).toHaveTextContent(ar.weekly.supportStatus.open));
+  });
+
+  test('a handled request: «handled», with no staff note anywhere and no read of support_notes', async () => {
+    seed('handled');
+    await open('/log/weekly/2026-11-15', memorization.name);
+    await waitFor(() =>
+      expect(screen.getByTestId('support-status')).toHaveTextContent(ar.weekly.supportStatus.handled),
+    );
+    expect(screen.queryByText(new RegExp(STAFF_NOTE))).toBeNull();
+    expect(fakeDb.calls.some((c) => c.table === 'support_notes')).toBe(false);
+  });
 });

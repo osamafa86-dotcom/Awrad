@@ -1,8 +1,11 @@
 import type { EntryInput, EntryStatus, Frequency } from '@awrad/domain';
+import type { Database } from '@awrad/supabase-client';
 import { useCallback, useEffect, useState } from 'react';
 
 import { supabase } from '../lib/supabase';
 import { useAppSession } from './SessionProvider';
+
+export type SupportStatus = Database['public']['Enums']['support_status'];
 
 export interface LogRow {
   id: string;
@@ -11,6 +14,11 @@ export interface LogRow {
   note: string | null;
   review_text: string | null;
   support_request_text: string | null;
+  /**
+   * What became of the support request (OQ-3): none · open (sent) · handled. A column of the student's own row; the
+   * staff's internal note lives in support_notes (0016), which this app never reads.
+   */
+  support_status: SupportStatus;
   /** When the server last saved this log: an unsaved draft newer than it wins on hydration (mobile I4). */
   updated_at: string | null;
 }
@@ -61,7 +69,7 @@ export function useLog(period: Frequency, periodStart: string | null): UseLog {
         .from('logs')
         // Named columns: the student's own row carries staff-side fields (handled_by/at) this app has no use for.
         .select(
-          'id, period, period_start, note, review_text, support_request_text, updated_at, ' +
+          'id, period, period_start, note, review_text, support_request_text, support_status, updated_at, ' +
             'log_entries(habit_id, status, log_entry_items(habit_item_id))',
         )
         .eq('user_id', uid)
@@ -84,6 +92,7 @@ export function useLog(period: Frequency, periodStart: string | null): UseLog {
         note: row.note,
         review_text: row.review_text ?? null,
         support_request_text: row.support_request_text ?? null,
+        support_status: row.support_status ?? 'none',
         updated_at: row.updated_at ?? null,
       };
       return { key, log, entries, error: null };

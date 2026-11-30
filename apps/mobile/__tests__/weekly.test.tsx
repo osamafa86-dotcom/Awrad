@@ -336,3 +336,107 @@ test('a weekly checklist offers «غير مطلوب هذا الأسبوع», nev
   expect(screen.getByRole('checkbox', { name: ar.today.notRequiredThisWeek })).toBeTruthy();
   expect(screen.queryByRole('checkbox', { name: ar.today.notRequiredToday })).toBeNull();
 });
+
+// ───────────── OQ-3 (owner decision): the student sees what became of a support request ─────────────
+
+/** Staff-only text (support_notes since 0016) that must never reach the student, even if a row carried it. */
+const STAFF_NOTE = 'ملاحظة داخلية: تواصلنا مع وليّ أمره';
+const REQUEST = 'أحتاج مساعدة في مراجعة الحفظ';
+
+function seedWeekWithRequest(status: 'none' | 'open' | 'handled', text: string | null = REQUEST) {
+  fakeDb.logs['2026-11-22'] = {
+    id: 'l1',
+    user_id: 'u-1',
+    period: 'weekly',
+    period_start: '2026-11-22',
+    note: null,
+    review_text: 'مراجعة محفوظة',
+    support_request_text: text,
+    support_status: status,
+    updated_at: '2026-11-24T10:00:00.000Z',
+    log_entries: weeklyHabits.map((h, i) => ({
+      id: `e${i}`,
+      habit_id: h.id,
+      status: 'done' as const,
+      log_entry_items: h.items.map((it) => ({ entry_id: `e${i}`, habit_item_id: it.id })),
+    })),
+    // why: simulates a server that leaked the staff note on the row — the app must still never show it.
+    ...(status === 'handled' ? { handled_note: STAFF_NOTE } : {}),
+  } as (typeof fakeDb.logs)[string];
+}
+
+/** save_log as the server runs it (0016/0020), through the preview fake: same text keeps «handled», a new text re-opens. */
+function saveThroughFake() {
+  const actual = jest.requireActual('@awrad/supabase-client');
+  const { fakeSupabase } = jest.requireActual('./helpers/today-fixture');
+  mockSaveLog.mockImplementation((_client: unknown, input: unknown) => actual.saveLog(fakeSupabase, input));
+}
+
+const supportStatus = () => screen.queryByTestId('support-status');
+
+describe('support request status (OQ-3)', () => {
+  test('an open request shows that it was sent', async () => {
+    seedWeekWithRequest('open');
+    await renderWeekly();
+    await waitFor(() => expect(supportStatus()).toHaveTextContent(ar.weekly.supportStatus.open));
+    expect(screen.queryByText(ar.weekly.supportStatus.handled)).toBeNull();
+  });
+
+  test('a handled request says so — and the staff note is never fetched or shown', async () => {
+    seedWeekWithRequest('handled');
+    await renderWeekly();
+    await waitFor(() => expect(supportStatus()).toHaveTextContent(ar.weekly.supportStatus.handled));
+    expect(screen.queryByText(new RegExp(STAFF_NOTE))).toBeNull();
+    expect(fakeDb.calls.some((c) => c.table === 'support_notes')).toBe(false);
+    const logSelects = fakeDb.calls.filter((c) => c.table === 'logs').map((c) => c.select ?? '');
+    expect(logSelects.length).toBeGreaterThan(0);
+    for (const select of logSelects) {
+      expect(select).toContain('support_status');
+      expect(select).not.toMatch(/handled|support_notes|\*/);
+    }
+  });
+
+  test('no request, or a text not saved yet, shows no status', async () => {
+    seedWeekWithRequest('none', null);
+    await renderWeekly();
+    await waitFor(() => expect(screen.getByLabelText(REVIEW).props.value).toBe('مراجعة محفوظة'));
+    expect(supportStatus()).toBeNull();
+    await fireEvent.changeText(screen.getByLabelText(SUPPORT), 'طلب لم يُحفظ بعد');
+    expect(supportStatus()).toBeNull();
+  });
+
+  test('editing a handled request hides its status until saved; after the save it is sent again (save_log re-opens it)', async () => {
+    seedWeekWithRequest('handled');
+    saveThroughFake();
+    await renderWeekly();
+    await waitFor(() => expect(supportStatus()).toHaveTextContent(ar.weekly.supportStatus.handled));
+    await fireEvent.changeText(screen.getByLabelText(SUPPORT), `${REQUEST} وأيضًا التفسير`);
+    expect(supportStatus()).toBeNull();
+    await pressSave();
+    await waitFor(() => expect(supportStatus()).toHaveTextContent(ar.weekly.supportStatus.open));
+    expect(fakeDb.logs['2026-11-22']?.support_status).toBe('open');
+  });
+
+  test('saving the week with the same request text keeps it handled', async () => {
+    seedWeekWithRequest('handled');
+    saveThroughFake();
+    await renderWeekly();
+    await waitFor(() => expect(supportStatus()).toHaveTextContent(ar.weekly.supportStatus.handled));
+    await fireEvent.changeText(screen.getByLabelText(REVIEW), 'مراجعة معدّلة');
+    await pressSave();
+    await expectOutcome(ar.weekly.banner.achieved);
+    expect(fakeDb.logs['2026-11-22']?.support_status).toBe('handled');
+    expect(supportStatus()).toHaveTextContent(ar.weekly.supportStatus.handled);
+  });
+
+  test('emptying the request and saving clears the status', async () => {
+    seedWeekWithRequest('open');
+    saveThroughFake();
+    await renderWeekly();
+    await waitFor(() => expect(supportStatus()).toHaveTextContent(ar.weekly.supportStatus.open));
+    await fireEvent.changeText(screen.getByLabelText(SUPPORT), '   ');
+    await pressSave();
+    await waitFor(() => expect(fakeDb.logs['2026-11-22']?.support_status).toBe('none'));
+    await waitFor(() => expect(supportStatus()).toBeNull());
+  });
+});

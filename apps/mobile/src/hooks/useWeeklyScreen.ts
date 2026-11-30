@@ -17,7 +17,7 @@ import { useAppSession } from './SessionProvider';
 import type { BannerState } from './useTodayScreen';
 import { useActiveHabits } from './useActiveHabits';
 import { useDraft } from './useDraft';
-import { logVersion, useLog } from './useLog';
+import { logVersion, useLog, type LogRow } from './useLog';
 import { useSaveLog, type SaveError } from './useSaveLog';
 import { useSettings, type UseSettings } from './useSettings';
 import { useWeek, type Week } from './useWeek';
@@ -103,6 +103,18 @@ export interface WeeklyScreenState {
   banner: BannerState | null;
   /** The edits shown came back from this device's unsaved draft (newer than any saved log): not saved yet. */
   draftRestored: boolean;
+  /**
+   * OQ-3: what became of the saved support request — `open` (sent) or `handled` — while the field shows that saved
+   * text; null with no request, or while the field holds an edit not saved yet (the status describes the saved text:
+   * save_log keeps «handled» for the same text and re-opens a changed one, BR-10).
+   */
+  supportStatus: 'open' | 'handled' | null;
+}
+
+/** OQ-3: the saved request's status, only while the field still shows the text it describes. */
+export function shownSupportStatus(log: LogRow | null, fieldText: string | null): 'open' | 'handled' | null {
+  if (!log || fieldText === null || log.support_status === 'none') return null;
+  return fieldText.trim() === (log.support_request_text ?? '') ? log.support_status : null;
 }
 
 /** State and actions of the weekly review screen (F-20…F-24); mirrors useTodayScreen, keyed by week. */
@@ -368,5 +380,6 @@ export function useWeeklyScreen({
     reload,
     banner: shownBanner,
     draftRestored: current?.restored === true && current.dirty,
+    supportStatus: shownSupportStatus(logQ.log, current ? current.supportRequestText : null),
   };
 }

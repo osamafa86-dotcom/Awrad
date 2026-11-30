@@ -130,6 +130,9 @@ export const PREVIEW_GROUP_ID = '00000000-0000-4000-8000-0000000000b1';
 const PREVIEW_JOINED = '2026-10-12';
 /** The review saved for the current week (2026-11-22), shown on the weekly preview. */
 export const PREVIEW_WEEK_REVIEW = 'أحتاج وقتًا أطول لدروس التزكية.';
+/** OQ-3: support requests — sent this week (open), seen last week (handled, opened from the history). */
+export const PREVIEW_SUPPORT_OPEN = 'أرجو توجيهي في ترتيب مراجعة الحفظ.';
+export const PREVIEW_SUPPORT_HANDLED = 'أحتاج شرحًا لمسألة في درس الفقه.';
 
 export const previewProfile = {
   id: PREVIEW_USER_ID,
@@ -200,7 +203,13 @@ function dailyLog(date: string, kind: string): FakeLogRow {
   };
 }
 
-function weeklyLog(weekStart: string, statuses: EntryStatus[], itemsChecked: number, review: string | null): FakeLogRow {
+function weeklyLog(
+  weekStart: string,
+  statuses: EntryStatus[],
+  itemsChecked: number,
+  review: string | null,
+  support: { text: string; status: 'open' | 'handled' } | null = null,
+): FakeLogRow {
   const logId = `log-weekly-${weekStart}`;
   return {
     id: logId,
@@ -209,7 +218,8 @@ function weeklyLog(weekStart: string, statuses: EntryStatus[], itemsChecked: num
     period_start: weekStart,
     note: null,
     review_text: review,
-    support_request_text: null,
+    support_request_text: support?.text ?? null,
+    support_status: support?.status ?? 'none',
     updated_at: `${addDays(weekStart, 6)}T18:00:00Z`,
     log_entries: weeklyHabits.map((habit, i) => ({
       id: `${logId}-${habit.slug}`,
@@ -236,14 +246,16 @@ export function seedPreviewDb(db: FakeDb): void {
     const date = addDays(PREVIEW_JOINED, i);
     db.logs[`daily:${date}`] = dailyLog(date, kind);
   }
-  const weeks: Array<[string, EntryStatus[], number, string | null]> = [
-    ['2026-10-18', ['done', 'done', 'done'], 2, 'أسبوع طيّب، أتممت المراجعة.'],
-    ['2026-10-25', ['done', 'not_done', 'done'], 1, null],
-    ['2026-11-01', ['done', 'done', 'not_required'], 2, null],
-    ['2026-11-15', ['done', 'done', 'done'], 2, 'ثبّتُّ حفظ جزء عمّ.'],
-    ['2026-11-22', ['done', 'done', 'not_done'], 1, PREVIEW_WEEK_REVIEW],
+  const weeks: Array<[string, EntryStatus[], number, string | null, { text: string; status: 'open' | 'handled' } | null]> = [
+    ['2026-10-18', ['done', 'done', 'done'], 2, 'أسبوع طيّب، أتممت المراجعة.', null],
+    ['2026-10-25', ['done', 'not_done', 'done'], 1, null, null],
+    ['2026-11-01', ['done', 'done', 'not_required'], 2, null, null],
+    ['2026-11-15', ['done', 'done', 'done'], 2, 'ثبّتُّ حفظ جزء عمّ.', { text: PREVIEW_SUPPORT_HANDLED, status: 'handled' }],
+    ['2026-11-22', ['done', 'done', 'not_done'], 1, PREVIEW_WEEK_REVIEW, { text: PREVIEW_SUPPORT_OPEN, status: 'open' }],
   ];
-  for (const [start, statuses, items, review] of weeks) db.logs[`weekly:${start}`] = weeklyLog(start, statuses, items, review);
+  for (const [start, statuses, items, review, support] of weeks) {
+    db.logs[`weekly:${start}`] = weeklyLog(start, statuses, items, review, support);
+  }
   db.attendance = [
     { session_date: '2026-10-19', status: 'present' },
     { session_date: '2026-10-26', status: 'present' },

@@ -184,6 +184,15 @@ export const ar = {
     reviewLabel: 'مراجعة عامة للأسبوع',
     supportLabel: 'ما تحتاج فيه دعمًا من الشيخ',
     supportHelper: 'يصل إلى الشيخ والمشرف',
+    /**
+     * OQ-3 (owner decision): what became of the request saved with this week (logs.support_status). The staff's
+     * internal note is never read by the app (support_notes, 0016).
+     */
+    supportStatus: {
+      label: 'حالة طلب الدعم',
+      open: 'أُرسل إلى الشيخ والمشرف',
+      handled: 'اطّلع عليه الشيخ أو المشرف',
+    },
     save: 'حفظ الأسبوع',
     missingStatus: (habitName: string) => `بقي ${habitName} بلا حالة`,
     allSpecified: 'كل الأوراد محدَّدة.',
