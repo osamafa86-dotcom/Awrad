@@ -28,8 +28,9 @@ export const saveLogSchema = z.object({
   reviewText: text.optional(),
   supportRequestText: text.optional(),
   /**
-   * Optimistic concurrency (0020, QA-05): the `logs.updated_at` this client loaded, sent back verbatim (never
-   * through `Date`, which drops the microseconds), or `'-infinity'` when it found no log. Absent = no check.
+   * Optimistic concurrency (0020/0023, QA-05): the `logs.content_updated_at` this client loaded (the content version,
+   * which staff handling a support request does not move), sent back verbatim (never through `Date`, which drops the
+   * microseconds), or `'-infinity'` when it found no log. Absent = no check.
    */
   expectedUpdatedAt: z.string().min(1).optional(),
 });

@@ -18,7 +18,7 @@ import {
 import { useAppSession } from './SessionProvider';
 import { useActiveHabits } from './useActiveHabits';
 import { useDraft } from './useDraft';
-import { logVersion, useLog } from './useLog';
+import { contentSavedAt, logVersion, useLog } from './useLog';
 import { useSaveLog, type SaveError } from './useSaveLog';
 
 // The habit list the payload was built from is stale: reload it (keeping the student's edits).
@@ -104,7 +104,7 @@ export function useTodayScreen({
     // The saved server log wins, unless this device holds an unsaved edit made after the log was last saved
     // (mobile I4: «حفظنا مسوّدتك» must stay true for an edit of an already-saved day).
     const draft = draftQ.draft;
-    const fromDraft = draft !== null && (!logQ.log || isNewerDraft(draft.savedAt, logQ.log.updated_at));
+    const fromDraft = draft !== null && (!logQ.log || isNewerDraft(draft.savedAt, contentSavedAt(logQ.log)));
     const next: DayDraft = fromDraft
       ? { entries: entriesFromDraft(habitsQ.habits, draft), note: draft.note ?? '' }
       : logQ.log

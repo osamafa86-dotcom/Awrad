@@ -440,3 +440,47 @@ describe('support request status (OQ-3)', () => {
     await waitFor(() => expect(supportStatus()).toBeNull());
   });
 });
+
+// Fix round 1 (review M4): staff handling a request touches the row (updated_at) but not its content
+// (content_updated_at, 0023). The student's save of the week loaded before must go through; another tab's save
+// still conflicts.
+describe('support handling is not a content change (0023)', () => {
+  const T0 = '2026-11-24T10:00:00.000001+00:00';
+
+  function seedLoaded() {
+    seedWeekWithRequest('open');
+    const row = fakeDb.logs['2026-11-22']!;
+    row.updated_at = T0;
+    row.content_updated_at = T0;
+  }
+
+  test('a request handled after the screen loaded: the student still saves the week', async () => {
+    seedLoaded();
+    saveThroughFake();
+    await renderWeekly();
+    await waitFor(() => expect(supportStatus()).toHaveTextContent(ar.weekly.supportStatus.open));
+    // The supervisor handles it now: the row moves (updated_at), its content does not.
+    Object.assign(fakeDb.logs['2026-11-22']!, { support_status: 'handled', updated_at: '2026-11-24T11:00:00.000002+00:00' });
+
+    await fireEvent.changeText(screen.getByLabelText(REVIEW), 'مراجعة بعد المعالجة');
+    await pressSave();
+    expect(savedInput()).toMatchObject({ expectedUpdatedAt: T0 });
+    await expectOutcome(ar.weekly.banner.achieved);
+    expect(screen.queryByText(ar.errors.LOG_CHANGED)).toBeNull();
+    expect(fakeDb.logs['2026-11-22']).toMatchObject({ review_text: 'مراجعة بعد المعالجة', support_status: 'handled' });
+  });
+
+  test('another tab saved the week (content moved): the save is still refused with LOG_CHANGED', async () => {
+    seedLoaded();
+    saveThroughFake();
+    await renderWeekly();
+    await waitFor(() => expect(supportStatus()).toHaveTextContent(ar.weekly.supportStatus.open));
+    const T1 = '2026-11-24T11:00:00.000002+00:00';
+    Object.assign(fakeDb.logs['2026-11-22']!, { review_text: 'من تبويب آخر', updated_at: T1, content_updated_at: T1 });
+
+    await fireEvent.changeText(screen.getByLabelText(REVIEW), 'من هذا التبويب');
+    await pressSave();
+    expect(await screen.findByText(ar.errors.LOG_CHANGED)).toBeTruthy();
+    expect(fakeDb.logs['2026-11-22']?.review_text).toBe('من تبويب آخر');
+  });
+});

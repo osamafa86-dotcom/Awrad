@@ -17,7 +17,7 @@ import { useAppSession } from './SessionProvider';
 import type { BannerState } from './useTodayScreen';
 import { useActiveHabits } from './useActiveHabits';
 import { useDraft } from './useDraft';
-import { logVersion, useLog, type LogRow } from './useLog';
+import { contentSavedAt, logVersion, useLog, type LogRow } from './useLog';
 import { useSaveLog, type SaveError } from './useSaveLog';
 import { useSettings, type UseSettings } from './useSettings';
 import { useWeek, type Week } from './useWeek';
@@ -166,7 +166,7 @@ export function useWeeklyScreen({
     if (!ready || !weekStart || local?.weekStart === weekStart) return;
     // The saved server log wins, unless this device holds an unsaved edit made after it was last saved (mobile I4).
     const draft = draftQ.draft;
-    const fromDraft = draft !== null && (!logQ.log || isNewerDraft(draft.savedAt, logQ.log.updated_at));
+    const fromDraft = draft !== null && (!logQ.log || isNewerDraft(draft.savedAt, contentSavedAt(logQ.log)));
     const next: WeekDraft = fromDraft
       ? {
           entries: entriesFromDraft(habitsQ.habits, draft),

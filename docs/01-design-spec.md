@@ -490,6 +490,7 @@ create table logs (
   -- handled_note نُقلت إلى support_notes(log_id, note) للطاقم وحده (FIN-8، 0016)
   created_at           timestamptz not null default now(),
   updated_at           timestamptz not null default now(),
+  content_updated_at   timestamptz not null default now(), -- نسخة المحتوى: يكتبها save_log وحده (0023، QA-05)
   unique (user_id, period, period_start)
 );
 
@@ -586,7 +587,7 @@ create table audit_log (
 | `is_admin()`, `is_supervisor_of(p_group uuid)`, `is_tracked_member(p_user uuid)` | دوال | مساعدات RLS؛ `is_supervisor_of` تقرأ `group_supervisors`. |
 | `local_today(p_user uuid)` | دالة | تاريخ اليوم بمنطقة الطالب (`BR-08`). |
 | `week_start(p_date date, p_week_starts_on int)` | دالة | بداية الأسبوع (`BR-06`). |
-| `save_log(p_period, p_period_start, p_entries jsonb, p_note, p_review_text, p_support_request_text, p_user_id default null, p_expected_updated_at default null)` | RPC | الحفظ المتحقَّق منه (`BR-05/06/07/10/12`). `p_entries` = `[{"habit_id","status","checked_item_ids":[...]}]`. للمدير فقط تمرير `p_user_id` لطالب آخر. `p_expected_updated_at` (الترحيل 0020): قيمة `logs.updated_at` التي حمّلها العميل، أو `'-infinity'` إن لم يجد سجلًّا؛ إن خالفت الصفّ القائم رُفض الحفظ بـ `LOG_CHANGED` فلا يمحو جهازٌ أو تبويبٌ قديم ما حُفظ بعده. بلا المعامل لا فحص. تُرجع `logs.id`. |
+| `save_log(p_period, p_period_start, p_entries jsonb, p_note, p_review_text, p_support_request_text, p_user_id default null, p_expected_updated_at default null)` | RPC | الحفظ المتحقَّق منه (`BR-05/06/07/10/12`). `p_entries` = `[{"habit_id","status","checked_item_ids":[...]}]`. للمدير فقط تمرير `p_user_id` لطالب آخر. `p_expected_updated_at` (الترحيلان 0020 و0023): قيمة `logs.content_updated_at` التي حمّلها العميل — نسخة المحتوى التي لا يحرّكها إلا `save_log`، فمعالجة طلب الدعم لا تجعل الحفظ قديمًا — أو `'-infinity'` إن لم يجد سجلًّا؛ إن خالفت الصفّ القائم رُفض الحفظ بـ `LOG_CHANGED` فلا يمحو جهازٌ أو تبويبٌ قديم ما حُفظ بعده. بلا المعامل لا فحص. تُرجع `logs.id`. |
 | `v_day_status` | عرض | `(user_id, log_date, state, completion_pct)` حسب `BR-01/02`. |
 | `get_student_summary(p_user_id default auth.uid(), p_from, p_to)` | RPC | JSON: `days_logged, completion_pct, attendance_pct, longest_streak, current_streak, per_habit[], weekly{weeks_logged, completion_pct}` (`BR-03/04/13`). |
 | `get_calendar(p_user_id, p_from date, p_to date)` | RPC | حالات الأيام في مدى تواريخ (يملأ `missing`) للتقويم (F-31)؛ المدى يسمح بالتنقّل بأشهر ميلادية أو هجرية. |

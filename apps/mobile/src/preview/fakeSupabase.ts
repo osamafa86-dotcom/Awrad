@@ -35,6 +35,8 @@ export interface FakeLogRow {
   /** logs.support_status (OQ-3); absent = 'none'. */
   support_status?: 'none' | 'open' | 'handled';
   updated_at?: string;
+  /** 0023: moved by save_log only (absent in hand-written rows: updated_at stands in). */
+  content_updated_at?: string;
   log_entries: Array<{
     id: string;
     habit_id: string;
@@ -382,11 +384,14 @@ function nextStamp(): string {
   return new Date(lastStamp).toISOString();
 }
 
-/** 0020: with p_expected_updated_at, a save over a version this client never loaded is refused. */
+/**
+ * 0020/0023: with p_expected_updated_at, a save over a content version this client never loaded is refused. Staff
+ * handling a support request moves only updated_at, so it never makes a save stale.
+ */
 function staleWrite(existing: FakeLogRow | undefined, expected: unknown): boolean {
   if (expected === null || expected === undefined) return false;
   if (!existing) return expected !== '-infinity';
-  return existing.updated_at !== expected;
+  return (existing.content_updated_at ?? existing.updated_at) !== expected;
 }
 
 function saveLog(args: Record<string, unknown>): string {
@@ -406,6 +411,7 @@ function saveLog(args: Record<string, unknown>): string {
       : existing?.support_status === 'handled' && existing.support_request_text === supportText
         ? 'handled'
         : 'open';
+  const stamp = nextStamp();
   const row: FakeLogRow = {
     id,
     user_id: userId,
@@ -415,7 +421,9 @@ function saveLog(args: Record<string, unknown>): string {
     review_text: (args.p_review_text as string | null) ?? null,
     support_request_text: supportText,
     support_status: supportStatus,
-    updated_at: nextStamp(),
+    // save_log writes both in one statement (now() = the transaction's start), so they are equal.
+    updated_at: stamp,
+    content_updated_at: stamp,
     log_entries: entries.map((e) => ({
       id: `${id}-${e.habit_id}`,
       habit_id: e.habit_id,

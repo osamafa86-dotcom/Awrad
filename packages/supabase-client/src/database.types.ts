@@ -412,6 +412,7 @@ export type Database = {
       };
       logs: {
         Row: {
+          content_updated_at: string;
           created_at: string;
           handled_at: string | null;
           handled_by: string | null;
@@ -427,6 +428,7 @@ export type Database = {
         };
         ComputedFields: never;
         Insert: {
+          content_updated_at?: string;
           created_at?: string;
           handled_at?: string | null;
           handled_by?: string | null;
@@ -441,6 +443,7 @@ export type Database = {
           user_id: string;
         };
         Update: {
+          content_updated_at?: string;
           created_at?: string;
           handled_at?: string | null;
           handled_by?: string | null;

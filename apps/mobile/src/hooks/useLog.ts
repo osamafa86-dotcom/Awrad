@@ -19,8 +19,13 @@ export interface LogRow {
    * staff's internal note lives in support_notes (0016), which this app never reads.
    */
   support_status: SupportStatus;
-  /** When the server last saved this log: an unsaved draft newer than it wins on hydration (mobile I4). */
+  /** When the row last changed for any reason (staff handling a support request included). */
   updated_at: string | null;
+  /**
+   * When save_log last wrote this log's content (0023): the version a save is made against (QA-05), and the time an
+   * unsaved draft must be newer than to win on hydration (mobile I4). Staff handling a request does not move it.
+   */
+  content_updated_at: string | null;
 }
 
 interface NestedLog extends LogRow {
@@ -47,12 +52,17 @@ interface Loaded {
   error: unknown;
 }
 
+/** When the log's content was last saved (0023 `content_updated_at`; `updated_at` for a row read without it). */
+export function contentSavedAt(log: LogRow | null): string | null {
+  return log ? (log.content_updated_at ?? log.updated_at) : null;
+}
+
 /**
- * The version a save is made against (QA-05, migration 0020): the loaded log's `updated_at`, verbatim, or
- * `'-infinity'` when there was no log. Undefined (no check) only for a row without a timestamp.
+ * The version a save is made against (QA-05, migrations 0020/0023): the loaded log's `content_updated_at`, verbatim,
+ * or `'-infinity'` when there was no log. Undefined (no check) only for a row without a timestamp.
  */
 export function logVersion(log: LogRow | null): string | undefined {
-  return log ? (log.updated_at ?? undefined) : '-infinity';
+  return log ? (contentSavedAt(log) ?? undefined) : '-infinity';
 }
 
 /** The signed-in student's log for one period, with entries and checked items, in one nested select. */
@@ -70,6 +80,7 @@ export function useLog(period: Frequency, periodStart: string | null): UseLog {
         // Named columns: the student's own row carries staff-side fields (handled_by/at) this app has no use for.
         .select(
           'id, period, period_start, note, review_text, support_request_text, support_status, updated_at, ' +
+            'content_updated_at, ' +
             'log_entries(habit_id, status, log_entry_items(habit_item_id))',
         )
         .eq('user_id', uid)
@@ -94,6 +105,7 @@ export function useLog(period: Frequency, periodStart: string | null): UseLog {
         support_request_text: row.support_request_text ?? null,
         support_status: row.support_status ?? 'none',
         updated_at: row.updated_at ?? null,
+        content_updated_at: row.content_updated_at ?? null,
       };
       return { key, log, entries, error: null };
     } catch (error) {
