@@ -405,7 +405,8 @@ export function SettingsView() {
             />
           )}
         </Section>
-        {isWeb ? banner(ar.settings.webInstallBanner, 'info') : null}
+        {/* Web: the settings above drive the phone app's reminders; this browser gets none, installed or not. */}
+        {isWeb ? banner(ar.settings.webRemindersNote, 'info') : null}
         {showDenied
           ? banner(
               ar.settings.pushDenied,

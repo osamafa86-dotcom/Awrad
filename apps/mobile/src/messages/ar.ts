@@ -317,7 +317,8 @@ export const ar = {
     enablePush: 'تفعيل الإشعارات',
     pushUnavailable: 'الإشعارات غير متاحة في هذا الإصدار',
     openSettings: 'فتح الإعدادات',
-    webInstallBanner: 'ثبّت التطبيق على هاتفك لتصلك التذكيرات',
+    /** Web only (PWA review): the browser — installed on the home screen or not — gets no reminders; the store app does. */
+    webRemindersNote: 'تصل التذكيرات عبر تطبيق أوراد للآيفون وأندرويد، لا عبر المتصفح ولا نسخة الويب المثبّتة على الشاشة.',
     channelName: 'التذكيرات',
     timezoneSection: 'المنطقة الزمنية',
     timezone: 'المنطقة الزمنية',

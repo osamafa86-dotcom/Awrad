@@ -298,17 +298,27 @@ describe('settings — push notifications', () => {
     expect(sw(ar.settings.notifications).props.value).toBe(false);
   });
 
+  test('native: no web note (the switch is there)', async () => {
+    await renderSettings();
+    expect(screen.queryByText(ar.settings.webRemindersNote)).toBeNull();
+    expect(sw(ar.settings.notifications)).toBeTruthy();
+  });
+
   test('a token registered on another phone only: the switch on this device is off', async () => {
     mockDb.pushTokens = [{ id: 't-2', token: 'ExponentPushToken[other-phone]' }];
     await renderSettings();
     expect(sw(ar.settings.notifications).props.value).toBe(false);
   });
 
-  test('web: install banner instead of the toggle, registerForPush is null and silent', async () => {
+  // PWA review: «ثبّت التطبيق على هاتفك لتصلك التذكيرات» read as "install this web app" — which gets no reminders.
+  test('web: a note that reminders come with the phone app, not the browser, instead of the toggle; registerForPush is null and silent', async () => {
     jest.replaceProperty(Platform, 'OS', 'web');
     try {
       await renderSettings();
-      expect(screen.getByText(ar.settings.webInstallBanner)).toBeTruthy();
+      expect(screen.getByText(ar.settings.webRemindersNote)).toBeTruthy();
+      expect(ar.settings.webRemindersNote).toMatch(/آيفون/);
+      expect(ar.settings.webRemindersNote).toMatch(/أندرويد/);
+      expect(ar.settings.webRemindersNote).toMatch(/المتصفح/);
       expect(screen.queryByRole('switch', { name: ar.settings.notifications })).toBeNull();
       await expect(registerForPush()).resolves.toBeNull();
       expect(mockGetPerms).not.toHaveBeenCalled();
