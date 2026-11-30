@@ -30,12 +30,20 @@ export interface TodayViewProps {
   readOnly?: boolean;
   /** Opened from the history list: no previous/next arrows, the date stays fixed. */
   lockDate?: boolean;
-  /** No tab bar below (a past day's own page): the safe-area inset the SaveBar and the list end must clear. */
+  /** No tab bar below (a past day's own page): the safe-area inset the SaveBar, or else the list end, must clear. */
   bottomInset?: number;
+  /** Under a header that already clears the status bar (a past day's own page): no top inset of its own. */
+  belowHeader?: boolean;
 }
 
 /** The daily log (F-10…F-16; DESIGN.md m10–m15, d10–d12). Composition only — state lives in useTodayScreen. */
-export function TodayView({ initialDate, readOnly = false, lockDate = false, bottomInset = 0 }: TodayViewProps) {
+export function TodayView({
+  initialDate,
+  readOnly = false,
+  lockDate = false,
+  bottomInset = 0,
+  belowHeader = false,
+}: TodayViewProps) {
   const s = useTodayScreen({ initialDate, readOnly });
   const { colors, radius, space, type } = useTheme();
   const scrollRef = useRef<ScrollViewInstance>(null);
@@ -173,7 +181,7 @@ export function TodayView({ initialDate, readOnly = false, lockDate = false, bot
 
   return (
     <SafeAreaView
-      edges={['top', 'left', 'right']}
+      edges={belowHeader ? ['left', 'right'] : ['top', 'left', 'right']}
       style={{ flex: 1, backgroundColor: colors.bgCanvas }}
     >
       <View role="main" style={{ flex: 1 }}>
@@ -183,7 +191,8 @@ export function TodayView({ initialDate, readOnly = false, lockDate = false, bot
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={[
             contentColumn,
-            { padding: space.s16, gap: space.s16, paddingBottom: space.s32 + bottomInset },
+            // The inset once (PWA review): a pinned SaveBar takes it and the list ends above the bar.
+            { padding: space.s16, gap: space.s16, paddingBottom: space.s32 + (showSaveBar && !compact ? 0 : bottomInset) },
           ]}
         >
           {s.date && s.today ? (

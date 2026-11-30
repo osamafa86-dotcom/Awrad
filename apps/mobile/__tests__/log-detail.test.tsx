@@ -94,6 +94,24 @@ describe('log detail — bottom safe area', () => {
     const style = StyleSheet.flatten(screen.getByTestId('save-bar').props.style);
     expect(style.paddingBottom).toBe(12 + HOME_INDICATOR);
   });
+
+  // Review Minor #2: the inset once — the pinned SaveBar takes it; the list ends above the SaveBar, so it does not.
+  test.each([
+    ['/log/daily/2026-11-25', quran.name, 'today-scroll'],
+    ['/log/weekly/2026-11-22', memorization.name, 'weekly-scroll'],
+  ])('%s: with the SaveBar pinned, the end of the list is not padded by the inset again', async (url, first, scroll) => {
+    await open(url, first);
+    expect(screen.getByTestId('save-bar')).toBeTruthy();
+    const content = StyleSheet.flatten(screen.getByTestId(scroll).props.contentContainerStyle);
+    expect(content.paddingBottom).toBe(32);
+  });
+
+  test('a read-only past day has no SaveBar: the end of its list clears the home indicator itself', async () => {
+    await open('/log/daily/2026-11-23', quran.name);
+    expect(screen.queryByTestId('save-bar')).toBeNull();
+    const content = StyleSheet.flatten(screen.getByTestId('today-scroll').props.contentContainerStyle);
+    expect(content.paddingBottom).toBe(32 + HOME_INDICATOR);
+  });
 });
 
 describe('log detail — deep-link validation', () => {

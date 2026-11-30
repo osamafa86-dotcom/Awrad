@@ -724,6 +724,59 @@ test.describe('safe areas in standalone mode (PWA §A.4)', () => {
   }
 });
 
+// PWA review (fix round 1, Minors #1–#2): each inset is applied exactly once. A past day/week sits under the stack header,
+// which already clears the status bar; its pinned SaveBar clears the home indicator, and the list ends above the SaveBar.
+test.describe('safe areas: each inset applied once (PWA review fix round 1)', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  /** Where the screen's scrolling content starts, with the given insets emulated. */
+  async function contentTop(page: Page, url: string, scrollId: string, insets: { top: number; bottom: number }, settle?: number) {
+    await emulateSafeArea(page, insets);
+    await page.goto(url);
+    const scroll = visibleTestId(page, scrollId);
+    await expect(scroll).toBeVisible();
+    // The provider measures the insets after hydration; wait for the layout to take them.
+    if (settle !== undefined) await expect.poll(async () => (await rectOf(scroll)).top).toBe(settle);
+    return (await rectOf(scroll)).top;
+  }
+
+  for (const [name, url, scrollId] of [
+    ['log-day', '/log/daily/2026-11-25', 'today-scroll'],
+    ['log-week', '/log/weekly/2026-11-22', 'weekly-scroll'],
+    ['today', '/today', 'today-scroll'],
+    ['weekly', '/weekly', 'weekly-scroll'],
+  ] as const) {
+    test(`${name}: the content moves down by the top inset once, not twice`, async ({ page, context }) => {
+      const flat = await contentTop(await context.newPage(), url, scrollId, { top: 0, bottom: 0 });
+      // 47 lower than without insets: the header (or the screen) pads it; 94 would be the header and the screen both.
+      await contentTop(page, url, scrollId, NOTCH, flat + NOTCH.top);
+    });
+  }
+
+  for (const [name, url, scrollId] of [
+    ['log-day', '/log/daily/2026-11-25', 'today-scroll'],
+    ['log-week', '/log/weekly/2026-11-22', 'weekly-scroll'],
+  ] as const) {
+    test(`${name}: the pinned SaveBar takes the bottom inset, the end of the list does not take it again`, async ({ page }) => {
+      await contentTop(page, url, scrollId, NOTCH);
+      const bar = visibleTestId(page, 'save-bar');
+      await expect.poll(() => bar.evaluate((el) => getComputedStyle(el).paddingBottom)).toBe(`${12 + NOTCH.bottom}px`);
+      const listEnd = await visibleTestId(page, scrollId).evaluate((el) => getComputedStyle(el.firstElementChild!).paddingBottom);
+      expect(listEnd).toBe('32px');
+      // The bar's buttons end above the home indicator, and the bar's surface reaches the bottom edge.
+      expect((await rectOf(bar)).bottom).toBe(844);
+    });
+  }
+
+  test('a read-only past day has no SaveBar: the end of its list clears the home indicator itself', async ({ page }) => {
+    await contentTop(page, '/log/daily/2026-11-23', 'today-scroll', NOTCH);
+    await expect(visibleTestId(page, 'save-bar')).toHaveCount(0);
+    await expect
+      .poll(() => visibleTestId(page, 'today-scroll').evaluate((el) => getComputedStyle(el.firstElementChild!).paddingBottom))
+      .toBe(`${32 + NOTCH.bottom}px`);
+  });
+});
+
 /** A PNG's pixel size from its IHDR chunk (bytes 16–23). */
 function pngSize(png: Buffer): { width: number; height: number; colorType: number } {
   expect(png.subarray(1, 4).toString('latin1'), 'PNG signature').toBe('PNG');

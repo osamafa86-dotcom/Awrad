@@ -50,7 +50,8 @@ const webBack =
 export function LogDetailView({ period, date }: { period: string; date: string }) {
   const settings = useSettings();
   const { colors, space, type } = useTheme();
-  // No tab bar below this page: the views clear the home indicator themselves (PWA brief §A.4).
+  // No tab bar below this page: the views clear the home indicator themselves (PWA brief §A.4); the stack header above
+  // already clears the status bar, so they add no top inset (PWA review: it was applied twice).
   const { bottom: bottomInset } = useSafeAreaInsets();
 
   const shapeValid = (period === 'daily' || period === 'weekly') && isRealDate(date);
@@ -124,7 +125,7 @@ export function LogDetailView({ period, date }: { period: string; date: string }
     return (
       <>
         {header}
-        <TodayView initialDate={date} readOnly={!editable} lockDate bottomInset={bottomInset} />
+        <TodayView initialDate={date} readOnly={!editable} lockDate bottomInset={bottomInset} belowHeader />
       </>
     );
   }
@@ -132,7 +133,7 @@ export function LogDetailView({ period, date }: { period: string; date: string }
   return (
     <>
       {header}
-      <WeeklyView weekStart={date} readOnly={!editable} bottomInset={bottomInset} />
+      <WeeklyView weekStart={date} readOnly={!editable} bottomInset={bottomInset} belowHeader />
     </>
   );
 }

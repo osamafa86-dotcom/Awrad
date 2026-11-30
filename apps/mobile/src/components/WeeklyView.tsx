@@ -30,12 +30,14 @@ export interface WeeklyViewProps {
   weekStart?: string;
   /** Outside the grace window (BR-06): no SaveBar, disabled controls, «للقراءة فقط». */
   readOnly?: boolean;
-  /** No tab bar below (a past week's own page): the safe-area inset the SaveBar and the list end must clear. */
+  /** No tab bar below (a past week's own page): the safe-area inset the SaveBar, or else the list end, must clear. */
   bottomInset?: number;
+  /** Under a header that already clears the status bar (a past week's own page): no top inset of its own. */
+  belowHeader?: boolean;
 }
 
 /** The weekly review (F-20…F-24; DESIGN.md m20, d20). Composition only — state lives in useWeeklyScreen. */
-export function WeeklyView({ weekStart, readOnly = false, bottomInset = 0 }: WeeklyViewProps = {}) {
+export function WeeklyView({ weekStart, readOnly = false, bottomInset = 0, belowHeader = false }: WeeklyViewProps = {}) {
   const s = useWeeklyScreen({ weekStart, readOnly });
   const { colors, radius, space, type } = useTheme();
   const scrollRef = useRef<ScrollViewInstance>(null);
@@ -185,7 +187,7 @@ export function WeeklyView({ weekStart, readOnly = false, bottomInset = 0 }: Wee
 
   return (
     <SafeAreaView
-      edges={['top', 'left', 'right']}
+      edges={belowHeader ? ['left', 'right'] : ['top', 'left', 'right']}
       style={{ flex: 1, backgroundColor: colors.bgCanvas }}
     >
       <View role="main" style={{ flex: 1 }}>
@@ -195,7 +197,8 @@ export function WeeklyView({ weekStart, readOnly = false, bottomInset = 0 }: Wee
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={[
             contentColumn,
-            { padding: space.s16, gap: space.s16, paddingBottom: space.s32 + bottomInset },
+            // The inset once (PWA review): a pinned SaveBar takes it and the list ends above the bar.
+            { padding: space.s16, gap: space.s16, paddingBottom: space.s32 + (showSaveBar && !compact ? 0 : bottomInset) },
           ]}
         >
           {s.week ? (
