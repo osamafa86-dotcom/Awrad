@@ -678,3 +678,100 @@ test('on a short window the SaveBar scrolls with the content instead of staying 
   await renderToday();
   expect(within(screen.getAllByTestId('today-scroll').at(-1)!).getByTestId('save-bar')).toBeTruthy();
 });
+
+// Fix round 1 (review I1): an unsaved draft keeps the version its edits were made on. A browser refresh after
+// LOG_CHANGED, or a native restart after editing on a stale screen, must not turn the draft into a silent overwrite.
+describe('today screen — a restored draft keeps its version (QA-05)', () => {
+  const DRAFT_KEY = `draft:${USER_ID}:daily:${TODAY}`;
+  /** save_log as the server runs it (0020/0023), through the preview fake: a stale version is refused. */
+  function saveThroughFake() {
+    const actual = jest.requireActual('@awrad/supabase-client');
+    const { fakeSupabase } = jest.requireActual('./helpers/today-fixture');
+    mockSaveLog.mockImplementation((_client: unknown, input: unknown) => actual.saveLog(fakeSupabase, input));
+  }
+
+  test('refresh after LOG_CHANGED: the restored draft still carries «no log yet» and is refused, not saved over', async () => {
+    saveThroughFake();
+    const tab = await renderToday();
+    await fireEvent.press(screen.getByRole('button', { name: ar.today.markAllDone }));
+    await fireEvent.changeText(noteField(), 'من هذا التبويب');
+    // Meanwhile the phone saved the day.
+    fakeDb.logs[TODAY] = savedLog('2026-11-26T07:05:00.000001+00:00', 'من الهاتف');
+    await pressSave();
+    expect(savedInput()).toMatchObject({ expectedUpdatedAt: '-infinity' });
+    expect(await screen.findByText(ar.errors.LOG_CHANGED)).toBeTruthy();
+    await waitFor(async () => expect(JSON.parse((await AsyncStorage.getItem(DRAFT_KEY))!)).toMatchObject({ base: '-infinity' }));
+
+    // F5 instead of «أعد التحميل».
+    await tab.unmount();
+    await renderToday();
+    await waitFor(() => expect(noteField().props.value).toBe('من هذا التبويب'));
+    // The conflict is known before saving.
+    expect(screen.getByText(ar.errors.LOG_CHANGED)).toBeTruthy();
+    await fireEvent.press(saveButton());
+    await waitFor(() => expect(mockSaveLog).toHaveBeenCalledTimes(2));
+    expect(savedInput()).toMatchObject({ expectedUpdatedAt: '-infinity' });
+    await waitFor(() => expect(screen.getByTestId('save-bar-reason')).toHaveTextContent(ar.today.banner.errorLine(ar.errors.LOG_CHANGED)));
+    expect(fakeDb.logs[TODAY]?.note).toBe('من الهاتف');
+  });
+
+  test('native restart with a draft made on an older version: the save names that version and is refused', async () => {
+    saveThroughFake();
+    const V0 = '2026-11-26T05:00:00.000001+00:00';
+    fakeDb.logs[TODAY] = savedLog(V0, 'الصباح');
+    const phone = await renderToday();
+    await waitFor(() => expect(noteField().props.value).toBe('الصباح'));
+    // The laptop saves; the phone (no focus refetch on native) edits on what it shows, then the OS kills the app.
+    fakeDb.logs[TODAY] = savedLog('2026-11-26T05:05:00.000002+00:00', 'من الحاسوب');
+    await fireEvent.changeText(noteField(), 'من الهاتف');
+    await waitFor(async () => expect(JSON.parse((await AsyncStorage.getItem(DRAFT_KEY))!)).toMatchObject({ base: V0 }));
+    await phone.unmount();
+
+    await renderToday();
+    await waitFor(() => expect(noteField().props.value).toBe('من الهاتف'));
+    expect(screen.getByText(ar.errors.LOG_CHANGED)).toBeTruthy();
+    await fireEvent.press(saveButton());
+    await waitFor(() => expect(mockSaveLog).toHaveBeenCalledTimes(1));
+    expect(savedInput()).toMatchObject({ expectedUpdatedAt: V0 });
+    await waitFor(() => expect(screen.getByTestId('save-bar-reason')).toHaveTextContent(ar.today.banner.errorLine(ar.errors.LOG_CHANGED)));
+    expect(fakeDb.logs[TODAY]?.note).toBe('من الحاسوب');
+  });
+
+  test('an old draft without a version, over a saved log, is treated as unknown: reload required, never saved over', async () => {
+    saveThroughFake();
+    fakeDb.logs[TODAY] = savedLog('2026-11-26T05:05:00.000002+00:00', 'محفوظ');
+    await AsyncStorage.setItem(
+      DRAFT_KEY,
+      JSON.stringify({ entries: {}, note: 'مسوّدة قديمة', savedAt: new Date().toISOString() }),
+    );
+    await renderToday();
+    await waitFor(() => expect(noteField().props.value).toBe('مسوّدة قديمة'));
+    expect(screen.getByText(ar.errors.LOG_CHANGED)).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: ar.today.markAllDone }));
+    await fireEvent.press(saveButton());
+    await waitFor(() => expect(mockSaveLog).toHaveBeenCalledTimes(1));
+    expect(savedInput()).toMatchObject({ expectedUpdatedAt: '-infinity' });
+    await waitFor(() => expect(screen.getByTestId('save-bar-reason')).toHaveTextContent(ar.today.banner.errorLine(ar.errors.LOG_CHANGED)));
+    expect(fakeDb.logs[TODAY]?.note).toBe('محفوظ');
+  });
+
+  test('a restart with a draft made on the current version saves normally (no false conflict)', async () => {
+    saveThroughFake();
+    const V0 = '2026-11-26T05:00:00.000001+00:00';
+    fakeDb.logs[TODAY] = savedLog(V0, 'الصباح');
+    const first = await renderToday();
+    await waitFor(() => expect(noteField().props.value).toBe('الصباح'));
+    await fireEvent.changeText(noteField(), 'المساء');
+    await waitFor(async () => expect(JSON.parse((await AsyncStorage.getItem(DRAFT_KEY))!)).toMatchObject({ base: V0 }));
+    await first.unmount();
+
+    await renderToday();
+    await waitFor(() => expect(noteField().props.value).toBe('المساء'));
+    expect(screen.queryByText(ar.errors.LOG_CHANGED)).toBeNull();
+    expect(screen.getByText(ar.today.banner.draftTitle)).toBeTruthy();
+    await fireEvent.press(saveButton());
+    await expectOutcome(ar.today.banner.achieved);
+    expect(savedInput()).toMatchObject({ expectedUpdatedAt: V0 });
+    expect(fakeDb.logs[TODAY]?.note).toBe('المساء');
+  });
+});

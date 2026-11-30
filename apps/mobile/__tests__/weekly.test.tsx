@@ -484,3 +484,29 @@ describe('support handling is not a content change (0023)', () => {
     expect(fakeDb.logs['2026-11-22']?.review_text).toBe('من تبويب آخر');
   });
 });
+
+// Fix round 1 (review I1, M12): the weekly screen keeps the draft's version too, and LOG_CHANGED there offers the reload.
+describe('weekly — a restored draft keeps its version (QA-05)', () => {
+  test('restart with a draft made on an older version: the save names that version and is refused with LOG_CHANGED', async () => {
+    const V0 = '2026-11-24T10:00:00.000001+00:00';
+    seedWeekWithRequest('none', null);
+    Object.assign(fakeDb.logs['2026-11-22']!, { updated_at: V0, content_updated_at: V0 });
+    saveThroughFake();
+    const first = await renderWeekly();
+    await waitFor(() => expect(screen.getByLabelText(REVIEW).props.value).toBe('مراجعة محفوظة'));
+    const V1 = '2026-11-24T10:05:00.000002+00:00';
+    Object.assign(fakeDb.logs['2026-11-22']!, { review_text: 'من جهاز آخر', updated_at: V1, content_updated_at: V1 });
+    await fireEvent.changeText(screen.getByLabelText(REVIEW), 'من هذا الجهاز');
+    await waitFor(async () =>
+      expect(JSON.parse((await AsyncStorage.getItem('draft:u-1:weekly:2026-11-22'))!)).toMatchObject({ base: V0 }),
+    );
+    await first.unmount();
+
+    await renderWeekly();
+    await waitFor(() => expect(screen.getByLabelText(REVIEW).props.value).toBe('من هذا الجهاز'));
+    expect(screen.getByText(ar.errors.LOG_CHANGED)).toBeTruthy();
+    await pressSave();
+    expect(savedInput()).toMatchObject({ expectedUpdatedAt: V0 });
+    expect(fakeDb.logs['2026-11-22']?.review_text).toBe('من جهاز آخر');
+  });
+});

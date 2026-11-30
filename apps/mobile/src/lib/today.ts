@@ -17,8 +17,20 @@ export interface DayDraft {
   note: string;
 }
 
-/** A draft as stored on the device: `savedAt` (ISO time of the last edit) decides against a saved log (mobile I4). */
-export type StoredDraft<T> = T & { savedAt?: string };
+/**
+ * A draft as stored on the device: `savedAt` (ISO time of the last edit) decides against a saved log (mobile I4);
+ * `base` is the saved version its edits were made on (QA-05, review I1), `'-infinity'` for a day that had no log.
+ */
+export type StoredDraft<T> = T & { savedAt?: string; base?: string };
+
+/**
+ * The version a restored draft's edits were made on (review I1). A draft stored before versions were kept is taken as
+ * made on no log (`'-infinity'`): over a saved log its save is refused with LOG_CHANGED and the student reloads first —
+ * the safe reading, since nobody can tell which version it was edited on. With no log on the server it saves as usual.
+ */
+export function draftBase(draft: { base?: string }): string {
+  return draft.base ?? '-infinity';
+}
 
 export const EMPTY_ENTRY: HabitEntryState = { checkedItemIds: [] };
 

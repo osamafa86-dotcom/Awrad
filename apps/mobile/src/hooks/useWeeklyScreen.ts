@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from 'react';
 
 import { draftKey, isNewerDraft } from '../lib/drafts';
 import {
+  draftBase,
   entriesFromDraft,
   entriesFromLog,
   firstUnspecified,
@@ -180,14 +181,19 @@ export function useWeeklyScreen({
             supportRequestText: logQ.log.support_request_text ?? '',
           }
         : { entries: entriesFromDraft(habitsQ.habits, null), reviewText: '', supportRequestText: '' };
+    // Review I1: a restored draft keeps the version its edits were made on (see useTodayScreen).
+    const base = fromDraft ? draftBase(draft) : logVersion(logQ.log);
     setLocal({
       weekStart,
       dirty: fromDraft,
       restored: fromDraft,
       savedAt: fromDraft ? draft.savedAt : undefined,
-      base: logVersion(logQ.log),
+      base,
       ...next,
     });
+    if (fromDraft && base !== logVersion(logQ.log)) {
+      setBanner({ weekStart, state: { kind: 'error', code: 'LOG_CHANGED', draftKept: false } });
+    }
   }, [ready, weekStart, local?.weekStart, logQ.log, logQ.entries, habitsQ.habits, draftQ.draft]);
 
   // QA-05: a newer saved version arrived (picked up on focus) and nothing here is unsaved — show it.
@@ -219,6 +225,7 @@ export function useWeeklyScreen({
         reviewText: local.reviewText,
         supportRequestText: local.supportRequestText,
         savedAt: local.savedAt,
+        base: local.base,
       });
     }
   }, [local, weekStart, setDraft]);

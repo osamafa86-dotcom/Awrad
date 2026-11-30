@@ -5,6 +5,7 @@ import { localToday } from '../lib/clock';
 import { draftKey, isNewerDraft } from '../lib/drafts';
 import {
   buildSaveInput,
+  draftBase,
   entriesFromDraft,
   entriesFromLog,
   firstUnspecified,
@@ -110,14 +111,20 @@ export function useTodayScreen({
       : logQ.log
         ? { entries: entriesFromLog(habitsQ.habits, logQ.entries), note: logQ.log.note ?? '' }
         : { entries: entriesFromDraft(habitsQ.habits, null), note: '' };
+    // Review I1: a restored draft keeps the version its edits were made on, so a reload or restart cannot turn it into
+    // a save over a version this device never showed. When that version is no longer the saved one, say so at once.
+    const base = fromDraft ? draftBase(draft) : logVersion(logQ.log);
     setLocal({
       date,
       dirty: fromDraft,
       restored: fromDraft,
       savedAt: fromDraft ? draft.savedAt : undefined,
-      base: logVersion(logQ.log),
+      base,
       ...next,
     });
+    if (fromDraft && base !== logVersion(logQ.log)) {
+      setBanner({ date, state: { kind: 'error', code: 'LOG_CHANGED', draftKept: false } });
+    }
   }, [ready, date, local?.date, logQ.log, logQ.entries, habitsQ.habits, draftQ.draft]);
 
   // QA-05: a newer saved version arrived (another tab or device, picked up on focus) and nothing here is
@@ -145,7 +152,7 @@ export function useTodayScreen({
   // navigating would store one day's edits under the next day's key.
   useEffect(() => {
     if (local?.dirty && local.date === date) {
-      setDraft({ entries: local.entries, note: local.note, savedAt: local.savedAt });
+      setDraft({ entries: local.entries, note: local.note, savedAt: local.savedAt, base: local.base });
     }
   }, [local, date, setDraft]);
 
