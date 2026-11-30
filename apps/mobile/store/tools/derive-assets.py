@@ -2,6 +2,7 @@
 """Derive the app and store images from the Figma exports (no network).
 
 Usage: python3 -I derive-assets.py <exports-dir> <apps/mobile dir>
+       python3 -I derive-assets.py --web <apps/mobile dir>    (only the web-app icons, see derive_web)
 
 <exports-dir> holds PNG exports of the Figma nodes (file KMQtYs5sFeyMG5lgWqMJOg):
   icon.png       8:33   brand/app-icon        scale 4 (1024x1024)
@@ -10,6 +11,9 @@ Usage: python3 -I derive-assets.py <exports-dir> <apps/mobile dir>
   lockup.png     8:8    brand/lockup-on-brand scale 4 (636x304)
   s1.png s2.png s3.png  33:154 / 33:184 / 33:305  scale 1 (1320x2868)
 All exports are opaque (brand green #12392c baked in); transparency is derived here.
+
+The installed web app's icons (PWA brief 2026-11-30) come from two of the images derived here (assets/images/icon.png
+and android-icon-foreground.png), so `--web` regenerates them from the repository alone, without the Figma exports.
 """
 import os
 import sys
@@ -100,8 +104,51 @@ def main(dl, root):
     fgi.paste(lk2, (1024 - lk2.width - 50, (500 - lh) // 2))
     save(fgi, P + 'featureGraphic.png')
 
+    derive_web(root)
+
+
+# Web-app icons: (file, size, source). "icon" = the opaque app icon (iOS rounds it, Android shows it as is);
+# "mask" = the mark alone on brand green, for purpose "maskable" (launchers crop it to any shape).
+WEB_ICONS = (
+    ('icon-192.png', 192, 'icon'),
+    ('icon-512.png', 512, 'icon'),
+    ('maskable-512.png', 512, 'mask'),
+    ('apple-touch-icon.png', 180, 'icon'),
+)
+SAFE_RADIUS = 0.4  # maskable safe zone: the circle of 80% of the icon's width, centred
+
+
+def derive_web(root):
+    """Icons of the installed web app, for the student app (apps/mobile/public/icons) and the dashboard
+    (apps/admin/public/icons): opaque RGB PNGs, so no platform fills a transparent corner with black or white."""
+    A = os.path.join(root, 'assets/images/')
+    icon = Image.open(A + 'icon.png').convert('RGB')
+    fg = Image.open(A + 'android-icon-foreground.png').convert('RGBA')
+    assert icon.size == fg.size == (1024, 1024), (icon.size, fg.size)
+    mask = Image.new('RGB', fg.size, BG)
+    mask.paste(fg, (0, 0), fg)
+    # The mark (55% of the height, centred) must lie wholly inside the safe circle.
+    a = np.asarray(fg.split()[3])
+    ys, xs = np.nonzero(a)
+    c = fg.width / 2
+    reach = np.sqrt((xs + 0.5 - c) ** 2 + (ys + 0.5 - c) ** 2).max() / fg.width
+    assert reach <= SAFE_RADIUS, 'mark reaches %.3f of the width, outside the %.2f safe circle' % (reach, SAFE_RADIUS)
+    src = {'icon': icon, 'mask': mask}
+    for app in ('mobile', 'admin'):
+        out = os.path.join(root, '..', app, 'public', 'icons')
+        os.makedirs(out, exist_ok=True)
+        for name, size, kind in WEB_ICONS:
+            save(src[kind].resize((size, size), Image.LANCZOS), os.path.join(out, name))
+
+
+def save(im, path):
+    im.save(path, optimize=True)
+
 
 if __name__ == '__main__':
-    if len(sys.argv) != 3:
+    if len(sys.argv) == 3 and sys.argv[1] == '--web':
+        derive_web(sys.argv[2])
+    elif len(sys.argv) == 3:
+        main(sys.argv[1], sys.argv[2])
+    else:
         sys.exit(__doc__)
-    main(sys.argv[1], sys.argv[2])
