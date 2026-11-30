@@ -108,7 +108,9 @@ test.describe('overview, signed in', () => {
       await expect(page.getByRole('option', { name: OTHER_GROUP_NAME })).toBeVisible();
     });
 
-    test('on the phone the grid scrolls sideways inside its box and the name column stays in view', async ({
+    // QA-22: the phone grid opens scrolled to today (it used to open on the oldest days); scrolling back to the oldest
+    // days keeps the name column in view, and only the grid scrolls sideways, never the page.
+    test('on the phone the grid opens at today beside the names, scrolls back inside its box, names stay in view', async ({
       page,
     }) => {
       test.skip(test.info().project.name !== 'mobile', 'phone layout (a20)');
@@ -116,34 +118,48 @@ test.describe('overview, signed in', () => {
       const scroller = page.locator('[data-overview-scroll]');
       const sizes = await scroller.evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
       expect(sizes.scroll).toBeGreaterThan(sizes.client);
-      // The page itself does not scroll sideways.
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      const pageSideways = () =>
+        page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth || window.scrollX !== 0);
+      expect(await pageSideways()).toBe(false);
 
-      // The stacked KPI cards push the rows below the fold: bring p1's row up first.
+      // Measured before the page scrolls: the stacked KPI cards push the rows below the fold, and the grid must have
+      // opened at today all the same (it measures x positions inside its own scroller only).
       const row = rowOf(page, TEST_USERS.p1.fullName);
-      await row.scrollIntoViewIfNeeded();
       const nameCell = row.locator('th');
-      // The oldest day sits at the start edge, next to the names, before scrolling.
       const firstDay = row.locator('td [data-date]').first();
+      const todayCell = row.locator('td [data-date]').last();
       const area = (await scroller.boundingBox())!;
-      const before = (await firstDay.boundingBox())!;
-      expect(before.x).toBeGreaterThanOrEqual(area.x - 1);
-      expect(before.x + before.width).toBeLessThanOrEqual(area.x + area.width + 1);
+      const names = (await nameCell.boundingBox())!;
+      const openedAt = await scroller.evaluate((el) => el.scrollLeft);
+      expect(openedAt).not.toBe(0);
+      // Today (the row's last date) is inside the scroller and beside the sticky names (RTL: they are on the right),
+      // not under them.
+      const today = (await todayCell.boundingBox())!;
+      expect(today.x).toBeGreaterThanOrEqual(area.x - 1);
+      expect(today.x + today.width).toBeLessThanOrEqual(names.x + 1);
+      // The oldest day is off past the names' edge.
+      expect((await firstDay.boundingBox())!.x).toBeGreaterThanOrEqual(area.x + area.width - 1);
 
-      // To the far end of the row (in RTL that is the physical left: negative scrollLeft in Chromium).
+      // Back to the oldest days: the RTL start, scrollLeft 0.
+      await row.scrollIntoViewIfNeeded();
       const moved = await scroller.evaluate((el) => {
-        el.scrollLeft = -el.scrollWidth;
+        el.scrollLeft = 0;
         return el.scrollLeft;
       });
-      expect(moved).not.toBe(0);
+      expect(moved).toBe(0);
 
+      // The name column stays put and in view…
       const name = (await nameCell.boundingBox())!;
       expect(name.x).toBeGreaterThanOrEqual(area.x - 1);
       expect(name.x + name.width).toBeLessThanOrEqual(area.x + area.width + 1);
       await expect(row.getByRole('link', { name: TEST_USERS.p1.fullName, exact: true })).toBeVisible();
-      // …while the day that was at the start edge has scrolled out past it.
-      const after = (await firstDay.boundingBox())!;
-      expect(after.x).toBeGreaterThanOrEqual(area.x + area.width - 1);
+      // …the oldest day sits beside it…
+      const oldest = (await firstDay.boundingBox())!;
+      expect(oldest.x).toBeGreaterThanOrEqual(area.x - 1);
+      expect(oldest.x + oldest.width).toBeLessThanOrEqual(name.x + 1);
+      // …today has scrolled out past the end edge (RTL: the left), and the page itself never scrolled sideways.
+      expect((await todayCell.boundingBox())!.x + today.width).toBeLessThanOrEqual(area.x + 1);
+      expect(await pageSideways()).toBe(false);
     });
   });
 

@@ -122,3 +122,62 @@ describe('ActivityGrid on a phone', () => {
     }
   });
 });
+
+// CI on the phone (390): with the last column at the end edge, today's column sat under the sticky name column
+// (measured: name 181–373, today 176.6–208.6 in a 17–373 scroller). Today must be beside the names, not under them.
+describe('ActivityGrid on a phone: today is not hidden under the name column', () => {
+  it('after bringing the last column in, shifts back until today sits beside the sticky names', async () => {
+    const { ActivityGrid } = await import('@/components/overview/ActivityGrid');
+    const proto = HTMLElement.prototype;
+    const original = proto.getBoundingClientRect;
+    // RTL at scrollLeft 0: scroller 0–356, sticky names 164–356; date i (0 = oldest) 45 wide from x = 164 - 45(i+1);
+    // then «السلسلة» (75) and «الإنجاز» (79). Content moves left as scrollLeft grows (Chromium's RTL model).
+    const rectOf = (x: number, width: number) => ({ x, y: 0, width, height: 40 }) as DOMRect;
+    proto.getBoundingClientRect = function (this: HTMLElement) {
+      const scroller = this.closest<HTMLElement>('[data-overview-scroll]');
+      if (this.hasAttribute('data-overview-scroll')) return rectOf(0, 356);
+      const shift = -(scroller?.scrollLeft ?? 0);
+      if (this.tagName === 'TH' && this.parentElement?.parentElement?.tagName === 'THEAD') {
+        const cells = [...this.parentElement.children];
+        const i = cells.indexOf(this);
+        if (i === 0) return rectOf(164, 192); // sticky: does not move
+        if (i <= 14) return rectOf(164 - 45 * i + shift, 45);
+        if (i === 15) return rectOf(164 - 630 - 75 + shift, 75);
+        return rectOf(164 - 630 - 75 - 79 + shift, 79);
+      }
+      return rectOf(0, 0);
+    };
+    try {
+      render(<ActivityGrid rows={[base]} dates={dates} hijriAdjustment={0} />);
+      const scroller = document.querySelector<HTMLElement>('[data-overview-scroll]')!;
+      const todayHead = scroller.querySelector<HTMLElement>('thead th[data-today]')!;
+      const today = todayHead.getBoundingClientRect();
+      // Today's column ends at the names' edge (164) and starts inside the scroller.
+      expect(today.x + today.width).toBeLessThanOrEqual(164);
+      expect(today.x).toBeGreaterThanOrEqual(0);
+      expect(scroller.scrollLeft).toBe(-585);
+    } finally {
+      proto.getBoundingClientRect = original;
+    }
+  });
+
+  it('leaves a wide screen alone when today already shows beside the names', async () => {
+    const { ActivityGrid } = await import('@/components/overview/ActivityGrid');
+    const proto = HTMLElement.prototype;
+    const original = proto.getBoundingClientRect;
+    proto.getBoundingClientRect = function (this: HTMLElement) {
+      if (this.hasAttribute('data-overview-scroll')) return { x: 0, y: 0, width: 1200, height: 300 } as DOMRect;
+      if (this.tagName === 'TH' && this.parentElement?.parentElement?.tagName === 'THEAD') {
+        const i = [...this.parentElement.children].indexOf(this);
+        return { x: i === 0 ? 960 : 960 - 50 * i, y: 0, width: i === 0 ? 240 : 50, height: 40 } as DOMRect;
+      }
+      return { x: 0, y: 0, width: 0, height: 0 } as DOMRect;
+    };
+    try {
+      render(<ActivityGrid rows={[base]} dates={dates} hijriAdjustment={0} />);
+      expect(document.querySelector<HTMLElement>('[data-overview-scroll]')!.scrollLeft).toBe(0);
+    } finally {
+      proto.getBoundingClientRect = original;
+    }
+  });
+});
