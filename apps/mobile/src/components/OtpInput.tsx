@@ -70,7 +70,10 @@ export function OtpInput({
               onPress={() => input.current?.focus()}
               testID={`otp-box-${i}`}
               style={{
-                width: BOX_W,
+                // Up to 48 wide, narrower when six boxes and their gaps do not fit (a 320 px phone has 288 px).
+                flexBasis: BOX_W,
+                flexShrink: 1,
+                maxWidth: BOX_W,
                 height: BOX_H,
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -100,8 +103,9 @@ export function OtpInput({
         caretHidden
         accessibilityLabel={ar.auth.otpLabel}
         aria-invalid={error ? true : undefined}
-        // Invisible but full-size, so taps, long-press paste and autofill hit the real input.
-        style={[StyleSheet.absoluteFill, { opacity: 0, writingDirection: 'ltr' }]}
+        // Invisible but full-size, so taps, long-press paste and autofill hit the real input. bodyMd's 16 px: iOS zooms
+        // the page in when a field under 16 px takes focus, a hidden one too (PWA brief §A.4).
+        style={[StyleSheet.absoluteFill, { opacity: 0, writingDirection: 'ltr', fontSize: type.bodyMd.fontSize }]}
       />
     </View>
   );

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Modal, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTheme } from '../lib/theme';
 import { headingLevel } from '../lib/web';
@@ -17,6 +18,8 @@ export interface ConfirmDeleteSheetProps {
 /** m25: the double confirmation for an account-deletion request (F-52): read, acknowledge, then confirm. */
 export function ConfirmDeleteSheet({ visible, onConfirm, onClose }: ConfirmDeleteSheetProps) {
   const { colors, radius, space, type } = useTheme();
+  // The sheet's buttons stay clear of the home indicator (iPhone, and the installed web app: PWA brief §A.4).
+  const insets = useSafeAreaInsets();
   const [acknowledged, setAcknowledged] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -47,6 +50,7 @@ export function ConfirmDeleteSheet({ visible, onConfirm, onClose }: ConfirmDelet
           style={{
             gap: space.s16,
             padding: space.s24,
+            paddingBottom: space.s24 + insets.bottom,
             borderTopStartRadius: radius.xxl,
             borderTopEndRadius: radius.xxl,
             backgroundColor: colors.bgSurface,

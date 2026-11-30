@@ -30,10 +30,12 @@ export interface TodayViewProps {
   readOnly?: boolean;
   /** Opened from the history list: no previous/next arrows, the date stays fixed. */
   lockDate?: boolean;
+  /** No tab bar below (a past day's own page): the safe-area inset the SaveBar and the list end must clear. */
+  bottomInset?: number;
 }
 
 /** The daily log (F-10…F-16; DESIGN.md m10–m15, d10–d12). Composition only — state lives in useTodayScreen. */
-export function TodayView({ initialDate, readOnly = false, lockDate = false }: TodayViewProps) {
+export function TodayView({ initialDate, readOnly = false, lockDate = false, bottomInset = 0 }: TodayViewProps) {
   const s = useTodayScreen({ initialDate, readOnly });
   const { colors, radius, space, type } = useTheme();
   const scrollRef = useRef<ScrollViewInstance>(null);
@@ -165,6 +167,7 @@ export function TodayView({ initialDate, readOnly = false, lockDate = false }: T
       reason={line.text}
       reasonIsError={line.error}
       inline={compact}
+      bottomInset={bottomInset}
     />
   ) : null;
 
@@ -180,7 +183,7 @@ export function TodayView({ initialDate, readOnly = false, lockDate = false }: T
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={[
             contentColumn,
-            { padding: space.s16, gap: space.s16, paddingBottom: space.s32 },
+            { padding: space.s16, gap: space.s16, paddingBottom: space.s32 + bottomInset },
           ]}
         >
           {s.date && s.today ? (

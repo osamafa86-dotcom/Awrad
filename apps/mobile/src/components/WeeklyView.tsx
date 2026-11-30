@@ -30,10 +30,12 @@ export interface WeeklyViewProps {
   weekStart?: string;
   /** Outside the grace window (BR-06): no SaveBar, disabled controls, «للقراءة فقط». */
   readOnly?: boolean;
+  /** No tab bar below (a past week's own page): the safe-area inset the SaveBar and the list end must clear. */
+  bottomInset?: number;
 }
 
 /** The weekly review (F-20…F-24; DESIGN.md m20, d20). Composition only — state lives in useWeeklyScreen. */
-export function WeeklyView({ weekStart, readOnly = false }: WeeklyViewProps = {}) {
+export function WeeklyView({ weekStart, readOnly = false, bottomInset = 0 }: WeeklyViewProps = {}) {
   const s = useWeeklyScreen({ weekStart, readOnly });
   const { colors, radius, space, type } = useTheme();
   const scrollRef = useRef<ScrollViewInstance>(null);
@@ -177,6 +179,7 @@ export function WeeklyView({ weekStart, readOnly = false }: WeeklyViewProps = {}
       reason={line.text}
       reasonIsError={line.error}
       inline={compact}
+      bottomInset={bottomInset}
     />
   ) : null;
 
@@ -192,7 +195,7 @@ export function WeeklyView({ weekStart, readOnly = false }: WeeklyViewProps = {}
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={[
             contentColumn,
-            { padding: space.s16, gap: space.s16, paddingBottom: space.s32 },
+            { padding: space.s16, gap: space.s16, paddingBottom: space.s32 + bottomInset },
           ]}
         >
           {s.week ? (

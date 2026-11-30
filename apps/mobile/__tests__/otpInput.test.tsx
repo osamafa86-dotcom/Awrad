@@ -87,4 +87,19 @@ describe('OtpInput', () => {
     await render(<Harness error />);
     expect(screen.getByLabelText(ar.auth.otpLabel).props['aria-invalid']).toBe(true);
   });
+
+  // PWA brief §A.4: iOS zooms the page in when a field under 16 px takes focus — the hidden field too.
+  it('types into a 16 px field, so iOS does not zoom in on focus', async () => {
+    await render(<Harness />);
+    const style = StyleSheet.flatten(screen.getByLabelText(ar.auth.otpLabel).props.style);
+    expect(style.fontSize).toBeGreaterThanOrEqual(16);
+  });
+
+  // PWA brief §A.4: six 48-wide boxes and five gaps are 328 px — wider than a 320 px phone's content (288 px).
+  it('lets the boxes narrow on a small phone instead of running off the screen', async () => {
+    await render(<Harness />);
+    const style = StyleSheet.flatten(box(0).props.style);
+    expect(style).toMatchObject({ flexBasis: 48, flexShrink: 1, maxWidth: 48, height: 56 });
+    expect(style.width).toBeUndefined();
+  });
 });

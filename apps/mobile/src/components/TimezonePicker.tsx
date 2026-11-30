@@ -1,4 +1,5 @@
 import { Modal, ScrollView, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { TIMEZONES, zoneName } from '../lib/timezones';
 import { useTheme } from '../lib/theme';
@@ -20,6 +21,8 @@ export interface TimezonePickerProps {
 /** A simple sheet listing the common zones plus «افتراضي المجموعة» (null). */
 export function TimezonePicker({ visible, selected, groupZone, onSelect, onClose }: TimezonePickerProps) {
   const { colors, radius, space, type } = useTheme();
+  // «إغلاق» stays clear of the home indicator (PWA brief §A.4), like the deletion sheet's buttons.
+  const insets = useSafeAreaInsets();
   const names = ar.settings.zoneNames;
   const options: Array<{ id: string | null; label: string; subtitle?: string }> = [
     {
@@ -38,7 +41,7 @@ export function TimezonePicker({ visible, selected, groupZone, onSelect, onClose
             maxHeight: '80%',
             gap: space.s8,
             paddingTop: space.s24,
-            paddingBottom: space.s16,
+            paddingBottom: space.s16 + insets.bottom,
             borderTopStartRadius: radius.xxl,
             borderTopEndRadius: radius.xxl,
             backgroundColor: colors.bgSurface,

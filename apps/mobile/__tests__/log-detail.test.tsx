@@ -1,5 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { renderRouter, screen, waitFor } from 'expo-router/testing-library';
+import { StyleSheet } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import LogDetail from '../app/log/[period]/[date]';
 import { resetSettingsCache } from '../src/hooks/useSettings';
@@ -68,6 +70,29 @@ describe('log detail — daily', () => {
   test('an unusable date shows an error instead of a log', async () => {
     await renderRouter(routes, { initialUrl: '/log/daily/not-a-date' });
     expect(await screen.findByText(ar.history.invalidLog)).toBeTruthy();
+  });
+});
+
+// PWA brief §A.4: a past day or week has no tab bar below it, so its SaveBar (and the end of the list) must clear the
+// iPhone's home indicator itself — natively and in the installed web app.
+describe('log detail — bottom safe area', () => {
+  const HOME_INDICATOR = 34;
+  const library = jest.mocked(useSafeAreaInsets).getMockImplementation()!;
+  beforeEach(() => {
+    // eslint-disable-next-line no-restricted-syntax -- why: EdgeInsets names its fields left/right
+    jest.mocked(useSafeAreaInsets).mockImplementation(() => ({ top: 47, bottom: HOME_INDICATOR, left: 0, right: 0 }));
+  });
+  afterEach(() => {
+    jest.mocked(useSafeAreaInsets).mockImplementation(library);
+  });
+
+  test.each([
+    ['/log/daily/2026-11-25', quran.name],
+    ['/log/weekly/2026-11-22', memorization.name],
+  ])('%s: the SaveBar pads its bottom by the inset', async (url, first) => {
+    await open(url, first);
+    const style = StyleSheet.flatten(screen.getByTestId('save-bar').props.style);
+    expect(style.paddingBottom).toBe(12 + HOME_INDICATOR);
   });
 });
 

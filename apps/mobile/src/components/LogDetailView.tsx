@@ -4,7 +4,7 @@ import { HeaderBackButton } from 'expo-router/react-navigation';
 import type { NativeStackHeaderBackProps } from 'expo-router/native-stack';
 import { useEffect } from 'react';
 import { ActivityIndicator, Platform, Text, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useSettings } from '../hooks/useSettings';
 import { setDocumentTitle } from '../lib/documentTitle';
@@ -50,6 +50,8 @@ const webBack =
 export function LogDetailView({ period, date }: { period: string; date: string }) {
   const settings = useSettings();
   const { colors, space, type } = useTheme();
+  // No tab bar below this page: the views clear the home indicator themselves (PWA brief §A.4).
+  const { bottom: bottomInset } = useSafeAreaInsets();
 
   const shapeValid = (period === 'daily' || period === 'weekly') && isRealDate(date);
   const today = settings.loading ? null : localToday(settings.timezone);
@@ -122,7 +124,7 @@ export function LogDetailView({ period, date }: { period: string; date: string }
     return (
       <>
         {header}
-        <TodayView initialDate={date} readOnly={!editable} lockDate />
+        <TodayView initialDate={date} readOnly={!editable} lockDate bottomInset={bottomInset} />
       </>
     );
   }
@@ -130,7 +132,7 @@ export function LogDetailView({ period, date }: { period: string; date: string }
   return (
     <>
       {header}
-      <WeeklyView weekStart={date} readOnly={!editable} />
+      <WeeklyView weekStart={date} readOnly={!editable} bottomInset={bottomInset} />
     </>
   );
 }
