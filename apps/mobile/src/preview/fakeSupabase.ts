@@ -491,11 +491,16 @@ const auth = {
   signInWithPassword: async ({ email, password }: { email: string; password: string }) => {
     if (password === 'rate-limit') return { data: { session: null, user: null }, error: { name: 'AuthApiError', status: 429 } };
     if (email === usernameToEmail(PREVIEW_USERNAME) && password === PREVIEW_PASSWORD) {
+      // As supabase-js does: a successful password grant announces SIGNED_IN, also for a user already signed in.
+      setTimeout(() => emit('SIGNED_IN'), 0);
       return { data: { session: fakeDb.session, user: fakeDb.session?.user ?? null }, error: null };
     }
     return { data: { session: null, user: null }, error: { name: 'AuthApiError', status: 400 } };
   },
-  updateUser: async () => ({ data: { user: fakeDb.session?.user ?? null }, error: null }),
+  updateUser: async () => {
+    setTimeout(() => emit('USER_UPDATED'), 0);
+    return { data: { user: fakeDb.session?.user ?? null }, error: null };
+  },
 };
 
 /** The fake client; `marker` lets a bundle check tell a preview export apart from production. */

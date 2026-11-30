@@ -1,4 +1,4 @@
-import { MIN_PASSWORD_LENGTH, usernameToEmail } from '@awrad/domain';
+import { MIN_PASSWORD_LENGTH } from '@awrad/domain';
 import { requestAccountDeletion } from '@awrad/supabase-client';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import Constants from 'expo-constants';
@@ -154,7 +154,8 @@ function PasswordSection({ email }: { email: string | null }) {
         setConfirm('');
         setDone(true);
       } else {
-        setError(ar.settings.password.errors[result.error]);
+        const copy = ar.settings.password.errors[result.error];
+        setError(typeof copy === 'function' ? copy(MIN_PASSWORD_LENGTH.student) : copy);
       }
     } finally {
       setPending(false);
@@ -565,7 +566,7 @@ export function SettingsView() {
         </Section>
 
         <PasswordSection
-          email={profile?.username ? usernameToEmail(profile.username) : (session?.user.email ?? null)}
+          email={session?.user.email ?? null}
         />
 
         <Section>

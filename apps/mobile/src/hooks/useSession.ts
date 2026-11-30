@@ -44,15 +44,16 @@ export function useSession(): UseSession {
 
   useEffect(() => {
     mounted.current = true;
-    const { data } = supabase.auth.onAuthStateChange((event, next) => {
+    const { data } = supabase.auth.onAuthStateChange((_event, next) => {
       if (!next) {
         userId.current = null;
         setState({ session: null, profile: null, loading: false, error: null });
         return;
       }
       const uid = next.user.id;
-      if (uid === userId.current && event !== 'USER_UPDATED') {
-        // Token refresh / repeated SIGNED_IN for the same user: keep the profile, swap the session.
+      if (uid === userId.current) {
+        // USER_UPDATED, TOKEN_REFRESHED or a repeated SIGNED_IN (a password change's re-check) for the same user: keep
+        // the profile and stay out of the loading state, so the screen is not swapped for the splash; swap the session.
         setState((s) => ({ ...s, session: next }));
         return;
       }

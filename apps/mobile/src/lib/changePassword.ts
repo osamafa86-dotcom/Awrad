@@ -1,12 +1,15 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
-export type ChangePasswordError = 'WRONG_CURRENT' | 'TOO_SHORT' | 'MISMATCH' | 'SPACES' | 'FAILED';
+import { classifyAuthError } from './signIn';
+
+export type ChangePasswordError = 'WRONG_CURRENT' | 'RATE_LIMITED' | 'SAME_PASSWORD' | 'TOO_SHORT' | 'MISMATCH' | 'SPACES' | 'FAILED';
 
 /**
  * A student changes their own password. The local checks run first, in this order and without a request: whitespace
  * at either end of the new password (it would never match what is typed at sign-in), the minimum length, the
  * confirmation. Then the current password is proved by signing in again (that refreshes the session, which is fine);
- * a 400 means it is wrong, anything else is a failure to try again. Nothing here ever logs or returns a password.
+ * it is classified as at sign-in (any 4xx but 429 is a wrong password, 429 is rate limiting, the rest a failure). A 422
+ * from the update means the same or a weak password. Nothing here ever logs or returns a password.
  */
 export async function changePassword(
   auth: Pick<SupabaseClient['auth'], 'signInWithPassword' | 'updateUser'>,
@@ -19,12 +22,14 @@ export async function changePassword(
   if ([...next].length < minLength) return { ok: false, error: 'TOO_SHORT' };
   if (next !== confirm) return { ok: false, error: 'MISMATCH' };
   try {
-    const check = await auth.signInWithPassword({ email, password: current });
+    const check = await auth.signInWithPassword({ email, password: current.trim() });
     if (check.error) {
-      return { ok: false, error: (check.error as { status?: number }).status === 400 ? 'WRONG_CURRENT' : 'FAILED' };
+      const kind = classifyAuthError(check.error as { name?: string; status?: number });
+      return { ok: false, error: kind === 'INVALID' ? 'WRONG_CURRENT' : kind === 'RATE_LIMITED' ? 'RATE_LIMITED' : 'FAILED' };
     }
     const { error } = await auth.updateUser({ password: next });
-    return error ? { ok: false, error: 'FAILED' } : { ok: true };
+    if (!error) return { ok: true };
+    return { ok: false, error: (error as { status?: number }).status === 422 ? 'SAME_PASSWORD' : 'FAILED' };
   } catch {
     return { ok: false, error: 'FAILED' };
   }

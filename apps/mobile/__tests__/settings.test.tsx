@@ -604,8 +604,7 @@ describe('settings — change password', () => {
     await renderSettings();
     await fill('rk47-mz29', 'short12', 'short12');
     await save();
-    expect(screen.getByText(ar.settings.password.errors.TOO_SHORT)).toBeTruthy();
-    expect(ar.settings.password.errors.TOO_SHORT).toBe('كلمة المرور الجديدة قصيرة: اكتب ٨ أحرف على الأقل.');
+    expect(screen.getByText('كلمة المرور الجديدة قصيرة: اكتب 8 أحرف على الأقل.')).toBeTruthy();
     expect(mockSignInWithPassword).not.toHaveBeenCalled();
     expect(mockUpdateUser).not.toHaveBeenCalled();
   });
@@ -620,11 +619,12 @@ describe('settings — change password', () => {
     expect(screen.getByLabelText(ar.settings.password.next).props.value).toBe('a-new-secret');
   });
 
-  test('success checks the current password with the account address, updates once, clears the fields and says saved', async () => {
+  test('success checks the current password with the session email, updates once, clears the fields and says saved', async () => {
+    mockDb.email = 'old.address@users.awrad.local'; // not yet healed: differs from the username's address
     await renderSettings();
     await fill('rk47-mz29', 'a-new-secret', 'a-new-secret');
     await save();
-    expect(mockSignInWithPassword).toHaveBeenCalledWith({ email: 'anas.t@users.awrad.local', password: 'rk47-mz29' });
+    expect(mockSignInWithPassword).toHaveBeenCalledWith({ email: 'old.address@users.awrad.local', password: 'rk47-mz29' });
     expect(mockUpdateUser).toHaveBeenCalledTimes(1);
     expect(mockUpdateUser).toHaveBeenCalledWith({ password: 'a-new-secret' });
     expect(screen.getByText(ar.settings.password.saved)).toBeTruthy();

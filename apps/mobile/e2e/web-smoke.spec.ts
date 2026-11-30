@@ -470,7 +470,7 @@ test.describe('settings account header (OQ-4)', () => {
     await page.getByLabel(labels[1]!, { exact: true }).filter({ visible: true }).fill('short');
     await page.getByLabel(labels[2]!, { exact: true }).filter({ visible: true }).fill('short');
     await page.getByRole('button', { name: ar.settings.password.save }).filter({ visible: true }).click();
-    await expect(page.getByText(ar.settings.password.errors.TOO_SHORT).filter({ visible: true })).toBeVisible();
+    await expect(page.getByText(ar.settings.password.errors.TOO_SHORT(8)).filter({ visible: true })).toBeVisible();
     await expectNoHorizontalOverflow(page);
     expect(errors).toEqual([]);
   });

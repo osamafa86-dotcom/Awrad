@@ -70,16 +70,41 @@ describe('changePassword', () => {
     expect(updateUser).not.toHaveBeenCalled();
   });
 
-  it('any other failure of the current-password check is FAILED, and nothing is updated', async () => {
-    for (const signIn of [failure(500), failure(429), { data: {}, error: { name: 'AuthRetryableFetchError', status: 0 } }]) {
+  it('any 4xx but 429 on the re-check is WRONG_CURRENT (a lock must look like a wrong password)', async () => {
+    for (const status of [400, 401, 403, 422]) {
+      const { auth, updateUser } = fake({ signIn: failure(status) });
+      await expect(changePassword(auth, EMAIL, ok, MIN)).resolves.toEqual({ ok: false, error: 'WRONG_CURRENT' });
+      expect(updateUser).not.toHaveBeenCalled();
+    }
+  });
+
+  it('429 on the re-check is RATE_LIMITED', async () => {
+    const { auth, updateUser } = fake({ signIn: failure(429) });
+    await expect(changePassword(auth, EMAIL, ok, MIN)).resolves.toEqual({ ok: false, error: 'RATE_LIMITED' });
+    expect(updateUser).not.toHaveBeenCalled();
+  });
+
+  it('trims the current password before the re-check', async () => {
+    const { auth, signInWithPassword } = fake();
+    await changePassword(auth, EMAIL, { ...ok, current: ' rk47-mz29\n' }, MIN);
+    expect(signInWithPassword).toHaveBeenCalledWith({ email: EMAIL, password: 'rk47-mz29' });
+  });
+
+  it('a network or server failure of the re-check is FAILED, and nothing is updated', async () => {
+    for (const signIn of [failure(500), { data: {}, error: { name: 'AuthRetryableFetchError', status: 0 } }]) {
       const { auth, updateUser } = fake({ signIn });
       await expect(changePassword(auth, EMAIL, ok, MIN)).resolves.toEqual({ ok: false, error: 'FAILED' });
       expect(updateUser).not.toHaveBeenCalled();
     }
   });
 
-  it('a failing update is FAILED', async () => {
+  it('a 422 from the update (same or weak password) is SAME_PASSWORD, not a connection problem', async () => {
     const { auth } = fake({ update: failure(422) });
+    await expect(changePassword(auth, EMAIL, ok, MIN)).resolves.toEqual({ ok: false, error: 'SAME_PASSWORD' });
+  });
+
+  it('any other failing update is FAILED', async () => {
+    const { auth } = fake({ update: failure(500) });
     await expect(changePassword(auth, EMAIL, ok, MIN)).resolves.toEqual({ ok: false, error: 'FAILED' });
   });
 

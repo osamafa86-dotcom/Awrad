@@ -21,13 +21,14 @@ export async function signIn(
   try {
     const { error } = await client.signInWithPassword({ email: usernameToEmail(name), password: secret });
     if (!error) return { ok: true };
-    return { ok: false, error: classify(error as Failure) };
+    return { ok: false, error: classifyAuthError(error as Failure) };
   } catch (thrown) {
     return { ok: false, error: thrown instanceof TypeError ? 'NETWORK' : 'FAILED' };
   }
 }
 
-function classify(error: Failure): SignInError {
+/** Shared by the password change's re-check: any 4xx but 429 is a wrong password, so a lock cannot be told apart. */
+export function classifyAuthError(error: Failure): SignInError {
   const { status, name } = error;
   if (status === 429) return 'RATE_LIMITED';
   if (name === 'AuthRetryableFetchError' || status === 0) return 'NETWORK';
