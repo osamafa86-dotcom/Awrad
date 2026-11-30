@@ -383,7 +383,7 @@ Rules (in the handler, in this order):
   ```
   - An invalid username after normalization → `INVALID` without a request.
   - The password is trimmed; an empty one → `INVALID` without a request.
-  - Status 429 → `RATE_LIMITED`; status 400 → `INVALID`.
+  - Status 429 → `RATE_LIMITED`. Any other 4xx → `INVALID`: a hook rejection for a locked account must look like a wrong password, whatever status GoTrue gives it.
   - Status 0, a `name` of `AuthRetryableFetchError`, or a thrown `TypeError` → `NETWORK`.
   - Anything else → `FAILED`.
 
