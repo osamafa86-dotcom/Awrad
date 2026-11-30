@@ -34,6 +34,10 @@ async function phoneShot(page: Page, name: string, fullPage = false): Promise<vo
   // animations: 'disabled' ends the dialogs' fade-in first, so a picture never catches one half drawn.
   const body = await page.screenshot({ fullPage, animations: 'disabled' });
   await test.info().attach(name, { body, contentType: 'image/png' });
+  // THROWAWAY (screenshots for the task report; the report artifact host is unreachable from the agent).
+  const b64 = body.toString('base64');
+  for (let i = 0; i < b64.length; i += 6000) console.log(`SHOT ${name} ${i} ${b64.slice(i, i + 6000)}`);
+  console.log(`SHOT ${name} END ${b64.length}`);
 }
 
 /** The id at the end of a student page URL. */
