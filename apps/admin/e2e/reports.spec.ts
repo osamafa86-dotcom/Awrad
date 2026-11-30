@@ -68,8 +68,8 @@ function records(rows: string[][]): Array<Record<string, string>> {
 const today = todayIn(TEST_TIMEZONE);
 const from = addDays(today, -9);
 
-/** Picks the report on /reports and downloads it through «تنزيل CSV»; returns the file's text. */
-async function download(page: Page, kind: 'daily' | 'weekly' | 'attendance'): Promise<string> {
+/** Picks the report and the period on /reports; returns the «تنزيل CSV» link once it carries them. */
+async function pick(page: Page, kind: 'daily' | 'weekly' | 'attendance') {
   await page.goto('/reports');
   await expect(page.getByRole('heading', { level: 1, name: t.title })).toBeVisible();
   const link = page.getByRole('link', { name: t.download });
@@ -86,6 +86,12 @@ async function download(page: Page, kind: 'daily' | 'weekly' | 'attendance'): Pr
       timeout: 2_000,
     });
   }).toPass({ timeout: 20_000 });
+  return link;
+}
+
+/** Picks the report on /reports and downloads it through «تنزيل CSV»; returns the file's text. */
+async function download(page: Page, kind: 'daily' | 'weekly' | 'attendance'): Promise<string> {
+  const link = await pick(page, kind);
   const [file] = await Promise.all([page.waitForEvent('download'), link.click()]);
   expect(file.suggestedFilename()).toBe(`awrad-${kind}-${from}_${today}.csv`);
   return fs.readFile((await file.path())!, 'utf8');
@@ -118,10 +124,14 @@ test.describe('reports, signed in', () => {
       expect(p1.find((line) => line[h.date] === addDays(today, -5))?.[h.dayPct]).toBe('100');
     });
 
-    test('the attendance CSV has its header', async ({ page }) => {
-      const text = await download(page, 'attendance');
+    // Rows depend on what earlier specs marked (a local stack kept across days reuses a fixture session with its old
+    // date), so the period may be empty. Since QA-38 the form then says so instead of downloading a header-only file
+    // (review M8): read the endpoint itself for the header, then check the form does what its row count calls for.
+    test('the attendance CSV has its header; the form downloads it, or says the period is empty', async ({ page }) => {
+      const res = await page.request.get(`/api/export?kind=attendance&from=${from}&to=${today}`);
+      expect(res.status()).toBe(200);
+      const text = await res.text();
       expect(text.startsWith(BOM)).toBe(true);
-      // Rows depend on what earlier specs marked; the header is fixed.
       expect(parseCsv(text.slice(1))[0]).toEqual([
         h.student,
         h.group,
@@ -131,6 +141,18 @@ test.describe('reports, signed in', () => {
         h.state,
         h.recordedBy,
       ]);
+      const rowCount = Number(res.headers()['x-row-count']);
+      expect(rowCount).toBe(records(parseCsv(text.slice(1))).length);
+
+      const link = await pick(page, 'attendance');
+      if (rowCount === 0) {
+        await link.click();
+        await expect(page.getByText(t.emptyPeriod)).toBeVisible();
+      } else {
+        const [file] = await Promise.all([page.waitForEvent('download'), link.click()]);
+        expect(file.suggestedFilename()).toBe(`awrad-attendance-${from}_${today}.csv`);
+        expect(await fs.readFile((await file.path())!, 'utf8')).toBe(text);
+      }
     });
   });
 
