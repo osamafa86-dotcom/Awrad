@@ -198,6 +198,10 @@ src=$(grep -v '^[[:space:]]*#' "$COMPOSE" | sed -E 's/[[:space:]]+#[[:space:]].*
 leftover=$(printf '%s\n' "$src" | grep -nE 'emdatra|/opt/sites/awrad/|/srv/sites/www/awrad-app|(^|[^A-Za-z0-9_-])awrad-(auth|rest|functions|mail|admin|db|workspace)\b|^name:' || true)
 if [ -z "$leftover" ]; then ok "docker-compose.yml names no site, host or path of its own"
 else ko "docker-compose.yml still hard-codes: $(printf '%s' "$leftover" | tr '\n' ' ' | cut -c1-300)"; fi
+# Review Important #1: the deploy stamps the student web's service worker with the build and refuses an unstamped one.
+if grep -q '^node apps/mobile/scripts/stamp-sw.mjs apps/mobile/dist ' "$DIR/web-build.sh" \
+  && grep -q "var VERSION = 'unstamped'" "$DIR/web-build.sh"; then ok "web-build.sh stamps the service worker and refuses an unstamped one"
+else ko "web-build.sh does not stamp the service worker (apps/mobile/scripts/stamp-sw.mjs) or does not check it"; fi
 for s in seed-demo.sh web-build.sh migrate.sh; do
   hit=$(grep -v '^[[:space:]]*#' "$DIR/$s" | grep -nE 'emdatra|-p awrad|awrad_default|awrad-(auth|db)\b' || true)
   if [ -z "$hit" ]; then ok "$s names no site or host of its own"

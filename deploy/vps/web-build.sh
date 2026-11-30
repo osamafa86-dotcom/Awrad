@@ -41,6 +41,10 @@ test -f apps/mobile/dist/index.html || { echo "web-build: dist/index.html missin
 for f in manifest.webmanifest sw.js offline.html icons/icon-192.png icons/apple-touch-icon.png; do
   test -f "apps/mobile/dist/$f" || { echo "web-build: dist/$f missing"; exit 1; }
 done
+# The service worker carries the build's version (a hash of everything it caches): a new one for every deploy that
+# changes any of it, so phones drop the old caches. Prints the version and a count.
+node apps/mobile/scripts/stamp-sw.mjs apps/mobile/dist || { echo "web-build: the service worker could not be stamped"; exit 1; }
+if grep -q "^var VERSION = 'unstamped';" apps/mobile/dist/sw.js; then echo "web-build: dist/sw.js is unstamped"; exit 1; fi
 # -w: whole words, as in CI — expo-router's own `__internal__previewId` does not count.
 if grep -rlw "fakeSupabase\|__preview" apps/mobile/dist/ >/dev/null; then echo "web-build: preview code in the export"; exit 1; fi
 
