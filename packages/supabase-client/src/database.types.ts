@@ -766,6 +766,7 @@ export type Database = {
         Returns: string;
       };
       audit_diff: { Args: { p_columns: string[]; p_new: Json; p_old: Json }; Returns: Json };
+      backfill_usernames: { Args: Record<PropertyKey, never>; Returns: undefined };
       can_view_user: { Args: { p_user: string }; Returns: boolean };
       clear_invalid_timezones: { Args: Record<PropertyKey, never>; Returns: undefined };
       current_user_role: {

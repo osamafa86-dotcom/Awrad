@@ -142,14 +142,54 @@ describe('username constraint', () => {
   });
 });
 
-describe('existing data', () => {
-  test('fixture profiles after db:reset have valid unique usernames', async () => {
-    const found = await db.query<{ n: string; d: string }>(
-      `select count(*) as n, count(distinct username) as d from profiles
-       where username ~ '^[a-z0-9][a-z0-9._-]{2,29}$'`,
-    );
-    expect(found.rows[0]!.n).toBe(found.rows[0]!.d);
-    const nulls = await db.query('select 1 from profiles where username is null');
-    expect(nulls.rowCount).toBe(0);
+describe('privileges', () => {
+  test('an authenticated client cannot call derive_username or backfill_usernames', async () => {
+    await createTestUser({ email: 'stu@test.example', fullName: 'S', role: 'student' });
+    const client = await as('stu@test.example');
+    const a = await failure(client.rpc('derive_username', { p_email: 'stu@test.example' }));
+    expect(a.code).toBe('42501');
+    const b = await failure(client.rpc('backfill_usernames'));
+    expect(b.code).toBe('42501');
+  });
+});
+
+describe('backfill of pre-existing profiles', () => {
+  test('derives in created_at order, suffixes collisions, pads, and satisfies the constraint', async () => {
+    await createTestUser({ email: 'z@c.example', fullName: 'Z', role: 'student' });
+    await createTestUser({ email: 'bob.x@b.example', fullName: 'B2', role: 'student' });
+    await createTestUser({ email: 'Bob.X@a.example', fullName: 'B', role: 'student' });
+    // Pretend they pre-date 0024: explicit creation order (Bob.X@a first, then bob.x@b, then z) and no usernames.
+    const order = ['Bob.X@a.example', 'bob.x@b.example', 'z@c.example'];
+    await db.query('begin');
+    try {
+      await db.query('alter table profiles alter column username drop not null');
+      await db.query('update profiles set username = null');
+      for (const [i, email] of order.entries()) {
+        await db.query(
+          `update profiles set created_at = '2026-01-0${i + 1}T00:00:00Z'
+           where id = (select id from auth.users where email = $1)`,
+          [email.toLowerCase()],
+        );
+      }
+      await db.query('select backfill_usernames()');
+      const rows = await db.query<{ email: string; username: string }>(
+        `select u.email, p.username from profiles p join auth.users u on u.id = p.id`,
+      );
+      const byEmail = Object.fromEntries(rows.rows.map((r) => [r.email, r.username]));
+      expect(byEmail).toEqual({
+        'bob.x@a.example': 'bob.x',
+        'bob.x@b.example': 'bob.x-2',
+        'z@c.example': 'z00',
+      });
+      for (const username of Object.values(byEmail)) {
+        expect(username).toMatch(/^[a-z0-9][a-z0-9._-]{2,29}$/);
+      }
+      // Re-running touches nothing that already has a name.
+      await db.query('select backfill_usernames()');
+      const again = await db.query('select username from profiles order by username');
+      expect(again.rows.map((r) => r.username)).toEqual(['bob.x', 'bob.x-2', 'z00']);
+    } finally {
+      await db.query('rollback');
+    }
   });
 });

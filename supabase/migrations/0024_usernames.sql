@@ -32,8 +32,9 @@ begin
 end
 $$;
 
--- الحسابات القائمة بترتيب الإنشاء، بالتتابع كي يرى كل اشتقاقٍ ما قبله.
-do $$
+-- يملأ username للملفات الخالية منه بترتيب الإنشاء، بالتتابع كي يرى كل اشتقاقٍ ما قبله.
+create or replace function backfill_usernames() returns void
+language plpgsql security definer set search_path = public as $$
 declare
   r record;
 begin
@@ -41,12 +42,15 @@ begin
     select p.id, u.email
     from profiles p
     left join auth.users u on u.id = p.id
+    where p.username is null
     order by p.created_at, p.id
   loop
     update profiles set username = derive_username(r.email) where id = r.id;
   end loop;
 end
 $$;
+
+select backfill_usernames();
 
 alter table profiles alter column username set not null;
 alter table profiles add constraint profiles_username_key unique (username);
@@ -111,3 +115,7 @@ begin
   return new;
 end
 $$;
+
+-- الدالتان للمُشغِّل والترحيل (يعملان بصفة المالك) وحدهما: منفذهما لعامّة الناس يكشف أسماء محجوزة.
+revoke execute on function derive_username(text) from public, anon, authenticated;
+revoke execute on function backfill_usernames() from public, anon, authenticated;
