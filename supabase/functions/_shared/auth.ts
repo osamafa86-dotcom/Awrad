@@ -23,18 +23,38 @@ export function serviceClient(): SupabaseClient {
   return createClient(env('SUPABASE_URL'), env('SUPABASE_SERVICE_ROLE_KEY'), { auth: NO_SESSION });
 }
 
-/** No user at all: for the public auth endpoints (sending a sign-in code). */
-export function anonClient(): SupabaseClient {
-  return createClient(env('SUPABASE_URL'), env('SUPABASE_ANON_KEY'), { auth: NO_SESSION });
+/** The caller as manage-user's rights see them (the same shape as its handler's Caller). */
+export interface Caller {
+  id: string;
+  role: 'student' | 'supervisor' | 'admin';
+  isActive: boolean;
+  supervisedGroupIds: string[];
 }
 
-/** The caller behind the request's JWT and whether they are an active admin (`is_admin()`); null without one. */
-export async function callerOf(req: Request): Promise<{ id: string; isAdmin: boolean } | null> {
+/**
+ * The caller behind the request's JWT, with their role, active flag and supervised groups; null without a valid
+ * session or without a profile. GoTrue vouches for the token; the profile and group_supervisors rows are read with
+ * the service client, so the answer does not depend on what RLS lets the caller see.
+ */
+export async function staffCallerOf(req: Request): Promise<Caller | null> {
   const token = (req.headers.get('Authorization') ?? '').replace(/^Bearer\s+/i, '');
   if (!token) return null;
-  const client = userClient(req);
-  const { data, error } = await client.auth.getUser(token);
+  const { data, error } = await userClient(req).auth.getUser(token);
   if (error || !data.user) return null;
-  const admin = await client.rpc('is_admin');
-  return { id: data.user.id, isAdmin: !admin.error && admin.data === true };
+  const id = data.user.id;
+
+  const admin = serviceClient();
+  const [profile, supervised] = await Promise.all([
+    admin.from('profiles').select('role, is_active').eq('id', id).maybeSingle(),
+    admin.from('group_supervisors').select('group_id').eq('user_id', id),
+  ]);
+  if (profile.error) throw profile.error;
+  if (supervised.error) throw supervised.error;
+  if (!profile.data) return null;
+  return {
+    id,
+    role: profile.data.role as Caller['role'],
+    isActive: profile.data.is_active === true,
+    supervisedGroupIds: (supervised.data ?? []).map((row) => row.group_id as string),
+  };
 }

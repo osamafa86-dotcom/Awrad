@@ -1,4 +1,4 @@
-// CORS for Edge Functions called from a browser. The admin calls invite-user from a Server Action
+// CORS for Edge Functions called from a browser. The admin calls manage-user from a Server Action
 // (server to server), so this only keeps a direct browser call from failing on its preflight.
 
 export const corsHeaders: Record<string, string> = {
