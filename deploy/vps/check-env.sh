@@ -155,6 +155,9 @@ for f, n in (("API_EXTERNAL_URL: https://%s" % api, 1), ("GOTRUE_SITE_URL: https
              ("GOTRUE_MAILER_TEMPLATES_MAGIC_LINK: https://%s/auth-templates/magic-link.html" % api, 1),
              ("@%s-db:5432/postgres" % site, 2), ("PGHOST: %s-db" % site, 2),
              ("GOTRUE_RATE_LIMIT_HEADER: X-Real-Client-IP", 1),
+             # Username + password sign-in (migration 0025): password floor and the lockout hook.
+             ('GOTRUE_PASSWORD_MIN_LENGTH: "8"', 1), ('GOTRUE_HOOK_PASSWORD_VERIFICATION_ATTEMPT_ENABLED: "true"', 1),
+             ("GOTRUE_HOOK_PASSWORD_VERIFICATION_ATTEMPT_URI: pg-functions://postgres/public/password_verification_attempt", 1),
              ('GOTRUE_SMTP_PORT: "1025"', 1), ('GOTRUE_SMTP_USER: ""', 1), ('GOTRUE_SMTP_PASS: ""', 1),
              ('GOTRUE_RATE_LIMIT_EMAIL_SENT: "60"', 1),
              ("- /opt/sites/%s/import:/import" % site, 1),

@@ -410,6 +410,25 @@ export type Database = {
           },
         ];
       };
+      login_failures: {
+        Row: {
+          failures: number;
+          locked_until: string | null;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          failures?: number;
+          locked_until?: string | null;
+          user_id: string;
+        };
+        Update: {
+          failures?: number;
+          locked_until?: string | null;
+          user_id?: string;
+        };
+        Relationships: [];
+      };
       logs: {
         Row: {
           content_updated_at: string;
@@ -810,7 +829,10 @@ export type Database = {
       is_supervisor_of: { Args: { p_group: string }; Returns: boolean };
       is_tracked_member: { Args: { p_user: string }; Returns: boolean };
       local_today: { Args: { p_now?: string; p_user: string }; Returns: string };
+      login_locked_until: { Args: { p_user_id: string }; Returns: string };
+      password_verification_attempt: { Args: { event: Json }; Returns: Json };
       request_account_deletion: { Args: Record<PropertyKey, never>; Returns: string };
+      revoke_user_sessions: { Args: { p_user_id: string }; Returns: undefined };
       save_log: {
         Args: {
           p_entries: Json;

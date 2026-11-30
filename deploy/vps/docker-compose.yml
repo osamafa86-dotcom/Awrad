@@ -97,6 +97,12 @@ services:
       GOTRUE_JWT_AUD: authenticated
       GOTRUE_EXTERNAL_EMAIL_ENABLED: "true"
       GOTRUE_EXTERNAL_PHONE_ENABLED: "false"
+      # Username + password sign-in: GoTrue's own floor for every password, and the lockout hook (migration 0025,
+      # public.password_verification_attempt, run as supabase_auth_admin): 10 consecutive wrong passwords lock the
+      # account for 15 minutes. supabase/config.jsonc sets the same for the local stack and CI.
+      GOTRUE_PASSWORD_MIN_LENGTH: "8"
+      GOTRUE_HOOK_PASSWORD_VERIFICATION_ATTEMPT_ENABLED: "true"
+      GOTRUE_HOOK_PASSWORD_VERIFICATION_ATTEMPT_URI: pg-functions://postgres/public/password_verification_attempt
       GOTRUE_MAILER_AUTOCONFIRM: "false"
       GOTRUE_MAILER_OTP_EXP: "600"
       # Mail (Ruling FIN-4): an SMTP provider from .env for production (SMTP_PASS is a secret: masked like the

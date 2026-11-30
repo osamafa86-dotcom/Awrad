@@ -209,7 +209,7 @@
     // Allow/disallow testing manual linking of accounts
     "enable_manual_linking": false,
     // Passwords shorter than this value will be rejected as weak. Minimum 6, recommended 8 or more.
-    "minimum_password_length": 6,
+    "minimum_password_length": 8,
     // Passwords that do not meet the following requirements will be rejected as weak. Supported values
     // are: `letters_digits`, `lower_upper_letters_digits`, `lower_upper_letters_digits_symbols`
     "password_requirements": "",
@@ -347,6 +347,16 @@
     //     "uri": "pg-functions://<database>/<schema>/<hook_name>"
     //   }
     // },
+
+    // Sign-in lockout (migration 0025): GoTrue calls this after every password check; 10 consecutive wrong
+    // passwords lock the account for 15 minutes. Staging: GOTRUE_HOOK_PASSWORD_VERIFICATION_ATTEMPT_* in
+    // deploy/vps/docker-compose.yml.
+    "hook": {
+      "password_verification_attempt": {
+        "enabled": true,
+        "uri": "pg-functions://postgres/public/password_verification_attempt"
+      }
+    },
 
     // Multi-factor-authentication is available to Supabase Pro plan.
     "mfa": {
