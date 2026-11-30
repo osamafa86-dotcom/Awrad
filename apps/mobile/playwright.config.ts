@@ -31,7 +31,8 @@ export default defineConfig({
   webServer: {
     command,
     url: `http://127.0.0.1:${PORT}/__preview/today`,
-    env: { EXPO_PUBLIC_PREVIEW: '1', EXPO_NO_TELEMETRY: '1' },
+    // EXPO_PUBLIC_ADMIN_URL: Settings shows its «سياسة الخصوصية» row only when it is set (the phone-fit checks cover it).
+    env: { EXPO_PUBLIC_PREVIEW: '1', EXPO_PUBLIC_ADMIN_URL: 'http://127.0.0.1:3000', EXPO_NO_TELEMETRY: '1' },
     timeout: 240_000,
     reuseExistingServer: !process.env.CI,
   },

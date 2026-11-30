@@ -1,3 +1,4 @@
+import tokens from '@awrad/design-tokens/tokens.json';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import path from 'node:path';
@@ -434,5 +435,482 @@ test.describe('settings account header (OQ-4)', () => {
     expect((await rectOf(header)).bottom).toBeLessThanOrEqual((await rectOf(reminders)).top);
     await expectNoHorizontalOverflow(page);
     expect(errors).toEqual([]);
+  });
+});
+
+// ───────────────────────── Installable web app, phone fit (PWA brief, 2026-11-30) ─────────────────────────
+
+/** The six phone sizes of the brief (CSS px): iPhone SE 1, Android small, SE 2/3, 12–15, 11/XR, Pro Max. */
+const PHONES = [
+  { width: 320, height: 568 },
+  { width: 360, height: 740 },
+  { width: 375, height: 667 },
+  { width: 390, height: 844 },
+  { width: 414, height: 896 },
+  { width: 430, height: 932 },
+] as const;
+
+const scheme = () => test.info().project.name.replace('mobile-', '') as 'light' | 'dark';
+
+/**
+ * Every screen of the student web app, opened the way a student reaches it: the tab routes carry the tab bar; a past
+ * day/week is a direct URL (served as Caddy serves it, e2e/serve.json); login/verify are their preview routes (the
+ * preview session is signed in); the deletion sheet is opened from Settings.
+ */
+const PHONE_SCREENS: ReadonlyArray<{ name: string; tabs: boolean; open(p: Page): Promise<void> }> = [
+  {
+    name: 'login',
+    tabs: false,
+    open: async (p) => {
+      await p.goto('/__preview/login');
+      await expect(p.getByRole('heading', { name: ar.auth.loginTitle }).filter({ visible: true })).toBeVisible();
+    },
+  },
+  {
+    name: 'verify',
+    tabs: false,
+    open: async (p) => {
+      await p.goto(`/__preview/verify?email=${encodeURIComponent(PREVIEW_EMAIL)}`);
+      await expect(p.getByRole('heading', { name: ar.auth.verifyTitle }).filter({ visible: true })).toBeVisible();
+    },
+  },
+  {
+    name: 'today',
+    tabs: true,
+    open: async (p) => {
+      await p.goto('/today');
+      await expect(visibleTestId(p, 'date-header-title')).toBeVisible();
+    },
+  },
+  {
+    name: 'weekly',
+    tabs: true,
+    open: async (p) => {
+      await p.goto('/weekly');
+      await expect(visibleTestId(p, 'week-title')).toHaveText(WEEK_TITLE);
+    },
+  },
+  {
+    name: 'summary',
+    tabs: true,
+    open: async (p) => {
+      await p.goto('/summary');
+      await expect(visibleTestId(p, 'stat-days')).toBeVisible();
+    },
+  },
+  {
+    name: 'history',
+    tabs: true,
+    open: async (p) => {
+      await p.goto('/history');
+      await expect(visibleTestId(p, 'history-row-2026-11-25')).toBeVisible();
+    },
+  },
+  {
+    name: 'log-day',
+    tabs: false,
+    open: async (p) => {
+      await p.goto('/log/daily/2026-11-25');
+      await expect(visibleTestId(p, 'date-header-title')).toBeVisible();
+    },
+  },
+  {
+    name: 'log-week',
+    tabs: false,
+    open: async (p) => {
+      await p.goto('/log/weekly/2026-11-15');
+      await expect(visibleTestId(p, 'week-title')).toBeVisible();
+    },
+  },
+  {
+    name: 'settings',
+    tabs: true,
+    open: async (p) => {
+      await p.goto('/settings');
+      await expect(visibleTestId(p, 'account-header')).toBeVisible();
+      // The privacy link (EXPO_PUBLIC_ADMIN_URL is set for the smoke export).
+      await expect(p.getByText(ar.settings.privacy, { exact: true }).filter({ visible: true })).toBeVisible();
+    },
+  },
+  {
+    name: 'deletion-sheet',
+    tabs: true,
+    open: async (p) => {
+      await p.goto('/settings');
+      await p.getByText(ar.settings.requestDeletion, { exact: true }).filter({ visible: true }).click();
+      const title = p.getByRole('heading', { name: ar.settings.deleteTitle }).filter({ visible: true });
+      await expect(title).toBeInViewport();
+      // The sheet slides up; measure it where it rests.
+      await expect.poll(() => title.evaluate((el) => el.getBoundingClientRect().top), { timeout: 3000 }).toBeLessThan(844);
+      await p.waitForTimeout(400);
+    },
+  },
+];
+
+/** Text fields (iOS zooms the page when one under 16 px takes focus); checkboxes, radios and switches do not count. */
+async function smallTextFields(page: Page) {
+  return page.evaluate(() => {
+    const notText = ['checkbox', 'radio', 'hidden', 'range', 'button', 'submit', 'reset', 'image', 'file', 'color'];
+    return Array.from(document.querySelectorAll('input, textarea, select'))
+      .filter((el) => !(el instanceof HTMLInputElement) || !notText.includes(el.type))
+      .filter((el) => el.getClientRects().length > 0)
+      .map((el) => ({
+        field: el.getAttribute('aria-label') ?? el.getAttribute('name') ?? el.tagName.toLowerCase(),
+        fontSize: parseFloat(getComputedStyle(el).fontSize),
+      }))
+      .filter((f) => f.fontSize < 16);
+  });
+}
+
+/** Controls a double tap could zoom on: they must say `touch-action: manipulation` (no double-tap zoom, no delay). */
+async function controlsWithoutManipulation(page: Page) {
+  return page.evaluate(() => {
+    const selector =
+      'a[href], button, input, textarea, select, [role="button"], [role="link"], [role="tab"], [role="radio"], [role="checkbox"], [role="switch"], [tabindex="0"]';
+    return Array.from(document.querySelectorAll(selector))
+      .filter((el) => {
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== 'hidden';
+      })
+      .filter((el) => !/manipulation|none/.test(getComputedStyle(el).touchAction))
+      .map((el) => `<${el.tagName.toLowerCase()} role=${el.getAttribute('role') ?? '-'}> ${(el.getAttribute('aria-label') ?? el.textContent ?? '').trim().slice(0, 30)} (${getComputedStyle(el).touchAction})`);
+  });
+}
+
+/** The five tab-bar items: links named after the tabs (History's own «أسبوعي» range tab is not a link). */
+async function tabBoxes(page: Page) {
+  return page.evaluate((names) => {
+    return Array.from(document.querySelectorAll('a[role="tab"]'))
+      .filter((el) => el.getClientRects().length > 0)
+      .map((el) => ({ el, name: (el.getAttribute('aria-label') ?? el.textContent ?? '').trim() }))
+      .filter(({ name }) => names.includes(name))
+      .map(({ el, name }) => {
+        const r = el.getBoundingClientRect();
+        return { name, x: r.x, x2: r.x + r.width, top: r.top, bottom: r.bottom };
+      });
+  }, Object.values(ar.tabs) as string[]);
+}
+
+/** The page itself never pans sideways, bounces or zooms its text: html/body styles of the brief §A.4. */
+async function rootStyles(page: Page) {
+  return page.evaluate(() =>
+    [document.documentElement, document.body].map((el) => {
+      const s = getComputedStyle(el);
+      return { el: el.tagName.toLowerCase(), overflowX: s.overflowX, overscrollX: s.overscrollBehaviorX, overscrollY: s.overscrollBehaviorY };
+    }),
+  );
+}
+
+test.describe('phone fit: every screen at every phone width (PWA §A.4)', () => {
+  for (const viewport of PHONES) {
+    for (const screen of PHONE_SCREENS) {
+      test(`${screen.name} at ${viewport.width}×${viewport.height}`, async ({ page }) => {
+        const errors = trackErrors(page);
+        await page.setViewportSize(viewport);
+        await screen.open(page);
+        // Soft: one run lists every problem of the screen, not only the first.
+        const widths = await page.evaluate(() => ({
+          doc: document.documentElement.scrollWidth,
+          body: document.body.scrollWidth,
+          inner: window.innerWidth,
+        }));
+        expect.soft(widths.doc, 'document scrollWidth').toBeLessThanOrEqual(widths.inner);
+        expect.soft(widths.body, 'body scrollWidth').toBeLessThanOrEqual(widths.inner);
+        await test.step('no element outside the viewport', async () => {
+          await expectNoHorizontalOverflow(page).catch((e: Error) => expect.soft(e.message).toBe(''));
+        });
+        expect.soft(await smallTextFields(page), 'text fields under 16 px (iOS zooms in on focus)').toEqual([]);
+        expect.soft(await controlsWithoutManipulation(page), 'controls without touch-action: manipulation').toEqual([]);
+        if (screen.tabs) {
+          const tabs = await tabBoxes(page);
+          expect.soft(tabs, 'five visible tabs').toHaveLength(5);
+          for (const t of tabs) {
+            expect.soft(t.x, `${t.name} starts on screen`).toBeGreaterThanOrEqual(0);
+            expect.soft(t.x2, `${t.name} ends on screen`).toBeLessThanOrEqual(viewport.width);
+            expect.soft(t.bottom, `${t.name} bottom edge`).toBeLessThanOrEqual(viewport.height);
+          }
+        }
+        expect(errors).toEqual([]);
+      });
+    }
+  }
+});
+
+test('html and body never pan sideways or bounce (PWA §A.4)', async ({ page }) => {
+  await page.goto('/today');
+  await expect(visibleTestId(page, 'date-header-title')).toBeVisible();
+  for (const s of await rootStyles(page)) {
+    expect(s.overflowX, `${s.el} overflow-x`).toBe('hidden');
+    // none, not contain: the web app has no in-app pull-to-refresh, and a browser reload mid-edit helps nobody.
+    expect(s.overscrollX, `${s.el} overscroll-behavior-x`).toBe('none');
+    expect(s.overscrollY, `${s.el} overscroll-behavior-y`).toBe('none');
+  }
+});
+
+/** iPhone 12–15 safe areas with the content under the status bar (the strictest case: top and bottom both inset). */
+const NOTCH = { top: 47, bottom: 34 } as const;
+
+async function emulateSafeArea(page: Page, insets: { top: number; bottom: number }) {
+  const cdp = await page.context().newCDPSession(page);
+  // why: Emulation.setSafeAreaInsetsOverride (Chromium 13x+) is newer than Playwright's protocol typings.
+  await (cdp.send as (method: string, params: object) => Promise<unknown>)('Emulation.setSafeAreaInsetsOverride', {
+    // eslint-disable-next-line no-restricted-syntax -- why: the protocol's field names (physical screen edges)
+    insets: { top: insets.top, bottom: insets.bottom, left: 0, right: 0 },
+  });
+}
+
+test.describe('safe areas in standalone mode (PWA §A.4)', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+  for (const screen of PHONE_SCREENS) {
+    test(`${screen.name}: every control clears the status bar and the home indicator`, async ({ page }) => {
+      const errors = trackErrors(page);
+      await emulateSafeArea(page, NOTCH);
+      await screen.open(page);
+      const outside = await page.evaluate(({ top, bottom }) => {
+        const selector =
+          'a[href], button, input, textarea, select, [role="button"], [role="link"], [role="tab"], [role="radio"], [role="checkbox"], [role="switch"], h1, [role="heading"]';
+        const vh = window.innerHeight;
+        // Only what is on screen at rest (the scroll content below the fold is reached by scrolling).
+        return Array.from(document.querySelectorAll(selector))
+          .filter((el) => {
+            const r = el.getBoundingClientRect();
+            return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < vh && getComputedStyle(el).visibility !== 'hidden';
+          })
+          .filter((el) => {
+            const r = el.getBoundingClientRect();
+            // Scroll content can be under a bar when the student can scroll it clear: below the fold while the list goes
+            // on, or above once it has been scrolled down. Anything pinned (headers, bars, sheets) must be clear.
+            let scroller = el.parentElement;
+            while (scroller && !(/(auto|scroll)/.test(getComputedStyle(scroller).overflowY) && scroller.scrollHeight > scroller.clientHeight)) {
+              scroller = scroller.parentElement;
+            }
+            const underTop = r.top < top - 1 && !(scroller && scroller.scrollTop > 0);
+            const underBottom =
+              r.bottom > vh - bottom + 1 && !(scroller && scroller.scrollTop + scroller.clientHeight < scroller.scrollHeight - 1);
+            return underTop || underBottom;
+          })
+          .map((el) => {
+            const r = el.getBoundingClientRect();
+            return `<${el.tagName.toLowerCase()} role=${el.getAttribute('role') ?? '-'}> ${(el.getAttribute('aria-label') ?? el.textContent ?? '').trim().slice(0, 30)} [${Math.round(r.top)}, ${Math.round(r.bottom)}]`;
+          });
+      }, NOTCH);
+      expect.soft(outside, `controls under the status bar (< ${NOTCH.top}) or the home indicator (> ${844 - NOTCH.bottom})`).toEqual([]);
+      if (screen.tabs) {
+        // The bar itself reaches the bottom edge (its surface under the home indicator), its tabs end above it.
+        const bar = await page.evaluate((names) => {
+          const tabs = Array.from(document.querySelectorAll('a[role="tab"]')).filter(
+            (el) => el.getClientRects().length > 0 && names.includes((el.getAttribute('aria-label') ?? el.textContent ?? '').trim()),
+          );
+          let row = tabs[0]?.parentElement ?? null;
+          while (row && row.querySelectorAll('a[role="tab"]').length < tabs.length) row = row.parentElement;
+          let box = row;
+          while (box && box.getBoundingClientRect().bottom < window.innerHeight - 1) box = box.parentElement;
+          return {
+            rowTop: row?.getBoundingClientRect().top ?? -1,
+            barTop: box?.getBoundingClientRect().top ?? -1,
+            barBottom: box?.getBoundingClientRect().bottom ?? -1,
+            tabsBottom: Math.max(...tabs.map((t) => t.getBoundingClientRect().bottom)),
+          };
+        }, Object.values(ar.tabs) as string[]);
+        expect(bar.barBottom, 'tab bar reaches the bottom edge').toBe(844);
+        expect(Math.abs(bar.barTop - bar.rowTop), 'that box is the tab bar, not the screen').toBeLessThanOrEqual(1);
+        expect(bar.tabsBottom, 'tabs end above the home indicator').toBeLessThanOrEqual(844 - NOTCH.bottom);
+      }
+      // The installed app on a 390×844 iPhone: status-bar band on top, home-indicator band below.
+      await page.screenshot({ path: path.join(SCREENSHOTS, 'pwa', `${screen.name}-${scheme()}.png`) });
+      // Measuring the insets after hydration re-renders the screens; that must not cost a hydration error.
+      expect(errors).toEqual([]);
+    });
+  }
+});
+
+/** A PNG's pixel size from its IHDR chunk (bytes 16–23). */
+function pngSize(png: Buffer): { width: number; height: number; colorType: number } {
+  expect(png.subarray(1, 4).toString('latin1'), 'PNG signature').toBe('PNG');
+  return { width: png.readUInt32BE(16), height: png.readUInt32BE(20), colorType: png[25] ?? -1 };
+}
+
+test.describe('installable (PWA §A.1–2)', () => {
+  test('the manifest is valid: names, RTL Arabic, standalone portrait from /today, token colours, icons', async ({ page, request }) => {
+    await page.goto('/__preview/login');
+    const href = await page.locator('link[rel="manifest"]').getAttribute('href');
+    expect(href).toBe('/manifest.webmanifest');
+    const res = await request.get(href!);
+    expect(res.status()).toBe(200);
+    const manifest = (await res.json()) as Record<string, unknown> & { icons: Array<{ src: string; sizes: string; type: string; purpose?: string }> };
+    expect(manifest).toMatchObject({
+      name: ar.pwa.name,
+      short_name: ar.app.name,
+      description: ar.app.tagline,
+      lang: 'ar',
+      dir: 'rtl',
+      start_url: '/today',
+      scope: '/',
+      display: 'standalone',
+      orientation: 'portrait',
+      background_color: tokens.color['bg/brand'].light.hex,
+      theme_color: tokens.color['bg/brand'].light.hex,
+    });
+    const want = [
+      { sizes: '192x192', purpose: 'any' },
+      { sizes: '512x512', purpose: 'any' },
+      { sizes: '512x512', purpose: 'maskable' },
+    ];
+    for (const w of want) {
+      const icon = manifest.icons.find((i) => i.sizes === w.sizes && (i.purpose ?? 'any') === w.purpose);
+      expect(icon, `${w.sizes} ${w.purpose} icon`).toBeTruthy();
+      expect(icon!.type).toBe('image/png');
+      const img = await request.get(icon!.src);
+      expect(img.status(), icon!.src).toBe(200);
+      expect(img.headers()['content-type']).toContain('image/png');
+      const size = pngSize(await img.body());
+      expect(`${size.width}x${size.height}`, icon!.src).toBe(w.sizes);
+      // Opaque (RGB, no alpha): iOS and the launchers would fill transparency with black or white.
+      expect(size.colorType, `${icon!.src} colour type (2 = RGB)`).toBe(2);
+    }
+  });
+
+  test('the maskable icon keeps the mark inside the 80% safe circle, on the brand green', async ({ page, request }) => {
+    const manifest = (await (await request.get('/manifest.webmanifest')).json()) as { icons: Array<{ src: string; purpose?: string }> };
+    const src = manifest.icons.find((i) => i.purpose === 'maskable')!.src;
+    await page.goto('/__preview/login');
+    const result = await page.evaluate(async ({ src, brand }) => {
+      const img = new Image();
+      img.src = src;
+      await img.decode();
+      const c = document.createElement('canvas');
+      c.width = img.naturalWidth;
+      c.height = img.naturalHeight;
+      const ctx = c.getContext('2d')!;
+      ctx.drawImage(img, 0, 0);
+      const { data, width, height } = ctx.getImageData(0, 0, c.width, c.height);
+      const [br, bg, bb] = [1, 3, 5].map((i) => parseInt(brand.slice(i, i + 2), 16));
+      const r0 = 0.4 * width;
+      let outsideMark = 0;
+      let insideMark = 0;
+      for (let y = 0; y < height; y += 1) {
+        for (let x = 0; x < width; x += 1) {
+          const i = (y * width + x) * 4;
+          const isBrand = Math.abs(data[i]! - br!) <= 3 && Math.abs(data[i + 1]! - bg!) <= 3 && Math.abs(data[i + 2]! - bb!) <= 3;
+          const inCircle = Math.hypot(x + 0.5 - width / 2, y + 0.5 - height / 2) <= r0;
+          if (!isBrand && !inCircle) outsideMark += 1;
+          if (!isBrand && inCircle) insideMark += 1;
+        }
+      }
+      return { outsideMark, insideMark, total: width * height };
+    }, { src, brand: tokens.color['bg/brand'].light.hex });
+    expect(result.outsideMark, 'mark pixels outside the safe circle').toBe(0);
+    expect(result.insideMark / result.total, 'the mark is there').toBeGreaterThan(0.05);
+  });
+
+  for (const route of ['/__preview/login', '/today', '/log/daily/2026-11-25']) {
+    test(`${route}: head tags for the home screen (iOS and Android), zoom left free`, async ({ page, request }) => {
+      await page.goto(route);
+      const head = await page.evaluate(() => {
+        const meta = (name: string) => Array.from(document.querySelectorAll(`meta[name="${name}"]`)).map((m) => ({ content: m.getAttribute('content'), media: m.getAttribute('media') }));
+        return {
+          viewport: meta('viewport'),
+          themeColor: meta('theme-color'),
+          appleCapable: meta('apple-mobile-web-app-capable'),
+          capable: meta('mobile-web-app-capable'),
+          appleTitle: meta('apple-mobile-web-app-title'),
+          statusBar: meta('apple-mobile-web-app-status-bar-style'),
+          manifest: Array.from(document.querySelectorAll('link[rel="manifest"]')).map((l) => l.getAttribute('href')),
+          touchIcon: Array.from(document.querySelectorAll('link[rel="apple-touch-icon"]')).map((l) => ({ href: l.getAttribute('href'), sizes: l.getAttribute('sizes') })),
+        };
+      });
+      expect(head.viewport).toHaveLength(1);
+      const viewport = head.viewport[0]!.content ?? '';
+      expect(viewport).toContain('width=device-width');
+      expect(viewport).toContain('initial-scale=1');
+      expect(viewport).toContain('viewport-fit=cover');
+      // Accessibility: the reader may always pinch-zoom.
+      expect(viewport).not.toMatch(/maximum-scale|user-scalable/);
+      // The bar over the app takes the canvas colour of the scheme, as the native app's status bar does.
+      expect(head.themeColor).toEqual([
+        { content: tokens.color['bg/canvas'].light.hex, media: '(prefers-color-scheme: light)' },
+        { content: tokens.color['bg/canvas'].dark.hex, media: '(prefers-color-scheme: dark)' },
+      ]);
+      expect(head.appleCapable).toEqual([{ content: 'yes', media: null }]);
+      expect(head.capable).toEqual([{ content: 'yes', media: null }]);
+      expect(head.appleTitle).toEqual([{ content: ar.app.name, media: null }]);
+      expect(head.statusBar).toEqual([{ content: 'default', media: null }]);
+      expect(head.manifest).toEqual(['/manifest.webmanifest']);
+      expect(head.touchIcon).toHaveLength(1);
+      expect(head.touchIcon[0]!.sizes).toBe('180x180');
+      const icon = await request.get(head.touchIcon[0]!.href!);
+      expect(icon.status()).toBe(200);
+      const size = pngSize(await icon.body());
+      expect(size).toEqual({ width: 180, height: 180, colorType: 2 });
+      // The page CSS keeps text at its size when the phone rotates (no -webkit text inflation).
+      const html = await (await request.get(route)).text();
+      expect(html).toMatch(/-webkit-text-size-adjust:\s*100%/);
+      expect(html).not.toMatch(/100vh/);
+    });
+  }
+});
+
+test.describe('service worker and offline (PWA §A.3)', () => {
+  test('registers after load, versioned by the build, and controls the page', async ({ page }) => {
+    await page.goto('/today');
+    await expect(visibleTestId(page, 'date-header-title')).toBeVisible();
+    const reg = await page.evaluate(async () => {
+      const r = await navigator.serviceWorker.ready;
+      return { scope: r.scope, script: r.active?.scriptURL ?? '' };
+    });
+    expect(new URL(reg.scope).pathname).toBe('/');
+    expect(reg.script).toMatch(/\/sw\.js\?v=[0-9a-f]{8,}$/);
+    await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
+    // The same build registers the same version from any page (no reinstall per route).
+    await page.goto('/log/daily/2026-11-25');
+    await expect(visibleTestId(page, 'date-header-title')).toBeVisible();
+    await page.waitForLoadState('load');
+    const again = await page.evaluate(async () => (await navigator.serviceWorker.ready).active?.scriptURL ?? '');
+    expect(again).toBe(reg.script);
+  });
+
+  test('offline after one online visit: a navigation shows the Arabic fallback page, which fits the phone', async ({ page, context }) => {
+    await page.goto('/today');
+    await expect(visibleTestId(page, 'date-header-title')).toBeVisible();
+    await page.evaluate(async () => navigator.serviceWorker.ready);
+    await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
+    await context.setOffline(true);
+    await page.goto('/weekly');
+    await expect(page.getByRole('heading', { name: ar.pwa.offlineTitle })).toBeVisible();
+    await expect(page.getByText(ar.pwa.offlineBody)).toBeVisible();
+    await expect(page.getByRole('button', { name: ar.common.retry })).toBeVisible();
+    expect(await page.evaluate(() => [document.documentElement.lang, document.documentElement.dir])).toEqual(['ar', 'rtl']);
+    await expectNoHorizontalOverflow(page);
+    await page.screenshot({ path: path.join(SCREENSHOTS, 'pwa', `offline-${scheme()}.png`) });
+    // Back online: the page opens by itself.
+    await context.setOffline(false);
+    await expect(visibleTestId(page, 'week-title')).toBeVisible({ timeout: 10_000 });
+  });
+
+  test('caches only the build’s hashed files, fonts, icons and the fallback — no pages, no data, no /log', async ({ page }) => {
+    await page.goto('/today');
+    await expect(visibleTestId(page, 'date-header-title')).toBeVisible();
+    await page.evaluate(async () => navigator.serviceWorker.ready);
+    await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
+    await page.goto('/log/daily/2026-11-25');
+    await expect(visibleTestId(page, 'date-header-title')).toBeVisible();
+    await page.goto('/history');
+    await expect(visibleTestId(page, 'history-row-2026-11-25')).toBeVisible();
+    const cached = await page.evaluate(async () => {
+      const out: string[] = [];
+      for (const name of await caches.keys()) {
+        const cache = await caches.open(name);
+        for (const req of await cache.keys()) out.push(`${name} ${new URL(req.url).pathname}`);
+      }
+      return out;
+    });
+    expect(cached.length).toBeGreaterThan(0);
+    const names = new Set(cached.map((c) => c.split(' ')[0]));
+    expect(names.size, 'one cache, named after this build').toBe(1);
+    for (const entry of cached) {
+      const p = entry.split(' ')[1]!;
+      expect(p, entry).toMatch(/^\/(_expo\/static\/|assets\/.+\.[0-9a-f]{32}(@\dx)?\.\w+$|icons\/|offline\.html$)/);
+      expect(p).not.toContain('/log/');
+    }
   });
 });
