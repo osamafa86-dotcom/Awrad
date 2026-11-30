@@ -34,6 +34,15 @@ const NEXT_KEYS = new Set(['ArrowLeft', 'ArrowDown']);
 const PREV_KEYS = new Set(['ArrowRight', 'ArrowUp']);
 const isSpace = (key: string) => key === ' ' || key === 'Spacebar';
 
+/** The part of a DOM keyboard event the radiogroup reads. */
+interface KeyEvent {
+  key: string;
+  altKey?: boolean;
+  ctrlKey?: boolean;
+  metaKey?: boolean;
+  preventDefault(): void;
+}
+
 /**
  * DESIGN.md §6 Tristate: empty · done · not done · not required — three segments, one choice.
  * Keyboard on web (QA-06): one tab stop per group (the selected option, else the first), Space selects (Enter
@@ -45,8 +54,9 @@ export function Tristate({ value, onChange, label, disabled = false }: TristateP
   const selectedIndex = OPTIONS.findIndex((o) => o.value === value);
   const tabStop = selectedIndex === -1 ? 0 : selectedIndex;
 
-  const onKeyDown = (e: { key: string; preventDefault(): void }, index: number) => {
-    if (disabled) return;
+  const onKeyDown = (e: KeyEvent, index: number) => {
+    // Review M6: with Alt/Ctrl/Meta the key belongs to the browser or the OS (Alt+← is «back»): let it through.
+    if (disabled || e.altKey || e.ctrlKey || e.metaKey) return;
     if (isSpace(e.key)) {
       e.preventDefault();
       onChange(OPTIONS[index]!.value);
@@ -106,7 +116,7 @@ export function Tristate({ value, onChange, label, disabled = false }: TristateP
             }}
             {...webOnly({
               tabIndex: !disabled && index === tabStop ? 0 : -1,
-              onKeyDown: (e: { key: string; preventDefault(): void }) => onKeyDown(e, index),
+              onKeyDown: (e: KeyEvent) => onKeyDown(e, index),
             })}
             accessibilityRole="radio"
             accessibilityLabel={optionLabel}
