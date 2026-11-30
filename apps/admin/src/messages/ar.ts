@@ -739,7 +739,7 @@ export const ar = {
       /** The row's «تعديل» button, named with its group. */
       edit: (name: string) => `تعديل «${name}»`,
       editText: 'تعديل',
-      empty: { title: 'لا مجموعات بعد', body: 'أنشئ مجموعة لتدعو إليها الطلاب وتعيّن مشرفيها.' },
+      empty: { title: 'لا مجموعات بعد', body: 'أنشئ مجموعة لتضيف إليها حسابات الطلاب وتعيّن مشرفيها.' },
     },
     groupForm: {
       title: 'مجموعة جديدة',

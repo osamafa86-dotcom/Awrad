@@ -242,6 +242,12 @@ describe('executeImport against the local database', () => {
     await db?.end();
   });
 
+  it('--admin takes the admin by username (any case) or by sign-in address', async () => {
+    expect(await resolveAdmin(db, 'ADMIN')).toBe(ids.adminId);
+    expect(await resolveAdmin(db, 'admin')).toBe(ids.adminId);
+    await expect(resolveAdmin(db, 'sup1')).rejects.toThrow('لا مدير فعّال باسم المستخدم أو العنوان sup1');
+  });
+
   it('imports every planned log and attendance mark through save_log / set_attendance', async () => {
     const result = await run();
     expect(result.failures).toEqual([]);

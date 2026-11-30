@@ -1,5 +1,5 @@
 // CLI: pnpm import-legacy --daily daily.csv [--weekly weekly.csv] [--attendance attendance.csv]
-//      [--mapping mapping.json] [--execute] [--admin <email>] [--report report.json] [--counts-only]
+//      [--mapping mapping.json] [--execute] [--admin <username>] [--report report.json] [--counts-only]
 // Dry-run unless --execute. A missing mapping file is generated as a draft to review, nothing else.
 // mapping.json and report.json hold students' names: by default they live in the git-ignored
 // scripts/import-legacy/out/ (the repository is public), written with mode 600.
@@ -23,7 +23,7 @@ import { executeImport, findExistingLogs, loadCatalog, resolveAdmin, type AuthCo
 
 const USAGE = `الاستعمال:
   pnpm import-legacy --daily daily.csv [--weekly weekly.csv] [--attendance attendance.csv] \\
-    [--mapping mapping.json] [--execute] [--admin <العنوان الداخلي للمدير>] [--report report.json] [--counts-only]
+    [--mapping mapping.json] [--execute] [--admin <اسم مستخدم المدير>] [--report report.json] [--counts-only]
 
 بلا --execute يعمل معاينةً: لا يكتب شيئًا ويطبع ملخّصًا ويكتب report.json.
 لا يستبدل سجلًّا موجودًا أبدًا: يتركه ويذكره في الملخّص والتقرير.

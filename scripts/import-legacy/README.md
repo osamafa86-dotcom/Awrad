@@ -19,13 +19,13 @@ pnpm import-legacy --daily ~/awrad-import/daily.csv --weekly ~/awrad-import/week
 pnpm import-legacy --daily … --weekly … --attendance …
 
 # 3) التنفيذ
-pnpm import-legacy --daily … --weekly … --attendance … --execute [--admin admin@users.awrad.local]
+pnpm import-legacy --daily … --weekly … --attendance … --execute [--admin admin]
 ```
 
 - المسارات النسبية تُحسب من جذر المستودع (حيث يُشغَّل pnpm).
 - أيّ ملف من الثلاثة اختياري (واحد على الأقل). `--mapping` افتراضيًا `scripts/import-legacy/out/mapping.json`
   و`--report` افتراضيًا `scripts/import-legacy/out/report.json`.
-- `--admin`: المدير المنفّذ بعنوانه الداخلي `<اسم المستخدم>@users.awrad.local` (يُسجَّل في `audit_log`)؛ يُستغنى عنه إن كان في القاعدة مدير فعّال واحد.
+- `--admin`: اسم مستخدم المدير المنفّذ (أو عنوانه الداخلي `<اسم المستخدم>@users.awrad.local`؛ يُسجَّل في `audit_log`)؛ يُستغنى عنه إن كان في القاعدة مدير فعّال واحد.
 - `--counts-only`: الملخّص أعداد فقط، بلا أسماء ولا قيم من الجداول ولا عناوين أعمدة (التفاصيل في `report.json`).
   للتشغيل على الخادم، حيث يُدفع سجلّ المهمة إلى git (انظر «الاستيراد على الخادم» أدناه).
 - رمز الخروج 1 إن فشل أي صفّ أثناء التنفيذ (التفاصيل في الملخّص و`report.json`).

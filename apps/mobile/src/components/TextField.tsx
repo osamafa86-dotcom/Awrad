@@ -26,7 +26,7 @@ export interface TextFieldProps
   /** Error message; its presence puts the field in the error state. */
   error?: string;
   multiline?: boolean;
-  /** Email-like content: typed left-to-right inside the RTL UI (design rule 5). */
+  /** A username or a password: typed left-to-right inside the RTL UI (design rule 5). */
   ltr?: boolean;
 }
 
@@ -62,7 +62,7 @@ export function TextField({ label, helper, error, multiline = false, ltr = false
           },
           ltr && {
             writingDirection: 'ltr',
-            // eslint-disable-next-line no-restricted-syntax -- why: design rule 5 (LTR email/OTP)
+            // eslint-disable-next-line no-restricted-syntax -- why: design rule 5 (LTR username and password)
             textAlign: 'left',
           },
         ]}

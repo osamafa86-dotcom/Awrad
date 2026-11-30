@@ -114,20 +114,21 @@ export async function loadCatalog(
   };
 }
 
-/** The acting admin: the active admin with this email, or the only active admin. */
-export async function resolveAdmin(db: Db, email?: string): Promise<string> {
+/** The acting admin: the active admin with this username (or sign-in address), or the only active admin. */
+export async function resolveAdmin(db: Db, admin?: string): Promise<string> {
   const result = await db.query<{ id: string }>(
     `select p.id from profiles p join auth.users u on u.id = p.id
-      where p.role = 'admin' and p.is_active and ($1::text is null or lower(u.email) = lower($1))
+      where p.role = 'admin' and p.is_active
+        and ($1::text is null or p.username = lower($1) or lower(u.email) = lower($1))
       order by p.created_at`,
-    [email ?? null],
+    [admin ?? null],
   );
   if (result.rows.length === 1) return result.rows[0]!.id;
-  if (email) throw new Error(`لا مدير فعّال بالعنوان ${email}`);
+  if (admin) throw new Error(`لا مدير فعّال باسم المستخدم أو العنوان ${admin}`);
   throw new Error(
     result.rows.length === 0
       ? 'لا يوجد مدير فعّال في قاعدة البيانات'
-      : 'يوجد أكثر من مدير فعّال: حدّد المنفّذ بـ --admin <البريد>',
+      : 'يوجد أكثر من مدير فعّال: حدّد المنفّذ بـ --admin <اسم المستخدم>',
   );
 }
 
