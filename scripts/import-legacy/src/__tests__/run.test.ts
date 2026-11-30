@@ -329,6 +329,21 @@ describe('executeImport against the local database', () => {
     expect(yusufLogs).toBe(3);
   });
 
+  it('reuses a legacy account whose address moved to the internal domain after a password reset', async () => {
+    await db.query(
+      `update auth.users set email = 'legacy-1@users.awrad.local'
+        where email = 'legacy-1@legacy.awrad.local'`,
+    );
+    const again = await run();
+    expect(again.accountsCreated).toEqual([]);
+    expect(again.accountsReused).toEqual(['يوسف النموذجي']);
+    expect(await count(`profiles where username = 'legacy-1'`)).toBe(1);
+    await db.query(
+      `update auth.users set email = 'legacy-1@legacy.awrad.local'
+        where email = 'legacy-1@users.awrad.local'`,
+    );
+  });
+
   it('records attendance on shared imported sessions', async () => {
     const marks = await db.query<{ session_date: string; status: string }>(
       `select s.session_date, a.status::text from attendance a join sessions s on s.id = a.session_id
@@ -410,8 +425,12 @@ describe('executeImport against the local database', () => {
     });
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(result.accountsCreated).toEqual([
-      { name: 'زيد التجريبي', email: 'legacy-2@legacy.awrad.local' },
+      { name: 'زيد التجريبي', username: 'legacy-2' },
     ]);
+    // The report lists the username read back from profiles, and no e-mail address.
+    const text = formatSummary(buildReport(viaGoTrue, result, { files: {} }));
+    expect(text).toContain('زيد التجريبي ← legacy-2');
+    expect(text).not.toContain('@');
     expect(result.logsSaved).toBe(1);
     const profile = await db.query(
       `select p.is_active, p.group_id, i.accepted_at is not null as accepted

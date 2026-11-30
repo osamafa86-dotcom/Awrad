@@ -6,8 +6,8 @@
 **المرجع الملزِم** لما يعمل وأين: [`deploy/vps/README.md`](../deploy/vps/README.md). هذا الدليل لا يكرّره،
 بل يرتّب حوله الإجراءات.
 
-> **ما ليس موجودًا بعد:** بيئة إنتاج منفصلة (الموجود نسخة تجريبية)، ومزوّد بريد حقيقي (المفاتيح `SMTP_*` جاهزة في
-> compose؛ بدونها تُجمع الرموز في Mailpit)، والمؤقّت الليلي للنسخ الاحتياطي وأوّل تمرين استعادة على الخادم (السكربتان
+> **ما ليس موجودًا بعد:** بيئة إنتاج منفصلة (الموجود نسخة تجريبية)، ومزوّد بريد (لم يعد شرطًا: الدخول باسم مستخدم وكلمة مرور
+> ولا يُرسَل أي بريد؛ Mailpit باقٍ على التجريبية ولا يُستعمل للدخول)، والمؤقّت الليلي للنسخ الاحتياطي وأوّل تمرين استعادة على الخادم (السكربتان
 > جاهزان، §3)، وبناءات المتاجر (لا ملف `apps/awrad.yml` في مستودع `appstore-release` بعد).
 >
 > المواصفة (§15) تصف بديلًا سحابيًا: Supabase Cloud للخلفية وVercel للوحة وEAS للبناءات. لم يُعتمد للتشغيل؛
@@ -24,10 +24,10 @@
 |---|---|---|---|
 | `db` | `supabase/postgres:17.12.0.002` | قاعدة البيانات، وفيها `pg_cron` و`pg_net`. البيانات في الحجم `pgdata` | — (داخلية) |
 | `migrate` (مرّة) | `postgres:17-alpine` | يطبّق `supabase/migrations/*.sql` ثم البذرة مرّة (`migrate.sh`) | — |
-| `auth` (يصلها Caddy بـ `awrad-auth`) | `supabase/gotrue:v2.198.0` | الدخول برمز البريد | `awrad-api.emdatra.org/auth/v1` |
+| `auth` (يصلها Caddy بـ `awrad-auth`) | `supabase/gotrue:v2.198.0` | الدخول باسم مستخدم وكلمة مرور (عنوان داخلي `<username>@users.awrad.local`)، وخطّاف قفل الحساب (§10) | `awrad-api.emdatra.org/auth/v1` |
 | `rest` (يصلها Caddy بـ `awrad-rest`) | `postgrest/postgrest:v16.6` | واجهة REST وRPC | `awrad-api.emdatra.org/rest/v1` |
-| `functions` (يصلها Caddy بـ `awrad-functions`) | `supabase/edge-runtime:v1.79.5` | `invite-user` و`send-reminders` | `awrad-api.emdatra.org/functions/v1` |
-| `mail` (يصلها Caddy بـ `awrad-mail`) | `axllent/mailpit:v1.34.0` | يستقبل كل البريد (رموز الدخول). في الذاكرة: يُمحى عند إعادة التشغيل | `awrad-mail.emdatra.org` (بكلمة مرور) |
+| `functions` (يصلها Caddy بـ `awrad-functions`) | `supabase/edge-runtime:v1.79.5` | `manage-user` (إنشاء الحسابات وإعادة التعيين وتعديل الاسم) و`send-reminders` | `awrad-api.emdatra.org/functions/v1` |
+| `mail` (يصلها Caddy بـ `awrad-mail`) | `axllent/mailpit:v1.34.0` | يستقبل أي بريد تُرسله GoTrue — لا شيء بعد الآن يُرسَل للدخول؛ باقٍ على التجريبية ولا يُستعمل. في الذاكرة | `awrad-mail.emdatra.org` (بكلمة مرور) |
 | `admin` (يصلها Caddy بـ `awrad-admin`) | `awrad-admin:latest` (يُبنى محليًا) | لوحة الشيخ (Next.js) | `awrad.emdatra.org` |
 | `web-build` (مرّة) | `awrad-workspace:latest` | يصدّر ويب الطالب إلى `/srv/sites/www/awrad-app/current` | `awrad-app.emdatra.org` (Caddy يخدمه ساكنًا) |
 | `import` (مرّة، `tools`) | `awrad-workspace:latest` | استيراد الجداول القديمة (§9) | — |
@@ -36,7 +36,7 @@
 |---|---|
 | `/opt/sites/awrad/repo` | نسخة فرع `build/mvp` من هذا المستودع؛ منها يُبنى كل شيء |
 | `/opt/sites/awrad/.env` (600) | الأسرار (§4) |
-| `/opt/sites/awrad/secrets/` | كلمة مرور صندوق البريد، وبصمتها، وعلامة البذرة |
+| `/opt/sites/awrad/secrets/` | كلمة مرور صندوق البريد، وبصمتها، وعلامة البذرة. (الحسابات التجريبية بلا كلمات في البذرة: جولة تضع بصمات bcrypt، §10) |
 | `/srv/sites/caddy/awrad.caddy` | إعداد Caddy للنطاقات الأربعة |
 
 ### الاختصار `dc` في كل الأوامر أدناه
@@ -111,7 +111,7 @@ SITE=awrad AWRAD_ENV_FILE=/opt/sites/awrad/.env bash /opt/sites/awrad/repo/deplo
 ### الاستعادة الحقيقية (جولة `task.sh`)
 
 > تمرّن عليها كاملةً أوّلًا في مشروع compose مؤقّت (`-p awrad-restore`، حجمه وحده، بلا Caddy): الخطوات أدناه نفسها،
-> ثمّ دخول برمز لحساب مستعاد، وفحص RLS (طالب يرى صفوفه وحده)، وتسجيل RTO وRPO. جولة mahfazapay.
+> ثمّ دخول بكلمة مرور لحساب مستعاد، وفحص RLS (طالب يرى صفوفه وحده)، وتسجيل RTO وRPO. جولة mahfazapay.
 
 الاستعادة تكتب فوق البيانات الحالية. خذ نسخة من الحالي أولًا، ثمّ:
 
@@ -145,30 +145,26 @@ dc exec -T db psql -U postgres -d postgres -tAc "select ensure_reminder_schedule
 
 | السرّ | ماذا يتطلّب تدويره | أثره على المستخدمين |
 |---|---|---|
-| `JWT_SECRET` | يُولَّد معه `ANON_KEY` و`SERVICE_ROLE_KEY` جديدان (رموز JWT موقّعة به، بالدورين `anon` و`service_role`). على الحجم القائم: `alter database postgres set "app.settings.jwt_secret" to …` كـ `supabase_admin` (`db-init/jwt.sql` لا يعمل إلا عند التهيئة). ثم `dc up -d auth rest functions`، وإعادة بناء اللوحة وويب الطالب لأن `ANON_KEY` مبنيّ فيهما: `dc --profile build build`، `dc up -d admin`، ثم `web-build` | يخرج الجميع ويدخلون برمز جديد |
+| `JWT_SECRET` | يُولَّد معه `ANON_KEY` و`SERVICE_ROLE_KEY` جديدان (رموز JWT موقّعة به، بالدورين `anon` و`service_role`). على الحجم القائم: `alter database postgres set "app.settings.jwt_secret" to …` كـ `supabase_admin` (`db-init/jwt.sql` لا يعمل إلا عند التهيئة). ثم `dc up -d auth rest functions`، وإعادة بناء اللوحة وويب الطالب لأن `ANON_KEY` مبنيّ فيهما: `dc --profile build build`، `dc up -d admin`، ثم `web-build` | يخرج الجميع ويدخلون من جديد بأسماء مستخدميهم وكلماتهم (لا تتغيّر) |
 | `ANON_KEY` وحده | يُوقَّع بـ `JWT_SECRET` الحالي. `dc up -d functions`، ثم إعادة بناء اللوحة وويب الطالب كما أعلاه. (التطبيق على المتاجر، حين يصدر، يحمله في بنائه: يلزم إصدار جديد) | لا شيء إن بُني الكل |
 | `SERVICE_ROLE_KEY` | يُوقَّع بـ `JWT_SECRET` الحالي. `dc up -d functions`. الرمز القديم يبقى صالحًا ما بقي `JWT_SECRET`؛ لإبطاله دوّر `JWT_SECRET` | لا شيء |
 | `CRON_SECRET` | يُحدَّث في مكانين معًا: `.env` ثم `dc up -d functions`، و`alter database postgres set app.cron_secret = :'secret'` كـ `supabase_admin` (README النشر، خطوة التذكيرات 3)، ثم `select ensure_reminder_schedule();` في جلسة جديدة | لا شيء؛ إن اختلف السرّان تردّ الدالة 401 ولا تصل التذكيرات |
 | `POSTGRES_PASSWORD` | كلمة مرور كل أدوار القاعدة التي تدخل بكلمة: `postgres` و`supabase_admin` (يضبطهما الصورة عند التهيئة؛ `migrate.sh` وسكربت البذرة يتّصلان بـ `postgres`)، وأدوار `db-init/roles.sql`: `authenticator` (PostgREST) و`supabase_auth_admin` (GoTrue) و`pgbouncer` و`supabase_functions_admin` و`supabase_storage_admin` و`supabase_replication_admin` و`supabase_read_only_user`. الترتيب: (1) `alter role … with password` لكلٍّ منها بالكلمة الجديدة، كـ `supabase_admin` عبر المقبس المحلي داخل الحاوية (`dc exec -T db psql -U supabase_admin -d postgres`، كما في خطوة التذكيرات 2 في README النشر)، والكلمة متغيّر psql بـ `-v`؛ (2) الكلمة الجديدة في `.env`؛ (3) `dc up -d db auth rest` (تُعاد بيئتها)؛ (4) القياس: `dc --profile tools run --rm migrate` يمرّ (لا جديد)، و`awrad-auth` و`awrad-rest` يعملان | انقطاع قصير |
-| كلمة مرور Mailpit (`MAIL_USER`، `MAIL_PASSWORD`) | تُحدَّث في أربعة أماكن: `.env`، و`secrets/mail-basicauth.txt`، و`secrets/mail-ui.htpasswd` (bcrypt)، وكتلة `basic_auth` في `/srv/sites/caddy/awrad.caddy`. ثم `dc up -d mail` و`docker exec deploy-caddy-1 caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile` | من يقرأ الرموز يحتاج الكلمة الجديدة |
-| SMTP (`SMTP_PASS`) | حين يُضبط مزوّد البريد (README النشر، «البريد في الإنتاج»): الكلمة الجديدة عند المزوّد، ثمّ في `.env`، ثمّ `dc up -d auth`، ثمّ رمز دخول إلى بريد خارجي. بلا `SMTP_*` يرسل GoTrue إلى Mailpit | لا شيء إن تمّ بالترتيب |
+| كلمة مرور Mailpit (`MAIL_USER`، `MAIL_PASSWORD`) | تُحدَّث في أربعة أماكن: `.env`، و`secrets/mail-basicauth.txt`، و`secrets/mail-ui.htpasswd` (bcrypt)، وكتلة `basic_auth` في `/srv/sites/caddy/awrad.caddy`. ثم `dc up -d mail` و`docker exec deploy-caddy-1 caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile` | من يفتح الصندوق يحتاج الكلمة الجديدة (لا علاقة له بالدخول) |
+| SMTP (`SMTP_PASS`) | لا يُضبط مزوّد SMTP اليوم (الدخول لا يرسل بريدًا). إن اعتُمد لاحقًا فالكلمة الجديدة عند المزوّد ثمّ في `.env` ثمّ `dc up -d auth` | لا شيء |
 
-تحقّق بعد كل تدوير: دخول برمز إلى اللوحة، وفي ساعة التذكير التالية §7.
+تحقّق بعد كل تدوير: دخول باسم مستخدم وكلمة مرور إلى اللوحة، وفي ساعة التذكير التالية §7.
 
 ## 5. إضافة مجموعة ومشرف
 
 1. **المجموعة:** المدير في اللوحة ← «الإعدادات» ← «مجموعة جديدة»: الاسم، والمنطقة الزمنية، وبداية الأسبوع
    ([دليل الشيخ](admin-manual.md) §10). لا عمل على الخادم.
-2. **المشرف:** اللوحة تدعو **طلابًا** فقط (نموذج الدعوة يرسل الدور `student` دائمًا). دالة `invite-user` تقبل
-   `supervisor`، لكن لا واجهة لها بعد. لإنشاء مشرف اليوم، جولة `task.sh` بنمط `deploy/vps/seed-demo.sh`:
-   صفّ في `invitations` بالدور `supervisor` والمجموعة، ثم `POST /admin/users` على GoTrue بمفتاح الخدمة
-   (يقرؤه python من `.env`، فلا يظهر في وسائط أي عملية). مشغّل `handle_new_user` يبني الملف من الدعوة.
-   بديل أبسط: يدعوه المدير طالبًا من اللوحة، ثم في جولة:
-   `update profiles set role = 'supervisor' where id = '<id>';` كـ `postgres`.
-   الترقية لا تغيّر `is_tracked` ولا `group_id`: يبقى مُتابَعًا في مجموعته، وهذا مقصود لمشرف يسجّل أوراده أيضًا
-   (المواصفة §5). إن كان لا يسجّل فأطفئ «مُتابَع» من صفحته في اللوحة (أو
-   `update profiles set is_tracked = false where id = '<id>';`)، فلا يظهر في النظرة العامة والحضور.
-3. المدير يختاره في «المشرفون» للمجموعة ويحفظ. المشرف يدخل برمز البريد كأي مستخدم.
+2. **المشرف:** المدير في اللوحة ← «الطلاب» ← «طالب جديد» ويختار «الدور» ← مشرف (للمدير وحده؛ المشرف لا يُنشئ إلا
+   طلابًا في مجموعاته، [دليل الشيخ](admin-manual.md) §3). تُعرض له كلمة من اثني عشر رمزًا مرة واحدة، فيعطيها للمشرف.
+   لا عمل على الخادم. (دالة `manage-user` تتحقّق من الصلاحية في الخادم، لا في الواجهة.)
+   الحساب يُنشأ مُتابَعًا في المجموعة التي اختيرت؛ إن كان لا يسجّل أوراده فأطفئ «مُتابَع» من صفحته (أو
+   `update profiles set is_tracked = false where id = '<id>';`)، فلا يظهر في النظرة العامة والحضور (المواصفة §5).
+3. المدير يختاره في «المشرفون» للمجموعة ويحفظ. المشرف يدخل باسم مستخدمه وكلمة مروره كأي مستخدم.
 
 ## 6. ترقية الإصدار (إعادة النشر)
 
@@ -188,7 +184,7 @@ dc exec -T db psql -U postgres -d postgres -tAc "select ensure_reminder_schedule
 ترحيل جديد لا يُعدَّل بعد دمجه؛ يُضاف ملف جديد. صور الخدمات (`supabase/postgres`، `gotrue`، …) مثبَّتة بأرقامها في
 compose؛ ترقيتها تغيير في compose يمرّ بالطريق نفسه، بعد نسخة احتياطية (§3).
 
-## 7. التذكيرات أو البريد لا يصلان
+## 7. التذكيرات لا تصل
 
 ### كيف تعمل التذكيرات
 
@@ -251,16 +247,6 @@ select platform, count(*) from push_tokens group by 1;
 **إيصالات Expo:** الدالة تقرأ «تذاكر» Expo عند الإرسال (تُعدّ في `sent` و`failed`)، ولا تطلب «الإيصالات»
 اللاحقة (`getReceipts`) ولا تحفظ أرقام التذاكر. فلا يظهر عندنا ما ردّته Apple أو Google بعد قبول Expo. هذا غير مبني.
 
-### البريد (رموز الدخول والدعوات)
-
-كل بريد يذهب اليوم إلى Mailpit لا إلى صندوق المستخدم. «لم يصل الرمز» تعني:
-
-1. افتح `https://awrad-mail.emdatra.org` بكلمة المرور من `secrets/mail-basicauth.txt`. الرسالة هناك؟ فالإرسال سليم.
-2. Mailpit في الذاكرة: إعادة تشغيله تمحو الرسائل، والحدّ 500 رسالة.
-3. ليست هناك؟ `dc logs --since 30m auth` (حدود المعدّل: رسالة لكل مستخدم في الثانية، و`RATE_LIMIT_EMAIL_SENT` رسالة في
-   الساعة، 60 افتراضيًا؛ و`/otp` و`/verify` محدودان لكل عنوان عميل — 429 = حدّ)، و`dc ps mail`.
-4. «هذا البريد غير مسجَّل لدينا» عند الدخول: لا حساب بهذا البريد (يُدعى أولًا).
-
 ## 8. التراجع
 
 التراجع الكامل (حذف المشروع والقاعدة وإعداد Caddy والمجلّدات) في README النشر، «التراجع الكامل». يحذف كل
@@ -301,11 +287,62 @@ sudo ls -l /opt/sites/awrad/import                             # الأحجام 
 
 ```sh
 SITE=awrad AWRAD_ENV_FILE=/opt/sites/awrad/.env bash deploy/vps/backup.sh
-dc --profile tools run --rm import $ARGS --execute            # [--admin <بريد المدير> إن تعدّد المديرون]
+dc --profile tools run --rm import $ARGS --execute            # [--admin <العنوان الداخلي للمدير، مثل admin@users.awrad.local> إن تعدّد المديرون]
 echo "exit=$?"                                                 # 1 = صفٌّ رُفض (العدد في الملخّص، التفاصيل في report.json)
 ```
 
 القياس بعده (أعداد فقط): `dc exec -T db psql -U postgres -d postgres -tAc "select count(*) from logs"` قبل التنفيذ وبعده،
 والفرق يساوي «حُفظ: N سجلًّا». إعادة الجولة آمنة: السجلّات الموجودة تُترك ولا يُكتب شيء ثانيةً (القرار FIN-9).
 بعد الاستيراد: احذف الملفات من الخادم إن لم تعد لازمة (`sudo rm -r /opt/sites/awrad/import`).
+
+## 10. الدخول وكلمات المرور
+
+الدخول باسم مستخدم وكلمة مرور لكل المستخدمين ([المواصفة](01-design-spec.md) F-02؛
+[التصميم](superpowers/specs/2026-11-30-username-password-sign-in-design.md)): GoTrue يتحقّق من كلمة المرور بالعنوان
+الداخلي `<username>@users.awrad.local` (لا يستقبل بريدًا ولا يُرسَل إليه شيء). `GOTRUE_PASSWORD_MIN_LENGTH` = 8.
+المستخدمون ينشئهم المشرف والمدير من اللوحة عبر `manage-user` (كلمة تُعرض مرة واحدة)؛ لا أحد يعمل على الخادم لذلك.
+
+### قفل الحساب والخطّاف
+
+بعد **10 كلمات خاطئة متتالية** يُقفل الحساب **15 دقيقة** (يُرفض حتى بالكلمة الصحيحة). يستدعي GoTrue بعد كل فحص
+كلمة الخطّاف `password_verification_attempt` (الترحيل 0025) عبر
+`GOTRUE_HOOK_PASSWORD_VERIFICATION_ATTEMPT_ENABLED` و`…_URI` في compose؛ جدول `login_failures` يحمل العدّ ونهاية القفل.
+المستخدم المقفل يرى رسالة الكلمة الخاطئة نفسها («اسم المستخدم أو كلمة المرور غير صحيحة»)، والمشرف يرى سطر القفل في صفحة
+الطالب. فكّه: «إعادة تعيين كلمة المرور» من اللوحة (يحذف صفّ `login_failures` وينهي الجلسات)، أو الانتظار.
+
+**الفحص** (جولة `task.sh`، أعداد فقط): `dc logs --since 30m auth` للأخطاء؛ و
+`select count(*) from login_failures where locked_until > now();` عدد المقفلين الآن. وإن ردّ الدخول بخطأ غير معتاد
+لكل المستخدمين فاشتبه في الخطّاف أولًا: ابحث في `dc logs auth` عن «hook». إن فشل الخطّاف لم يدخل أحد؛ والإصلاح
+بإعادة تطبيق الترحيل 0025، أو إيقاف المتغيّرين مؤقّتًا ثم `dc up -d auth` (يُسجَّل ذلك في الجولة، ويُعاد تفعيلهما بعد الإصلاح).
+
+**جلسات تُنهى:** «إعادة تعيين كلمة المرور» تحذف صفوف المستخدم من `auth.sessions` بالدالة `revoke_user_sessions`، وهذه
+تحتاج صلاحيتَي SELECT وDELETE لـ `postgres` على `auth.sessions` (`deploy/vps/db-init/auth-grants.sql`). الجدول ينشئه
+GoTrue عند أوّل تشغيل، فتعيد مهمّة النشر تطبيق الملف حين يُظهر فحصها نقص صلاحية. إن فشلت إعادة تعيين بخطأ صلاحية فهذه هي
+العلّة: أعد تطبيق الملف كـ `supabase_admin` ثم أعد المحاولة.
+
+### حسابات التجريبية ولا كلمات في البذرة
+
+`seed-demo.sh` ينشئ `admin` و`supervisor` و`student1` و`student2` بعناوين `…@users.awrad.local` **بلا كلمات مرور**. جولة الخادم
+تضع بعدها بصمات bcrypt في `auth.users.encrypted_password`، يولّد المتحكّم الكلمات في جلسته ولا يضع في `task.sh` إلا
+البصمات، ويسلّمها للمالك في المحادثة. لا كلمة تمرّ في ملف أو سجلّ.
+
+### نسيان آخر مدير (لا مدير آخر يعيد التعيين)
+
+يوصى بحسابَي مدير على الأقل ([دليل الشيخ](admin-manual.md) §1). إن نسي المدير **الوحيد** كلمته فلا مدخل في اللوحة؛ المالك بلا طرفية، فالاستعادة
+جولة `task.sh` تكتب بصمة bcrypt جديدة، ولا تمرّ الكلمة نفسها فيها:
+
+1. المتحكّم يولّد كلمة جديدة (12 رمزًا بثلاث مجموعات، كما يولّدها `manage-user`) ويحسب بصمتها bcrypt في جلسته.
+2. الجولة تعدّ قبل التغيير: `select count(*) from profiles where role = 'admin' and is_active;` (للتأكّد أن الحساب المقصود هو الوحيد) ثم
+   تحدّث بالبصمة وحدها، كـ `supabase_admin` (البصمة متغيّر psql بـ `-v`، لا في نصّ SQL):
+   ```sql
+   update auth.users set encrypted_password = :'hash',
+          email = lower(:'username') || '@users.awrad.local', email_confirmed_at = coalesce(email_confirmed_at, now())
+    where id = (select id from profiles where username = :'username' and role = 'admin');
+   -- ثم حيث يوجد الجدول (GoTrue ≥ 2.x): auth.identities.identity_data.email = العنوان نفسه
+   delete from login_failures where user_id = (select id from profiles where username = :'username');
+   ```
+3. القياس بعدها: طلب كلمة مرور إلى `…/auth/v1/token?grant_type=password` من الجولة نفسها بالكلمة الجديدة ← 200 (بلا طباعة
+   الرمز)، وبكلمة خاطئة ← 400. الكلمة تُسلَّم للمالك في المحادثة، وينصح بتغييرها من «حسابي» ثم إنشاء مدير ثانٍ.
+4. حسابٌ لا يحمل بعد العنوان الداخلي (حساب قديم) يُضبط عنوانه في الخطوة 2 نفسها، وكذلك **أول مدير في بيئة جديدة**:
+   البذرة لا تضع كلمات، فيُدخل المتحكّم بصمة `admin` بهذه الطريقة قبل أي دخول.
 

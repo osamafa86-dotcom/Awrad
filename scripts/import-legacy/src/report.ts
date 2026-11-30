@@ -204,7 +204,7 @@ export function formatSummary(
     lines.push(
       `حسابات أُنشئت: ${result.accountsCreated.length}؛ أُعيد استعمالها: ${result.accountsReused.length}`,
     );
-    if (detail) for (const a of result.accountsCreated) lines.push(`  • ${a.name} ← ${a.email}`);
+    if (detail) for (const a of result.accountsCreated) lines.push(`  • ${a.name} ← ${a.username}`);
     lines.push(`تاريخ الانضمام عُدِّل لـ ${result.joinedAtUpdated} طالب`);
     lines.push(`إخفاقات: ${result.failures.length}`);
     if (detail) {

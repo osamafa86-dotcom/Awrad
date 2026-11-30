@@ -19,13 +19,13 @@ pnpm import-legacy --daily ~/awrad-import/daily.csv --weekly ~/awrad-import/week
 pnpm import-legacy --daily … --weekly … --attendance …
 
 # 3) التنفيذ
-pnpm import-legacy --daily … --weekly … --attendance … --execute [--admin sheikh@example.com]
+pnpm import-legacy --daily … --weekly … --attendance … --execute [--admin admin@users.awrad.local]
 ```
 
 - المسارات النسبية تُحسب من جذر المستودع (حيث يُشغَّل pnpm).
 - أيّ ملف من الثلاثة اختياري (واحد على الأقل). `--mapping` افتراضيًا `scripts/import-legacy/out/mapping.json`
   و`--report` افتراضيًا `scripts/import-legacy/out/report.json`.
-- `--admin`: المدير المنفّذ (يُسجَّل في `audit_log`)؛ يُستغنى عنه إن كان في القاعدة مدير فعّال واحد.
+- `--admin`: المدير المنفّذ بعنوانه الداخلي `<اسم المستخدم>@users.awrad.local` (يُسجَّل في `audit_log`)؛ يُستغنى عنه إن كان في القاعدة مدير فعّال واحد.
 - `--counts-only`: الملخّص أعداد فقط، بلا أسماء ولا قيم من الجداول ولا عناوين أعمدة (التفاصيل في `report.json`).
   للتشغيل على الخادم، حيث يُدفع سجلّ المهمة إلى git (انظر «الاستيراد على الخادم» أدناه).
 - رمز الخروج 1 إن فشل أي صفّ أثناء التنفيذ (التفاصيل في الملخّص و`report.json`).
@@ -107,8 +107,8 @@ pnpm import-legacy --daily … --weekly … --attendance … --execute [--admin 
 - الأسماء غير المذكورة في `students` لا تُستورد، ويقترح التقرير لكلٍّ منها ملفات قريبة (تطابق تقريبي
   بعد تطبيع الاسم: التشكيل والتطويل والهمزات والتاء المربوطة والألف المقصورة و«ال»؛ مسافة ≤ 2) —
   اقتراحٌ فقط، لا يُعتمد آليًا. المسودة المولَّدة لا تقبل إلا التطابق الحرفي.
-- `createMissingAsInactive`: يُنشأ حساب طالب **معطَّل** ببريد نائب `legacy-<n>@legacy.awrad.local`
-  (دعوة بالمجموعة المذكورة، `is_tracked`)، فيبقى تاريخه في التقارير ويُحدَّث بريده لاحقًا إن عاد.
+- `createMissingAsInactive`: يُنشأ حساب طالب **معطَّل** ببريد نائب `legacy-<n>@legacy.awrad.local` (يشتقّ المُشغِّل منه اسم المستخدم `legacy-<n>`)
+  (دعوة بالمجموعة المذكورة، `is_tracked`)، فيبقى تاريخه في التقارير ويُعاد تفعيله لاحقًا إن عاد: يضغط المشرف «إعادة تعيين كلمة المرور» فيأخذ كلمة ويُنقل عنوانه إلى النطاق الداخلي.
 
 ## ما يحدث عند التنفيذ
 

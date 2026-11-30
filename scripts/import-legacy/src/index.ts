@@ -23,7 +23,7 @@ import { executeImport, findExistingLogs, loadCatalog, resolveAdmin, type AuthCo
 
 const USAGE = `الاستعمال:
   pnpm import-legacy --daily daily.csv [--weekly weekly.csv] [--attendance attendance.csv] \\
-    [--mapping mapping.json] [--execute] [--admin <بريد المدير>] [--report report.json] [--counts-only]
+    [--mapping mapping.json] [--execute] [--admin <العنوان الداخلي للمدير>] [--report report.json] [--counts-only]
 
 بلا --execute يعمل معاينةً: لا يكتب شيئًا ويطبع ملخّصًا ويكتب report.json.
 لا يستبدل سجلًّا موجودًا أبدًا: يتركه ويذكره في الملخّص والتقرير.

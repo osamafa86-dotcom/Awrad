@@ -79,21 +79,22 @@ pnpm --filter admin e2e         # Playwright: يبني ثم يشغّل next star
 
 **الحذف النهائي:** صفحة الطالب ودرج طلبات الحذف يفتحان الحوار نفسه `src/components/ConfirmDeleteDialog.tsx`: يسمّي الطالب
 وما يُحذف (الحساب، السجلّات، الحضور، طلبات الدعم)، ولا يتفعّل «حذف نهائي» حتى يُكتب الاسم الكامل كما هو (أو العبارة «حذف نهائي» إن لم يكن للطالب اسم مسجَّل)، ولا يُغلق
-بـ Esc أثناء الحذف. `admin_delete_user` (ترحيل 0012) يحذف مع الحساب دعواته (كل صفّ في `invitations` ببريده)، ولا يبقى
-إلا صفّ التدقيق `user.delete` بالمعرّف والبريد.
+بـ Esc أثناء الحذف. `admin_delete_user` (ترحيل 0012) يحذف مع الحساب دعواته (كل صفّ في `invitations` بعنوانه الداخلي)، ولا يبقى
+إلا صفّ التدقيق `user.delete` بالمعرّف واسم المستخدم (عنوانه الداخلي مشتقّ منه؛ لا بريد حقيقي).
 
 **طبقتا اختبار e2e** (`apps/admin/e2e/auth.spec.ts`، مشروعا `desktop` 1440 و`mobile` 390):
 - **(أ) بلا تسجيل دخول — تعمل في أي مكان.** إن لم تُضبط `NEXT_PUBLIC_*` يبني الاختبار على `http://127.0.0.1:54321`
-  بمفتاح وهمي؛ لا شيء يستمع هناك فيُعامَل كل طلب كغير مسجَّل. تتحقّق من التحويل إلى `/login` وRTL وحقل البريد LTR والخطّين والوضع الداكن.
+  بمفتاح وهمي؛ لا شيء يستمع هناك فيُعامَل كل طلب كغير مسجَّل. تتحقّق من التحويل إلى `/login` وRTL وحقلَي اسم المستخدم وكلمة المرور LTR والخطّين والوضع الداكن.
 - **(ب) بتسجيل دخول — تحتاج حزمة Supabase.** تُتخطّى ما لم تُضبط `E2E_SUPABASE_URL` و`E2E_SERVICE_ROLE_KEY`.
-  `e2e/seed.ts` (إعداد Playwright العام) يُنشئ مجموعتَي اختبار ودعوات وحسابات (مُشغِّل `handle_new_user` يبني الملفات):
-  `admin@` (مدير بلا مجموعة، غير مُتابَع)، و`sup1@`/`p1@`/`p3@test.example` في «مجموعة اختبار اللوحة» و`sup1` مشرفها،
-  و`sup2@`/`p2@test.example` في «مجموعة اختبار أخرى» و`sup2` مشرفها (كل المشرفين والطلاب مُتابَعون)،
-  و`p4@test.example` «طالب يطلب الحذف» في «مجموعة اختبار اللوحة» بطلب حذف حساب مفتوح (يُدرج بمفتاح الخدمة)،
-  و`p5@test.example` «طالب للحذف النهائي» في المجموعة نفسها (مُتابَع) بسجلّ يومي واحد قبل يومين يُحفظ عبر `save_log` بجلسة المدير، وحضور في مجلس «مجلس اختبار الحذف النهائي» لمجموعته
+  `e2e/seed.ts` (إعداد Playwright العام) يُنشئ مجموعتَي اختبار ودعوات وحسابات بالعنوان الداخلي وكلمة `E2E_PASSWORD` (في `e2e/users.ts`؛ للمكدّس المحلي وحده)
+  بأسماء مستخدمين تبدأ بـ `e2e.` (مُشغِّل `handle_new_user` يبني الملفات واسم المستخدم من الدعوة التي تسمّيها `invitation_id`):
+  `e2e.admin` (مدير بلا مجموعة، غير مُتابَع)، و`e2e.sup1`/`e2e.p1`/`e2e.p3` في «مجموعة اختبار اللوحة» و`sup1` مشرفها،
+  و`e2e.sup2`/`e2e.p2` في «مجموعة اختبار أخرى» و`sup2` مشرفها (كل المشرفين والطلاب مُتابَعون)،
+  و`e2e.p4` «طالب يطلب الحذف" في «مجموعة اختبار اللوحة» بطلب حذف حساب مفتوح (يُدرج بمفتاح الخدمة)،
+  و`e2e.p5` «طالب للحذف النهائي» في المجموعة نفسها (مُتابَع) بسجلّ يومي واحد قبل يومين يُحفظ عبر `save_log` بجلسة المدير، وحضور في مجلس «مجلس اختبار الحذف النهائي» لمجموعته
 بذلك اليوم عبر `set_attendance`؛
-  والدخول عبر الواجهة برمز يولّده `auth.admin.generateLink`.
-  ثم يحفظ سجلّات يومية معلومة لـ `p1` و`p3` عبر `save_log` بجلسة المدير (`generateLink` ثم `verifyOtp` بالمفتاح العام
+والدخول عبر الواجهة باسم المستخدم وكلمة المرور (`signIn()` في `e2e/helpers.ts`).
+  ثم يحفظ سجلّات يومية معلومة لـ `p1` و`p3` عبر `save_log` بجلسة المدير (دخول بكلمة المرور بالمفتاح العام
   `E2E_SUPABASE_ANON_KEY`)، بتواريخ نسبية إلى اليوم بمنطقة `Asia/Riyadh`؛ فحزمة تبقى أيامًا تحتفظ بسجلّات الأيام السابقة أيضًا.
   ويحفظ لـ `p1` سجلّ الأسبوع الحالي (بداية أسبوع مجموعته) بمراجعة «مراجعة الأسبوع التجريبية» وطلب دعم
   «أحتاج مساعدة في ورد القيام» فتكون حالته `open` (BR-10). `resetSupportFixtures()` في `e2e/seed.ts` يعيد بمفتاح الخدمة
@@ -114,12 +115,12 @@ pnpm --filter admin e2e
 ```
 `E2E_SKIP_BUILD=1` يعيد استخدام بناء `.next` الموجود. إن لم يتوفّر متصفح Playwright فاضبط
 `PW_CHROMIUM_EXECUTABLE` على مسار Chromium مثبَّت. في CI تشغّل المهمّة `admin-e2e` الطبقتين معًا.
-مشروع Playwright المسمّى `setup` (`e2e/auth.setup.ts`) يسبق `desktop` و`mobile`: يسجّل دخول `admin@` و`sup1@` و`sup2@` مرة واحدة
+مشروع Playwright المسمّى `setup` (`e2e/auth.setup.ts`) يسبق `desktop` و`mobile`: يسجّل دخول `e2e.admin` و`e2e.sup1` و`e2e.sup2` مرة واحدة
 عبر الواجهة ويحفظ الجلسات في `e2e/.auth/admin.json` و`e2e/.auth/sup1.json` و`e2e/.auth/sup2.json` (خارج git)، فتحمّلهما ملفات الطبقة (ب)
 بـ `test.use({ storageState: authFile('admin') })` بدل تسجيل دخول في كل اختبار؛ `auth.spec.ts` وحده يسجّل الدخول بنفسه
 لأن التدفق هو ما يختبره. بلا حزمة Supabase يُتخطّى المشروع ولا يحفظ شيئًا.
-`e2e/helpers.ts` يجمع `signIn()` و`oneTimeCode()` و`authFile()` لكل الملفات؛ `e2e/students.spec.ts` يدعو حسابًا ببريد فريد
-(`new-<وقت>-<مشروع>@test.example`) ويحذفه بمفتاح الخدمة في النهاية فتبقى البذرة كما هي، و`e2e/attendance.spec.ts`
+`e2e/helpers.ts` يجمع `signIn(page, username, password)` و`authFile()` لكل الملفات؛ `e2e/students.spec.ts` ينشئ حسابًا باسم مستخدم فريد
+من نموذج «طالب جديد» ويحذفه بمفتاح الخدمة في النهاية فتبقى البذرة كما هي، و`e2e/attendance.spec.ts`
 ينشئ مجالس عناوينها تبدأ بـ `e2e-مجلس` ويحذفها بمفتاح الخدمة قبل الملف وبعده، و`e2e/habits.spec.ts` ينشئ عادات
 أسبوعية أسماؤها تبدأ بـ `e2e-عادة` (لا يمسّ عادات البذرة، ولا يضيف يومية فتتغيّر أيام النظرة العامة) ويحذفها كذلك.
 
@@ -185,19 +186,34 @@ pnpm --filter @awrad/db exec vitest run --config tests/vitest.config.ts tests/00
 `e2e/settings.spec.ts` يغيّر `backfill_days` إلى 5 ويعيده إلى 2 بمفتاح الخدمة قبل الملف وبعده، وينشئ مجموعات أسماؤها تبدأ
 بـ `مجموعة الإعدادات` ويحذفها كذلك (بلا أعضاء).
 
-### دعوة طالب (F-01) ودالة `invite-user`
-مسار الدعوة: نموذج «دعوة طالب» (`/students/new`) ← Server Action `inviteStudent` (يتحقّق بـ zod، والدور ثابت `student`)
-← `supabase.functions.invoke('invite-user')` بعميل الكوكيز فيصل JWT المدير ← الدالة تتحقّق من `is_admin()` بعميل
-المستخدم، ثم بمفتاح الخدمة: تُدرج `invitations` ← `auth.admin.createUser({ email_confirm: true })` (مُشغِّل
-`handle_new_user` يبني الملف من الدعوة) ← `signInWithOtp` يرسل رمز الدخول بريدًا ترحيبيًا (محليًا في Mailpit؛ إن فشل
-تبقى الإجابة 200 مع `welcome_sent: false`). الأخطاء `403 FORBIDDEN` و`409 EMAIL_EXISTS` و`400 INVALID_INPUT`
-و`500 INVITE_FAILED`، وتُترجم في `src/messages/ar.ts`. الحذف النهائي ليس دالة Edge بل RPC `admin_delete_user` (ترحيل 0008).
+### إنشاء الحسابات (F-01) ودالة `manage-user`
+الحسابات تُنشأ وتُدار كلها من الدالة الطرفية `manage-user` (ترحيلا 0024 و0025؛ حلّت محلّ `invite-user`، ولا بريد في أي مسار).
+ثلاثة أفعال: `create` (اسم، دور، مجموعة، اسم مستخدم) و`reset_password` و`set_username`. المسار من اللوحة: نموذج «طالب جديد»
+← Server Action ← `supabase.functions.invoke('manage-user')` بعميل الكوكيز فيصل JWT المستدعي ← الدالة تقرأ دور المستدعي
+ومجموعاته المُشرَف عليها من `profiles` و`group_supervisors` (المدير: أي دور؛ المشرف: `student` في مجموعاته فقط؛ الطالب:
+لا شيء — التحقّق في الخادم لا في الواجهة)، ثم بمفتاح الخدمة: تُدرج `invitations` بالعنوان الداخلي
+`<username>@users.awrad.local` ← `auth.admin.createUser({ password, email_confirm: true, user_metadata: { invitation_id } })`
+(مُشغِّل `handle_new_user` يبني الملف واسم المستخدم من الدعوة التي سُمّيت) ← تردّ 200 بـ`username` و`password`:
+**الكلمة تظهر في هذا الجواب وحده**؛ لا تدخل `audit_log` ولا سجلّات الدالة ولا رسائل الأخطاء. إعادة التعيين تغيّر الكلمة وتنهي
+جلسات المستخدم (`revoke_user_sessions`) وتحذف صفّ `login_failures` (فكّ القفل). الأخطاء `400 INVALID_INPUT` و`403 FORBIDDEN`
+و`404 NOT_FOUND` و`409 USERNAME_TAKEN` و`500 FAILED`، وتُترجم في `src/messages/ar.ts`. الحذف النهائي ليس دالة Edge بل RPC
+`admin_delete_user` (ترحيل 0008). التوليد والتطبيع (`generatePassword` و`normalizeUsername` و`usernameToEmail`) في
+`packages/domain` وتُنسخ منها `supabase/functions/_shared/account.ts` للدالة.
+
+**قفل الحساب:** الخطّاف `password_verification_attempt` (ترحيل 0025) يعدّ الكلمات الخاطئة المتتالية في `login_failures`:
+10 ← قفل 15 دقيقة، برسالة الكلمة الخاطئة نفسها. محليًا وفي CI يُفعَّل بالمفتاح `hook.password_verification_attempt`
+في `supabase/config.jsonc` (على التجريبية: متغيّرا `GOTRUE_HOOK_PASSWORD_VERIFICATION_ATTEMPT_*` في compose). تحتاج جلسات
+المستخدم وفكّ القفل إلى `auth.sessions` مقروءةً ومحذوفةً لـ `postgres` (`deploy/vps/db-init/auth-grants.sql`).
+
+**الحسابات الأولى وكلمات المرور:** لا أحد يملك كلمة قبل أن يُنشئه `manage-user` أو جولة خادم تضع بصمة bcrypt في
+`auth.users.encrypted_password` (`docs/runbook.md` §10). `createTestUser()` في اختبارات قاعدة البيانات يُدرج بلا كلمة؛ للدخول
+الحقيقي في الاختبارات استعمل `auth.admin.createUser({ password })` كما تفعل بذرة e2e.
 
 بنية `supabase/functions`:
-- `invite-user/index.ts` و`_shared/auth.ts`: مدخل Deno 2 لا يعمل إلا داخل Supabase Edge Runtime (`supabase start` بلا
+- `manage-user/index.ts` و`_shared/auth.ts`: مدخل Deno 2 لا يعمل إلا داخل Supabase Edge Runtime (`supabase start` بلا
   `-x edge-runtime`، أو `supabase functions serve`)؛ يقرأ `SUPABASE_URL` و`SUPABASE_ANON_KEY` و`SUPABASE_SERVICE_ROLE_KEY`
   التي يحقنها المشغّل. `deno.json` (في `supabase/functions/` وفي مجلد كل دالة) يربط `@supabase/supabase-js` بـ `npm:`. مستثناة من `tsc` وeslint في `@awrad/db`.
-- `invite-user/handler.ts`: المنطق كله، وحدة نقية بلا استيرادات، تُختبر في Node:
+- `manage-user/handler.ts`: المنطق كله، وحدة نقية لا تستورد إلا مساعدات الحساب، تُختبر في Node:
 ```bash
 pnpm --filter @awrad/db exec vitest run --config functions/vitest.config.ts   # handler.test.ts بتبعيات وهمية
 pnpm --filter @awrad/db test     # اختبارات قاعدة البيانات ثم اختبارات الدوال
@@ -227,7 +243,7 @@ pnpm --filter @awrad/db test     # اختبارات قاعدة البيانات 
 بعد إضافته: `pnpm db:reset` ثم `pnpm db:types`. الاختبارات:
 ```bash
 pnpm --filter @awrad/db exec vitest run --config tests/vitest.config.ts tests/0013_reminders.test.ts tests/0014_reminders_weekly_time.test.ts
-pnpm --filter @awrad/db exec vitest run --config functions/vitest.config.ts   # send-reminders/handler.test.ts وinvite-user
+pnpm --filter @awrad/db exec vitest run --config functions/vitest.config.ts   # send-reminders/handler.test.ts وmanage-user
 ```
 
 `supabase/functions/send-reminders/`: `index.ts` مدخل Deno رقيق (يقرأ `CRON_SECRET` ويبني التبعيات بمفتاح الخدمة: RPC
@@ -257,5 +273,5 @@ select jobname, schedule from cron.job;   -- send-reminders | 0 * * * *
 - [ ] استبدل `extra.eas.projectId` في `apps/mobile/app.json` (القيمة المؤقتة `REPLACE_WITH_EAS_PROJECT_ID`) بمعرّف مشروع EAS؛ وإلا يعرض التطبيق «الإشعارات غير متاحة في هذا الإصدار».
 - [ ] Expo Push يحتاج أيضًا: مفاتيح FCM V1 مرفوعة إلى مشروع Expo، و`android.googleServicesFile` في `app.json` (بدونه يرمي `getExpoPushTokenAsync` على Android)، ومفتاح APNs وقدرة Push على `org.mafatih.awrad`.
 - [ ] الإعداد العامّ لبناء المتاجر (DEP-11 بعد تعديله): `apps/mobile/.env.production` لا يُرفع؛ تكتبه خطوة `prepare` في خط النشر من `EXPO_PUBLIC_SUPABASE_URL` و`EXPO_PUBLIC_SUPABASE_ANON_KEY` و`EXPO_PUBLIC_ADMIN_URL`.
-- [ ] بريد الإنتاج (FIN-4): مزوّد SMTP في `/opt/sites/$SITE/.env` (`SMTP_HOST` و`SMTP_PORT` و`SMTP_USER` و`SMTP_PASS` و`SMTP_SENDER`، و`RATE_LIMIT_EMAIL_SENT` بحجم الدعوات)، مع SPF/DKIM لنطاق المرسِل — انظر `deploy/vps/README.md`.
+- [ ] الدخول في الإنتاج (انظر `docs/backlog.md`): الحدّ الأدنى لطول كلمة المرور (8) على Supabase المستضاف، وقبوله العنوان الداخلي `users.awrad.local`، وتوفّر خطّاف التحقّق من كلمة المرور في الخطة. لا يلزم مزوّد بريد للدخول.
 - [ ] النسخ الاحتياطي (FIN-6): المؤقّت الليلي لـ `deploy/vps/backup.sh` وأوّل `restore-rehearsal.sh` ناجح — بوّابة قبل بيانات حقيقية (`docs/runbook.md` §3).
