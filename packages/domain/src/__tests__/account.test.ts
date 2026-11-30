@@ -13,6 +13,8 @@ describe('normalizeUsername', () => {
     ['  Anas.T ', 'anas.t'],
     ['anas١٢', 'anas12'],
     ['ANAS۳', 'anas3'],
+    ['Ａnas', 'anas'],
+    ['ａｎａｓ１２', 'anas12'],
   ])('normalizeUsername(%j) = %j', (input, expected) => {
     expect(normalizeUsername(input)).toBe(expected);
   });

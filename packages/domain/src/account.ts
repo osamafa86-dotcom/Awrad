@@ -48,9 +48,9 @@ function asciiDigits(input: string): string {
   });
 }
 
-/** Trim, lowercase and map Arabic digits to ASCII. Does not validate. */
+/** Trim, NFKC, lowercase, then map Arabic digits to ASCII. Does not validate. */
 export function normalizeUsername(input: string): string {
-  return asciiDigits(input.trim()).toLowerCase();
+  return asciiDigits(input.trim().normalize('NFKC').toLowerCase());
 }
 
 /** On an already-normalized value. */
