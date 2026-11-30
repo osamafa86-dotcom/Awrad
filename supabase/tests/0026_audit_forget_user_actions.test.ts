@@ -27,7 +27,7 @@ const insertRows = async (id: string, username: string) => {
   for (const [action, diff] of rows) {
     await db.query(
       `insert into audit_log (actor_id, action, target, diff) values ($1, $2, $3::jsonb, $4::jsonb)`,
-      [fx.adminId, action, JSON.stringify({ table: 'profiles', id }), JSON.stringify(diff)],
+      [fx.admin, action, JSON.stringify({ table: 'profiles', id }), JSON.stringify(diff)],
     );
   }
 };
