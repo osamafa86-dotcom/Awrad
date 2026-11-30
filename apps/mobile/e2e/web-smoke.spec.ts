@@ -851,7 +851,7 @@ test.describe('installable (PWA §A.1–2)', () => {
 });
 
 test.describe('service worker and offline (PWA §A.3)', () => {
-  test('registers after load, versioned by the build, and controls the page', async ({ page }) => {
+  test('registers after load, stamped with the build, and controls the page', async ({ page }) => {
     await page.goto('/today');
     await expect(visibleTestId(page, 'date-header-title')).toBeVisible();
     const reg = await page.evaluate(async () => {
@@ -859,8 +859,10 @@ test.describe('service worker and offline (PWA §A.3)', () => {
       return { scope: r.scope, script: r.active?.scriptURL ?? '' };
     });
     expect(new URL(reg.scope).pathname).toBe('/');
-    expect(reg.script).toMatch(/\/sw\.js\?v=[0-9a-f]{8,}$/);
+    expect(new URL(reg.script).pathname + new URL(reg.script).search).toBe('/sw.js');
     await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
+    // The export was stamped (scripts/stamp-sw.mjs): its cache is named after the whole build, not "unstamped".
+    await expect.poll(() => page.evaluate(() => caches.keys())).toEqual([expect.stringMatching(/^awrad-[0-9a-f]{16}$/)]);
     // The same build registers the same version from any page (no reinstall per route).
     await page.goto('/log/daily/2026-11-25');
     await expect(visibleTestId(page, 'date-header-title')).toBeVisible();

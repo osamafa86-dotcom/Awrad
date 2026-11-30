@@ -5,9 +5,11 @@ import { defineConfig } from '@playwright/test';
 // E2E_SKIP_EXPORT=1; locally the web server command exports first.
 const PORT = 4173;
 // e2e/serve.json mirrors the Caddy template's /log/<period>/<date> rewrite (QA-15), so a direct load of a past day
-// gets its own exported page.
+// gets its own exported page. Every export's service worker is stamped with the build (scripts/stamp-sw.mjs), as in CI
+// and deploy/vps/web-build.sh.
 const serve = `pnpm exec serve dist -l ${PORT} --no-port-switching -c ../e2e/serve.json`;
-const command = process.env.E2E_SKIP_EXPORT === '1' ? serve : `pnpm exec expo export -p web && ${serve}`;
+const command =
+  process.env.E2E_SKIP_EXPORT === '1' ? serve : `pnpm exec expo export -p web && node scripts/stamp-sw.mjs dist && ${serve}`;
 
 const phone = { viewport: { width: 390, height: 844 }, locale: 'ar' } as const;
 

@@ -1,6 +1,15 @@
 import { Platform } from 'react-native';
 
-import { buildVersion, serviceWorkerUrl } from './version';
+/**
+ * The worker's one URL. Its version is stamped into the file at export time (scripts/stamp-sw.mjs), so a new build is
+ * new bytes at the same URL, which the browser installs (review Important #1: a version read from the page's entry
+ * bundle and CSS missed deploys that changed only shared code).
+ */
+export const SERVICE_WORKER_URL = '/sw.js';
+
+interface Registration {
+  update?(): Promise<unknown>;
+}
 
 /** What registration needs from the page, injectable for tests (the DOM types are wider than this). */
 export interface ServiceWorkerHost {
@@ -8,12 +17,11 @@ export interface ServiceWorkerHost {
   /** The Metro dev server: its bundles are not the export's, and a worker there would only get in the way. */
   dev: boolean;
   window?: { addEventListener(type: 'load', listener: () => void, options?: { once: boolean }): void };
-  document?: {
-    readyState: DocumentReadyState;
-    querySelectorAll(selector: string): ArrayLike<{ getAttribute(name: string): string | null }>;
-  };
+  document?: { readyState: DocumentReadyState };
   navigator?: {
-    serviceWorker?: { register(url: string, options: { scope: string; updateViaCache: 'none' }): Promise<unknown> };
+    serviceWorker?: {
+      register(url: string, options: { scope: string; updateViaCache: 'none' }): Promise<Registration | unknown>;
+    };
   };
 }
 
@@ -28,8 +36,10 @@ function currentHost(): ServiceWorkerHost {
 
 /**
  * Registers public/sw.js for the whole site (PWA brief §A.3) — on web, in an exported build, once the page has loaded
- * (the worker's own downloads never compete with the app's first paint). The URL carries the build's version, so each
- * deploy installs a new worker. A browser without service workers, or a failed registration, leaves the app as it is.
+ * (the worker's own downloads never compete with the app's first paint) — and asks the browser to compare it with the
+ * server's copy on every load (`updateViaCache: 'none'`: never from the HTTP cache), so a deploy is picked up at the next
+ * visit even where the browser would skip its own check. A browser without service workers, or a failure, leaves the
+ * app as it is.
  */
 export function registerServiceWorker(host: ServiceWorkerHost = currentHost()): void {
   if (host.os !== 'web' || host.dev) return;
@@ -37,12 +47,11 @@ export function registerServiceWorker(host: ServiceWorkerHost = currentHost()): 
   const sw = nav?.serviceWorker;
   if (!win || !doc || !sw) return;
   const register = () => {
-    const urls = Array.from(doc.querySelectorAll('script[src], link[href]'), (el) => el.getAttribute('src') ?? el.getAttribute('href') ?? '');
-    const version = buildVersion(urls);
-    if (!version) return;
-    sw.register(serviceWorkerUrl(version), { scope: '/', updateViaCache: 'none' }).catch(() => {
-      // why: no worker means no offline page, nothing else; the app must not fail over it.
-    });
+    sw.register(SERVICE_WORKER_URL, { scope: '/', updateViaCache: 'none' })
+      .then((registration) => (registration as Registration | undefined)?.update?.())
+      .catch(() => {
+        // why: no worker means no offline page, nothing else; the app must not fail over it.
+      });
   };
   if (doc.readyState === 'complete') register();
   else win.addEventListener('load', register, { once: true });

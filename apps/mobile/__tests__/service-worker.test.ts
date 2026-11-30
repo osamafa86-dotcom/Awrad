@@ -1,11 +1,13 @@
-// PWA brief §A.3: public/sw.js, run in a sandbox with an in-memory Cache Storage and a fake network.
+// PWA brief §A.3: public/sw.js, run in a sandbox with an in-memory Cache Storage and a fake network. Its version (the
+// cache name) is the line scripts/stamp-sw.mjs rewrites after each export (review Important #1).
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 
 const SOURCE = fs.readFileSync(path.join(__dirname, '..', 'public', 'sw.js'), 'utf8');
 const ORIGIN = 'https://awrad-app.example.org';
-const VERSION = '1a2b3c4d';
+const VERSION = '1a2b3c4d5e6f7a8b';
+const VERSION_LINE = /^var VERSION = '[^']*';/m;
 const ENTRY = '/_expo/static/js/web/entry-24c7fc8386cbf4003056305f2d09a8ea.js';
 const FONT = '/assets/__node_modules/x/IBMPlexSansArabic_400Regular.ba73b8c18f3ecabea995bfe7535607e1.ttf';
 
@@ -41,7 +43,8 @@ const online: Network = (url) =>
     : file(`file ${new URL(url).pathname}`, url.endsWith('.png') ? 'image/png' : 'application/javascript');
 const offline: Network = () => Promise.reject(new TypeError('Failed to fetch'));
 
-function worker(network: Network = online, version = VERSION) {
+/** The worker as an export ships it: stamped with `version` (null: as committed, unstamped). */
+function worker(network: Network = online, version: string | null = VERSION) {
   const listeners: Record<string, (event: unknown) => void> = {};
   const store = new Map<string, FakeCache>();
   const caches = {
@@ -69,12 +72,13 @@ function worker(network: Network = online, version = VERSION) {
   // Called as fetch(request) or fetch(path, init); the init is only recorded.
   const fetch = jest.fn((input: FakeRequest | string) => net.impl(keyOf(input)));
   const self = {
-    location: { href: `${ORIGIN}/sw.js?v=${version}`, origin: ORIGIN },
+    location: { href: `${ORIGIN}/sw.js`, origin: ORIGIN },
     addEventListener: (type: string, fn: (event: unknown) => void) => void (listeners[type] = fn),
     skipWaiting: jest.fn(() => Promise.resolve()),
     clients: { claim: jest.fn(() => Promise.resolve()) },
   };
-  vm.runInNewContext(SOURCE, { self, caches, fetch, Response, URL, Promise, Error, TypeError });
+  const source = version === null ? SOURCE : SOURCE.replace(VERSION_LINE, `var VERSION = '${version}';`);
+  vm.runInNewContext(source, { self, caches, fetch, Response, URL, Promise, Error, TypeError });
 
   const lifecycle = async (type: 'install' | 'activate') => {
     let done: Promise<unknown> = Promise.resolve();
@@ -114,10 +118,15 @@ describe('service worker: install and activate', () => {
     expect(sw.self.clients.claim).toHaveBeenCalled();
   });
 
-  it('falls back to a "dev" cache name when the page gave no version', () => {
-    const sw = worker(online, '');
-    expect(sw.self.location.href.endsWith('v=')).toBe(true);
-    return sw.lifecycle('install').then(() => expect(sw.caches.store.has('awrad-dev')).toBe(true));
+  it('as committed (unstamped) it still works, under a cache name that says so', async () => {
+    const sw = worker(online, null);
+    await sw.lifecycle('install');
+    expect([...sw.caches.store.keys()]).toEqual(['awrad-unstamped']);
+  });
+
+  it('is registered at a fixed URL: a new export is a new worker because its bytes (the stamped version) differ', () => {
+    expect(SOURCE).toMatch(VERSION_LINE);
+    expect(SOURCE).not.toContain('searchParams');
   });
 });
 

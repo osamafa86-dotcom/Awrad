@@ -1,15 +1,17 @@
 /* أوراد — the student web app's service worker (PWA brief 2026-11-30). Plain script, no build step; its tests run it
  * in a sandbox (apps/mobile/__tests__/service-worker.test.ts) and in the browser (e2e/web-smoke.spec.ts).
  *
- * Versioned by the build: the page registers /sw.js?v=<hash of the export's entry bundle and stylesheet>
- * (src/pwa/version.ts), so every deploy is a new worker. It takes over at once (skipWaiting + clients.claim) and
- * deletes the caches of older builds: nobody stays on an old build.
+ * Versioned by the build: scripts/stamp-sw.mjs writes a hash of everything this worker caches (and of itself) into the
+ * VERSION line below after each export, so every deploy that changes any of it is a new /sw.js for the browser. The new
+ * worker takes over at once (skipWaiting + clients.claim) and deletes the caches of older builds: nobody stays on an
+ * old build, and the cache never keeps two builds.
  *
  * - Navigations: network first, never stored; offline, the Arabic fallback page (precached).
  * - Cache first: the build's content-hashed files (/_expo/static/), hashed fonts and images (/assets/…<hash>…), /icons/.
  * - Everything else goes to the network untouched: the API (its own host), /log/* data, the manifest, this file.
  */
-var VERSION = new URL(self.location.href).searchParams.get('v') || 'dev';
+// Stamped after each export (scripts/stamp-sw.mjs); 'unstamped' only in an export that skipped that step.
+var VERSION = 'unstamped';
 var PREFIX = 'awrad-';
 var CACHE = PREFIX + VERSION;
 var OFFLINE = '/offline.html';

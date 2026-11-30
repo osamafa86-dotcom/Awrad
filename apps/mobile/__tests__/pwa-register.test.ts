@@ -1,47 +1,7 @@
-// PWA brief §A.3: the service worker is registered on web only, after load, at a URL versioned by the build.
-import { registerServiceWorker, type ServiceWorkerHost } from '../src/pwa/register';
-import { buildVersion, serviceWorkerUrl } from '../src/pwa/version';
-
-const ENTRY = '/_expo/static/js/web/entry-24c7fc8386cbf4003056305f2d09a8ea.js';
-const CSS = '/_expo/static/css/web-77475a6570ec816d90d9b705feb15a5b.css';
-/** What /today.html references (entry, CSS, shared and route chunks, a font). */
-const TODAY = [
-  '/_expo/static/js/web/__expo-metro-runtime-b6df207378fad70f7d5676de945fdb11.js',
-  '/_expo/static/js/web/_layout-6044462b62f47aa8ad5fdfdb3c3b5a8a.js',
-  '/_expo/static/js/web/__common-3c477001daee710b83c2bc9f6a90586a.js',
-  ENTRY,
-  CSS,
-  '/assets/__node_modules/x/IBMPlexSansArabic_400Regular.ba73b8c18f3ecabea995bfe7535607e1.ttf',
-  '/favicon.ico',
-];
-
-describe('buildVersion', () => {
-  it('is a short hex hash of the build entry bundle and its CSS', () => {
-    expect(buildVersion(TODAY)).toMatch(/^[0-9a-f]{8}$/);
-  });
-
-  it('is the same on every page of one build (route chunks and preloads do not count)', () => {
-    const logPage = [ENTRY, CSS, '/_expo/static/js/web/[date]-aacb12ab5a9be8ac3c6c570eccc0f252.js', ENTRY];
-    expect(buildVersion(logPage)).toBe(buildVersion(TODAY));
-    expect(buildVersion([`https://awrad-app.example.org${CSS}`, `https://awrad-app.example.org${ENTRY}`])).toBe(buildVersion(TODAY));
-  });
-
-  it('changes when the entry bundle or the CSS of the build changes', () => {
-    const v = buildVersion(TODAY);
-    expect(buildVersion([ENTRY.replace('24c7', '0000'), CSS])).not.toBe(v);
-    expect(buildVersion([ENTRY, CSS.replace('7747', '0000')])).not.toBe(v);
-  });
-
-  it('is null without an entry bundle (dev server, unknown page)', () => {
-    expect(buildVersion([CSS, '/index.bundle?platform=web'])).toBeNull();
-  });
-});
-
-describe('serviceWorkerUrl', () => {
-  it('puts the version in the query string of /sw.js', () => {
-    expect(serviceWorkerUrl('1a2b3c4d')).toBe('/sw.js?v=1a2b3c4d');
-  });
-});
+// PWA brief §A.3: the service worker is registered on web only, after load, for the whole site. Its version is stamped
+// into sw.js at export time (scripts/stamp-sw.mjs), so the page registers one fixed URL (review Important #1: a version
+// read from the page's entry bundle and CSS missed deploys that changed only shared code).
+import { registerServiceWorker, SERVICE_WORKER_URL, type ServiceWorkerHost } from '../src/pwa/register';
 
 function host(readyState: DocumentReadyState, register = jest.fn(() => Promise.resolve({}))) {
   const listeners: Record<string, () => void> = {};
@@ -49,22 +9,28 @@ function host(readyState: DocumentReadyState, register = jest.fn(() => Promise.r
     os: 'web',
     dev: false,
     window: { addEventListener: (type: string, fn: () => void) => void (listeners[type] = fn) },
-    document: {
-      readyState,
-      querySelectorAll: () => TODAY.map((src) => ({ getAttribute: (a: string) => (a === 'src' || a === 'href' ? src : null) })),
-    },
+    document: { readyState },
     navigator: { serviceWorker: { register } },
   };
   return { h, register, fire: (type: string) => listeners[type]?.() };
 }
 
 describe('registerServiceWorker', () => {
-  it('waits for the load event, then registers the versioned worker for the whole site', () => {
+  it('waits for the load event, then registers /sw.js for the whole site, always revalidated', () => {
     const { h, register, fire } = host('interactive');
     registerServiceWorker(h);
     expect(register).not.toHaveBeenCalled();
     fire('load');
-    expect(register).toHaveBeenCalledWith(serviceWorkerUrl(buildVersion(TODAY)!), { scope: '/', updateViaCache: 'none' });
+    expect(SERVICE_WORKER_URL).toBe('/sw.js');
+    expect(register).toHaveBeenCalledWith('/sw.js', { scope: '/', updateViaCache: 'none' });
+  });
+
+  it('asks the browser to compare /sw.js with the server copy at every load (a deploy is a new worker)', async () => {
+    const update = jest.fn(() => Promise.resolve());
+    const { h } = host('complete', jest.fn(() => Promise.resolve({ update })));
+    registerServiceWorker(h);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(update).toHaveBeenCalledTimes(1);
   });
 
   it('registers at once when the page has already loaded', () => {
