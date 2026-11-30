@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -13,14 +14,17 @@ import { ar } from '../src/messages/ar';
 // one origin the way Caddy serves them (deploy/vps/awrad.caddy.tmpl: the file, then .html, then index.html; the /log
 // rewrite). Three kinds of deploy:
 //   A → B  the entry bundle differs (an inlined value read by route code);
-//   A → C  only the shared bundle __common-*.js differs (review Important #1: same entry, same CSS);
-//   A → D  only the offline page differs (D = A with another text, re-stamped here).
-// Runs when the three exports are given (CI's mobile-web job builds them; see .github/workflows/ci.yml):
-//   PWA_UPDATE_A=<dir> PWA_UPDATE_B=<dir> PWA_UPDATE_C=<dir> pnpm --filter mobile exec playwright test pwa-update
+//   A → C  only the shared bundle __common-*.js differs (review Important #1: same entry, same CSS, same route chunks);
+//   A → D  only the offline page differs.
+// C and D are made here from A, each as the export step would write it (see sharedOnlyDeploy), and stamped again.
+// C used to be a third export with another value read by shared code only, but Metro writes identical inputs in one of
+// two module orders (and ids), so about every other run every chunk of it, the entry too, had other bytes and another
+// name than A's: «same entry bundle» failed at random (final wave (c)).
+// Runs when the two exports are given (CI's mobile-web job builds them; see .github/workflows/ci.yml):
+//   PWA_UPDATE_A=<dir> PWA_UPDATE_B=<dir> pnpm --filter mobile exec playwright test pwa-update
 const A = process.env.PWA_UPDATE_A;
 const B = process.env.PWA_UPDATE_B;
-const C = process.env.PWA_UPDATE_C;
-test.skip(!A || !B || !C, 'needs three production exports: PWA_UPDATE_A, PWA_UPDATE_B and PWA_UPDATE_C');
+test.skip(!A || !B, 'needs two production exports: PWA_UPDATE_A and PWA_UPDATE_B');
 // One switchable server per worker: the tests of a file run one after the other.
 test.describe.configure({ mode: 'serial' });
 
@@ -62,6 +66,40 @@ const fileOf = (dir: string, kind: 'entry' | '__common' | 'css/web') =>
   new RegExp(`/_expo/static/(?:js/web|css)/${kind.replace('css/', '')}-[0-9a-f]+\\.(?:js|css)`).exec(read(dir, 'index.html'))![0];
 /** The version stamped into the export's worker. */
 const versionOf = (dir: string) => /^var VERSION = '([0-9a-f]{16})';/m.exec(read(dir, 'sw.js'))![1]!;
+/** Every file of an export, as sorted paths from its root with forward slashes. */
+function filesOf(dir: string, prefix = ''): string[] {
+  return fs.readdirSync(path.join(dir, prefix), { withFileTypes: true }).flatMap((entry) => {
+    const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+    return entry.isDirectory() ? filesOf(dir, rel) : [rel];
+  }).sort();
+}
+/** What the worker caches, as stamp-sw.mjs counts it: the build's files, assets, icons and the offline page. */
+const cachedOf = (dir: string) => filesOf(dir).filter((f) => /^(_expo\/static|assets|icons)\//.test(f) || f === 'offline.html');
+const stamp = (dir: string) => execFileSync(process.execPath, [path.join(__dirname, '..', 'scripts', 'stamp-sw.mjs'), dir]);
+
+/** Set by C's shared bundle only: a page that has it ran C's shared code. */
+const SHARED_ONLY_MARK = '__awradSharedOnlyDeploy';
+
+/**
+ * C: `from` after a deploy that changes only shared code, written as Metro and the export step write one (compared on
+ * two real exports that came out in the same module order): the shared bundle gets other bytes, so another
+ * content-hashed name (__common-<md5 of the bytes>.js); every page names the new file; the entry, the route chunks, the
+ * stylesheet and the assets stay byte for byte; the worker is stamped again.
+ */
+function sharedOnlyDeploy(from: string): string {
+  const to = fs.mkdtempSync(path.join(os.tmpdir(), 'awrad-pwa-C-'));
+  fs.cpSync(from, to, { recursive: true });
+  const before = fileOf(from, '__common');
+  const code = `${read(from, before)}\n;globalThis.${SHARED_ONLY_MARK} = true;\n`;
+  const after = before.replace(/[0-9a-f]+\.js$/, `${createHash('md5').update(code).digest('hex')}.js`);
+  fs.rmSync(path.join(to, before));
+  fs.writeFileSync(path.join(to, after), code);
+  for (const file of filesOf(to).filter((f) => f.endsWith('.html'))) {
+    fs.writeFileSync(path.join(to, file), read(to, file).replaceAll(before, after));
+  }
+  stamp(to);
+  return to;
+}
 
 let origin = '';
 const { state, server } = caddyLike();
@@ -120,10 +158,19 @@ test('a deploy that changes the entry bundle takes over at the next load', async
 });
 
 test('a deploy that changes only shared code (same entry, same CSS) is a new worker too, and the old cache goes', async ({ page }) => {
-  expect(fileOf(C!, 'entry'), 'same entry bundle').toBe(fileOf(A!, 'entry'));
-  expect(fileOf(C!, 'css/web'), 'same stylesheet').toBe(fileOf(A!, 'css/web'));
-  expect(fileOf(C!, '__common'), 'another shared bundle').not.toBe(fileOf(A!, '__common'));
-  await deploy(page, A!, C!);
+  const C = sharedOnlyDeploy(A!);
+  expect(fileOf(C, 'entry'), 'same entry bundle').toBe(fileOf(A!, 'entry'));
+  expect(fileOf(C, 'css/web'), 'same stylesheet').toBe(fileOf(A!, 'css/web'));
+  expect(fileOf(C, '__common'), 'another shared bundle').not.toBe(fileOf(A!, '__common'));
+  // Of all the worker caches, only the shared bundle changed: the worker's own bytes are what must tell the deploy.
+  const [cachedA, cachedC] = [cachedOf(A!), cachedOf(C)];
+  expect(cachedA.filter((f) => !cachedC.includes(f))).toEqual([fileOf(A!, '__common').slice(1)]);
+  expect(cachedC.filter((f) => !cachedA.includes(f))).toEqual([fileOf(C, '__common').slice(1)]);
+  for (const f of cachedA.filter((f) => cachedC.includes(f))) {
+    expect(fs.readFileSync(path.join(C, f)).equals(fs.readFileSync(path.join(A!, f))), `${f} is A's`).toBe(true);
+  }
+  await deploy(page, A!, C);
+  expect(await page.evaluate((mark) => (globalThis as Record<string, unknown>)[mark], SHARED_ONLY_MARK)).toBe(true);
 });
 
 test('a deploy that changes only the offline page reaches installed phones', async ({ page, context }) => {
@@ -132,7 +179,7 @@ test('a deploy that changes only the offline page reaches installed phones', asy
   fs.cpSync(A!, D, { recursive: true });
   const text = 'نص تجريبي لصفحة عدم الاتصال بعد النشر';
   fs.writeFileSync(path.join(D, 'offline.html'), read(A!, 'offline.html').replace(ar.pwa.offlineBody, text));
-  execFileSync(process.execPath, [path.join(__dirname, '..', 'scripts', 'stamp-sw.mjs'), D]);
+  stamp(D);
   await deploy(page, A!, D);
   await context.setOffline(true);
   await page.goto(`${origin}/weekly`);
