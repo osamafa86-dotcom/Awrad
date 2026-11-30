@@ -414,6 +414,12 @@ test.describe('settings account header (OQ-4)', () => {
     await expect(visibleTestId(page, 'account-name')).toHaveText(previewProfile.full_name);
     await expect(visibleTestId(page, 'account-group')).toHaveText(previewGroup.name);
     await expect(visibleTestId(page, 'account-email')).toContainText(PREVIEW_EMAIL);
+    // Review N1: a 51-character address wraps inside the card instead of running out of it (its start was cut off).
+    const card = await rectOf(header);
+    const email = await rectOf(visibleTestId(page, 'account-email'));
+    expect(email.x, 'email starts inside the card').toBeGreaterThanOrEqual(card.x);
+    expect(email.x2, 'email ends inside the card').toBeLessThanOrEqual(card.x2);
+    expect(email.height, 'the long email takes more than one line').toBeGreaterThan(30);
     for (const id of ['account-name', 'account-group', 'account-email']) {
       await expectNotClipped(page, id);
       const style = await visibleTestId(page, id).evaluate((el) => {

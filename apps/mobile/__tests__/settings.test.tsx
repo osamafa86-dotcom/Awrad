@@ -544,6 +544,25 @@ describe('settings — account header (OQ-4)', () => {
     expect(truncatingStyle(screen.getByTestId('account-header').props.style)).toEqual([]);
   });
 
+  // Review N1: on web the email's start-aligned box grew to the address's full width and ran out of the card.
+  test('a long email is capped at the card width and may break anywhere on web (F-54)', async () => {
+    const LONG_EMAIL = 'ahmad.abdulrahman.alhusaini.student2026@example.com';
+    mockDb.email = LONG_EMAIL;
+    const os = jest.replaceProperty(Platform, 'OS', 'web');
+    try {
+      await renderSettings();
+      const email = screen.getByTestId('account-email');
+      expect(email).toHaveTextContent(new RegExp(LONG_EMAIL.replace(/\./g, '\\.')));
+      expect(email.props.numberOfLines).toBeUndefined();
+      const style = Object.assign({}, ...[email.props.style].flat(Infinity).filter(Boolean)) as Record<string, unknown>;
+      expect(style.maxWidth).toBe('100%');
+      expect(style.wordBreak).toBe('break-all');
+      expect(truncatingStyle(email.props.style)).toEqual([]);
+    } finally {
+      os.restore();
+    }
+  });
+
   test('a student without a group sees no group line; without an email, no email line', async () => {
     mockDb.profile = { ...mockDb.profile, group_id: null };
     mockDb.email = undefined;

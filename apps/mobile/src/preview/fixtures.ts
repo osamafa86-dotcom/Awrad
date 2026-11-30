@@ -127,8 +127,11 @@ export const PREVIEW_TODAY = '2026-11-26';
 export const PREVIEW_NOW = new Date('2026-11-26T09:00:00Z');
 export const PREVIEW_USER_ID = '00000000-0000-4000-8000-0000000000c1';
 export const PREVIEW_GROUP_ID = '00000000-0000-4000-8000-0000000000b1';
-/** The preview student's sign-in email (fictional; shown in the Settings header, OQ-4). */
-export const PREVIEW_EMAIL = 'ahmad@example.com';
+/**
+ * The preview student's sign-in email (fictional; shown in the Settings header, OQ-4). Long on purpose (51 characters,
+ * no break point): the web smoke checks it wraps inside the card at 320 px (review N1, F-54).
+ */
+export const PREVIEW_EMAIL = 'ahmad.abdulrahman.alhusaini.student2026@example.com';
 const PREVIEW_JOINED = '2026-10-12';
 /** The review saved for the current week (2026-11-22), shown on the weekly preview. */
 export const PREVIEW_WEEK_REVIEW = 'أحتاج وقتًا أطول لدروس التزكية.';

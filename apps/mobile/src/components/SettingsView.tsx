@@ -4,7 +4,7 @@ import Constants from 'expo-constants';
 import * as Linking from 'expo-linking';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Platform, ScrollView, Text, View } from 'react-native';
+import { Platform, ScrollView, Text, View, type TextStyle } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useAppSession } from '../hooks/SessionProvider';
@@ -66,6 +66,12 @@ function Section({ title, children }: { title?: string; children: ReactNode }) {
   );
 }
 
+/** Web only: let a long unbroken string (an email) wrap at any character (React Native's style types lack it). */
+function breakAnywhereOnWeb(): TextStyle | null {
+  // why: react-native-web passes CSS `word-break` through; native Text wraps such strings on its own.
+  return Platform.OS === 'web' ? ({ wordBreak: 'break-all' } as TextStyle) : null;
+}
+
 /**
  * OQ-4 (owner decision): who is signed in — full name, group and email — so a shared phone shows whose account
  * this is. Every line wraps (DESIGN rule 9: no truncation of a name); the email reads left to right, isolated.
@@ -98,12 +104,14 @@ function AccountHeader({ name, group, email }: { name: string; group: string | n
       ) : null}
       {email ? (
         // The isolated email makes its own line left-to-right; the wrapper keeps that line at the start edge
-        // like the lines above it (no physical alignment), and it still wraps when longer than the card.
+        // like the lines above it (no physical alignment). Review N1: that wrapper sizes the text to its content, so a
+        // long address with no break point ran out of the card on web and lost its start — capped at the card's width,
+        // and on web it may break anywhere (an email has no words to keep whole).
         <View style={{ alignItems: 'flex-start' }}>
           <Text
             testID="account-email"
             accessibilityLabel={`${ar.settings.account.email}: ${email}`}
-            style={[type.bodySm, { color: colors.textSecondary }]}
+            style={[type.bodySm, { color: colors.textSecondary, maxWidth: '100%' }, breakAnywhereOnWeb()]}
           >
             {`\u2066${email}\u2069`}
           </Text>
