@@ -1,6 +1,13 @@
 import type pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
-import { adminDb, clientAs, createTestUser, resetTestData, type UserClient } from './helpers';
+import {
+  adminDb,
+  clientAs,
+  createTestGroup,
+  createTestUser,
+  resetTestData,
+  type UserClient,
+} from './helpers';
 
 let db: pg.Client;
 const clients: UserClient[] = [];
@@ -91,6 +98,140 @@ describe('internal addresses', () => {
     expect(open.rowCount).toBe(1);
     const profiles = await db.query('select 1 from profiles');
     expect(profiles.rowCount).toBe(1);
+  });
+});
+
+describe('the invitation an account is built from', () => {
+  const EMAIL = 'race@users.awrad.local';
+
+  /** A pending (or accepted) invitation created `ageMinutes` ago; returns its id. */
+  async function invite(opts: {
+    email?: string;
+    fullName: string;
+    role: 'student' | 'supervisor' | 'admin';
+    groupId?: string | null;
+    ageMinutes: number;
+    accepted?: boolean;
+  }): Promise<string> {
+    const found = await db.query<{ id: string }>(
+      `insert into invitations (email, full_name, role, group_id, created_at, accepted_at)
+       values ($1, $2, $3, $4, now() - make_interval(mins => $5),
+               case when $6 then now() end)
+       returning id`,
+      [
+        opts.email ?? EMAIL,
+        opts.fullName,
+        opts.role,
+        opts.groupId ?? null,
+        opts.ageMinutes,
+        opts.accepted ?? false,
+      ],
+    );
+    return found.rows[0]!.id;
+  }
+
+  /** Inserts the auth user as GoTrue would, then reads back the profile the trigger built. */
+  async function signUp(meta: Record<string, unknown>) {
+    const user = await db.query<{ id: string }>(
+      'insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id',
+      [EMAIL, meta],
+    );
+    const profile = await db.query<{
+      full_name: string;
+      role: string;
+      group_id: string | null;
+      is_active: boolean;
+      username: string;
+    }>('select full_name, role, group_id, is_active, username from profiles where id = $1', [
+      user.rows[0]!.id,
+    ]);
+    return profile.rows[0]!;
+  }
+
+  async function pending(): Promise<string[]> {
+    const rows = await db.query<{ id: string }>(
+      'select id from invitations where accepted_at is null order by created_at',
+    );
+    return rows.rows.map((r) => r.id);
+  }
+
+  let g1: string;
+  beforeEach(async () => {
+    ({ id: g1 } = await createTestGroup('g1'));
+  });
+
+  test('an invitation_id binds the account to that invitation, even when a newer one is pending', async () => {
+    // a supervisor's request and, a moment later, an admin's for the same username (the race manage-user closes)
+    const older = await invite({
+      fullName: 'Student',
+      role: 'student',
+      groupId: g1,
+      ageMinutes: 2,
+    });
+    const newer = await invite({ fullName: 'Admin', role: 'admin', ageMinutes: 1 });
+    expect(await signUp({ full_name: 'Student', invitation_id: older })).toEqual({
+      full_name: 'Student',
+      role: 'student',
+      group_id: g1,
+      is_active: true,
+      username: 'race',
+    });
+    expect(await pending()).toEqual([newer]);
+  });
+
+  test.each([
+    ['the id of another address’s invitation', 'other'],
+    ['the id of an accepted invitation', 'accepted'],
+    ['an id with no invitation', 'unknown'],
+    ['an id that is not a uuid', 'malformed'],
+  ] as const)(
+    'with %s it builds an inactive student and takes no other invitation',
+    async (_name, kind) => {
+      const accepted = await invite({
+        fullName: 'Old',
+        role: 'supervisor',
+        groupId: g1,
+        ageMinutes: 3,
+        accepted: true,
+      });
+      const other = await invite({
+        email: 'someone@users.awrad.local',
+        fullName: 'Someone',
+        role: 'admin',
+        ageMinutes: 2,
+      });
+      const own = await invite({ fullName: 'Admin', role: 'admin', ageMinutes: 1 });
+      const id = {
+        other,
+        accepted,
+        unknown: '99999999-9999-4999-8999-999999999999',
+        malformed: 'not-a-uuid',
+      }[kind];
+      expect(await signUp({ full_name: 'Typed Name', invitation_id: id })).toEqual({
+        full_name: 'Typed Name',
+        role: 'student',
+        group_id: null,
+        is_active: false,
+        username: 'race',
+      });
+      expect(await pending()).toEqual([other, own]);
+    },
+  );
+
+  test('without an invitation_id the newest pending invitation for the address is used, as before', async () => {
+    const older = await invite({
+      fullName: 'Student',
+      role: 'student',
+      groupId: g1,
+      ageMinutes: 2,
+    });
+    await invite({ fullName: 'Supervisor', role: 'supervisor', ageMinutes: 1 });
+    expect(await signUp({ full_name: 'Supervisor' })).toMatchObject({
+      full_name: 'Supervisor',
+      role: 'supervisor',
+      is_active: true,
+    });
+    expect(await pending()).toEqual([older]);
   });
 });
 

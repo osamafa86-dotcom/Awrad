@@ -76,12 +76,18 @@ function deps(req: Request): ManageDeps {
       const { error } = await admin.from('invitations').delete().eq('id', id);
       check('invitation delete', error);
     },
-    createAuthUser: async ({ email, password, full_name }): Promise<CreateAuthUserResult> => {
+    createAuthUser: async ({
+      email,
+      password,
+      full_name,
+      invitationId,
+    }): Promise<CreateAuthUserResult> => {
       const { data, error } = await admin.auth.admin.createUser({
         email,
         password,
         email_confirm: true,
-        user_metadata: { full_name },
+        // invitation_id binds the account to this request's invitation in handle_new_user (0024)
+        user_metadata: { full_name, invitation_id: invitationId },
       });
       if (!error && data.user) return { ok: true, id: data.user.id };
       logFailure('createUser', error);

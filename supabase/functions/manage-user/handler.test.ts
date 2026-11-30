@@ -247,6 +247,7 @@ describe('handleManage — create', () => {
       email: 'anas.t@users.awrad.local',
       password: STUDENT_PASSWORD,
       full_name: 'طالب جديد',
+      invitationId: 'inv-1',
     });
     expect(deps.audit).toHaveBeenCalledWith({
       actorId: ADMIN_ID,
@@ -259,6 +260,13 @@ describe('handleManage — create', () => {
       deps.createAuthUser.mock.invocationCallOrder[0]!,
     );
     expect(deps.deleteInvitation).not.toHaveBeenCalled();
+  });
+
+  it('binds the auth user to the invitation it just wrote, not to whichever is newest for the address', async () => {
+    deps.insertInvitation.mockResolvedValue('inv-42');
+    await handleManage(body, deps);
+    expect(deps.createAuthUser).toHaveBeenCalledTimes(1);
+    expect(deps.createAuthUser.mock.calls[0]![0].invitationId).toBe('inv-42');
   });
 
   it('keeps the password out of the audit row', async () => {

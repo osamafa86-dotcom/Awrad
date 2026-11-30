@@ -59,11 +59,15 @@ export interface ManageDeps {
   insertInvitation(row: InvitationRow): Promise<string>;
   /** Withdraws an invitation whose account could not be created. */
   deleteInvitation(id: string): Promise<void>;
-  /** Creates the confirmed auth user; the handle_new_user trigger builds the profile from the invitation. */
+  /**
+   * Creates the confirmed auth user; the handle_new_user trigger builds the profile from exactly the invitation
+   * `invitationId` (sent as user_metadata.invitation_id), so a concurrent create cannot lend it another one's role.
+   */
   createAuthUser(input: {
     email: string;
     password: string;
     full_name: string;
+    invitationId: string;
   }): Promise<CreateAuthUserResult>;
   /** Changes the auth user's password and/or address (confirmed, no mail); false when GoTrue refused. */
   updateAuthUser(id: string, patch: { email?: string; password?: string }): Promise<boolean>;
@@ -227,7 +231,12 @@ async function create(
   // The invitation is written before the user so the handle_new_user trigger finds it; any failure withdraws it.
   let created: CreateAuthUserResult;
   try {
-    created = await deps.createAuthUser({ email, password, full_name: input.full_name });
+    created = await deps.createAuthUser({
+      email,
+      password,
+      full_name: input.full_name,
+      invitationId,
+    });
   } catch {
     created = { ok: false, reason: 'FAILED' };
   }
