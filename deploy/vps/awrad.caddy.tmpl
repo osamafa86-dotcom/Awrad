@@ -76,7 +76,13 @@ __API__ {
 	encode zstd gzip
 	# GoTrue's per-client limits key on this header (GOTRUE_RATE_LIMIT_HEADER in docker-compose.yml); header_up
 	# replaces whatever a client sent, so it cannot be forged.
+	# Sign-in is a username and a password (/token); no client sends a code by mail any more. GoTrue still serves its
+	# email flows, which would tell a known username from an unknown one and offer a way in that the per-account lock
+	# never sees (final review I2): they end here with a 404. Paths are matched after the /auth/v1 prefix is stripped,
+	# case-insensitively, with a trailing slash or more; /token, /user, /logout, /admin/*, /settings and /health pass.
 	handle_path /auth/v1/* {
+		@mailflows path /otp* /magiclink* /verify* /resend* /recover* /signup*
+		respond @mailflows 404
 		reverse_proxy __SITE__-auth:9999 {
 			header_up X-Real-Client-IP {client_ip}
 		}
@@ -96,7 +102,7 @@ __API__ {
 	}
 }
 
-# Mailpit: the staging inbox where the sign-in codes land
+# Mailpit: the staging inbox GoTrue mails to (no sign-in mail any more; it goes in a later round, spec §7.8)
 __MAIL__ {
 	__TLS__
 	header {

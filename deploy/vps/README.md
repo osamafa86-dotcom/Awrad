@@ -121,6 +121,12 @@ GoTrue يتحقّق بالعنوان الداخلي `<username>@users.awrad.loca
   معطَّل يعني بلا قفل (ويبقى الحدّ لكل IP وقوة الكلمات المولَّدة)؛ وخطّافٌ معطوب يمنع الدخول عن الجميع: انظر
   [`docs/runbook.md`](../../docs/runbook.md) §10.
 - **كلمات مولَّدة** 40 بتًّا للطالب و60 للكادر، لا يختارها المستخدم عند الإنشاء.
+- **مسارات البريد في GoTrue مغلقة عند Caddy** (المراجعة النهائية I2): لا عميل يطلب رمزًا بالبريد، وبقاؤها مفتوحة يفرّق اسم
+  مستخدم موجودًا من غيره (`/otp` يرسل رمزًا لهذا ويرفض ذاك)، و`/verify` دخولٌ لا يراه قفل الحساب. فكتلة الواجهة في
+  `awrad.caddy.tmpl` تجيب 404 على `/otp` و`/magiclink` و`/verify` و`/resend` و`/recover` و`/signup` (بعد حذف البادئة
+  `/auth/v1`) قبل `reverse_proxy`، ويمرّ `/token` و`/user` و`/logout` و`/admin/*` و`/settings` و`/health`. `check-env.sh`
+  يقيس القائمة وموضع `respond`. **قياس جولة النشر:** `POST /auth/v1/otp` ← 404 بجسم فارغ (من Caddy؛ 404 GoTrue جسمه JSON)،
+  ودخول حساب اختبار بـ `/auth/v1/token?grant_type=password` ← 200 ومعه `access_token`.
 - **صلاحية `auth.sessions`**: إنهاء جلسات مستخدم عند إعادة التعيين (`revoke_user_sessions`) يحتاج SELECT وDELETE لـ `postgres`
   على `auth.sessions` (`db-init/auth-grants.sql`)؛ الجدول ينشئه GoTrue بعد التهيئة، فتعيد مهمّة النشر تطبيق الملف حين يُظهر
   فحصها نقص صلاحية.

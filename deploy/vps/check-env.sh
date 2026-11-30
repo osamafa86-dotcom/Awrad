@@ -230,7 +230,7 @@ tc=$(grep '^[[:space:]]*#' "$TMPL" | grep -c '__[A-Z_]*__' || true)
 if [ "$tn" = "$SITE_TOKENS" ] && [ "$tc" = 0 ]; then ok "awrad.caddy.tmpl: __SITE__ ×$tn, none in a comment"
 else ko "awrad.caddy.tmpl: __SITE__ ×$tn (expected $SITE_TOKENS), placeholders in comments: $tc"; fi
 
-# Final review ops I1 / Ruling FIN-3: GoTrue keys its per-client limits (OTP, verify) on the header compose names, and
+# Final review ops I1 / Ruling FIN-3: GoTrue keys its per-client limits (/token) on the header compose names, and
 # the API block sets it from {client_ip} (header_up replaces any value a client sent). Ops M2: framing, sniffing and
 # referrer headers on the admin and app blocks (defaults with ?, so the dashboard's own headers win); none on the API
 # or the mailbox, which serve JSON and Mailpit's own UI.
@@ -247,7 +247,35 @@ else:
     if want not in tmpl:
         problems.append("the API block does not send %s {client_ip} to __SITE__-auth" % header.group(1))
 blocks = dict(re.findall(r"(?ms)^(__[A-Z]+__) \{\n(.*?)^\}", tmpl))
-security = ['?X-Frame-Options "DENY"', '?X-Content-Type-Options "nosniff"', '?Referrer-Policy "strict-origin-when-cross-origin"']
+# Final review I2: GoTrue's email flows answer 404 at the edge (no client uses them; they would tell a known username
+# from an unknown one, and /verify is a way in the per-account lock never sees). Inside handle_path the /auth/v1
+# prefix is gone, so the matcher names GoTrue's own paths; the password grant and the session endpoints pass.
+auth = re.search(r"(?ms)^\thandle_path /auth/v1/\* \{\n(.*?)^\t\}", blocks.get("__API__", ""))
+closed = {"otp", "magiclink", "verify", "resend", "recover", "signup"}
+kept = {"token", "user", "logout", "admin", "settings", "health"}
+if not auth:
+    problems.append("__API__ has no handle_path /auth/v1/* block")
+else:
+    body = auth.group(1)
+    matcher = re.search(r"^\t\t@([A-Za-z0-9_]+) path (.+)$", body, re.M)
+    if not matcher:
+        problems.append("the /auth/v1 block has no path matcher for GoTrue's email flows")
+    else:
+        name, paths = matcher.group(1), matcher.group(2).split()
+        listed = {p.strip("/").rstrip("*").rstrip("/") for p in paths}
+        if not all(re.fullmatch(r"/[a-z]+\*?", p) for p in paths):
+            problems.append("the email-flow matcher has a path that is not /<name> or /<name>*: %s" % paths)
+        if listed - closed or closed - listed:
+            problems.append("the email-flow matcher closes %s (expected %s)" % (sorted(listed), sorted(closed)))
+        if listed & kept:
+            problems.append("the email-flow matcher closes %s, which sign-in needs" % sorted(listed & kept))
+        respond = body.find("\t\trespond @%s 404\n" % name)
+        proxy = body.find("\t\treverse_proxy ")
+        if respond < 0:
+            problems.append("the /auth/v1 block does not answer @%s with 404" % name)
+        elif proxy < 0 or respond > proxy:
+            problems.append("the /auth/v1 block answers @%s after reverse_proxy" % name)
+security =['?X-Frame-Options "DENY"', '?X-Content-Type-Options "nosniff"', '?Referrer-Policy "strict-origin-when-cross-origin"']
 for name in ("__ADMIN__", "__APP__"):
     for line in security:
         if line not in blocks.get(name, ""):
@@ -285,7 +313,7 @@ if sorted(blocks) != ["__ADMIN__", "__API__", "__APP__", "__MAIL__"]:
 print("; ".join(problems))
 sys.exit(1 if problems else 0)
 PY
-); then ok "awrad.caddy.tmpl: client IP to GoTrue's rate limit, security headers, HTML no-transform on admin/app, PWA headers on app"
+); then ok "awrad.caddy.tmpl: client IP to GoTrue's rate limit, email flows closed (404), security headers, HTML no-transform on admin/app, PWA headers on app"
 else ko "awrad.caddy.tmpl: $msg"; fi
 
 assert_env "staging (SITE=awrad, *.emdatra.org)" "$T/staging.env" \
