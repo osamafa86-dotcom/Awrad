@@ -1,5 +1,6 @@
 'use client';
 
+import { normalizeUsername } from '@awrad/domain';
 import { createColumnHelper, tableFeatures, useTable } from '@tanstack/react-table';
 import { UserPlus } from 'lucide-react';
 import Link from 'next/link';
@@ -41,6 +42,11 @@ function columnsFor(hijriAdjustment: number) {
         </span>
       ),
     }),
+    helper.accessor('username', {
+      id: 'username',
+      header: t.columns.username,
+      cell: ({ getValue }) => <bdi dir="ltr">{getValue()}</bdi>,
+    }),
     helper.accessor('groupName', {
       id: 'group',
       header: t.columns.group,
@@ -77,14 +83,16 @@ export interface StudentsTableProps {
   /** The rows the server loaded for the current group/status filters (RLS already scoped them). */
   rows: StudentRow[];
   groups: GroupOption[];
-  /** Admins only: the «دعوة طالب» button. */
-  canInvite: boolean;
+  /** «حساب جديد»: admins, and supervisors with a group (spec §7.3). */
+  canCreate: boolean;
   filters: StudentFilters;
   hijriAdjustment?: number;
 }
 
-/** a08: search by name (client side), filter by group and status (URL params, applied on the server). */
-export function StudentsTable({ rows, groups, canInvite, filters, hijriAdjustment = 0 }: StudentsTableProps) {
+/**
+ * a08: search by name or username (client side), filter by group and status (URL params, applied on the server).
+ */
+export function StudentsTable({ rows, groups, canCreate, filters, hijriAdjustment = 0 }: StudentsTableProps) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -93,7 +101,10 @@ export function StudentsTable({ rows, groups, canInvite, filters, hijriAdjustmen
   const columns = useMemo(() => columnsFor(hijriAdjustment), [hijriAdjustment]);
   const data = useMemo(() => {
     const needle = query.trim();
-    return needle ? rows.filter((row) => row.fullName.includes(needle)) : rows;
+    if (!needle) return rows;
+    // A username is stored normalized (lowercase, ASCII digits): the typed text is normalized the same way.
+    const username = normalizeUsername(needle);
+    return rows.filter((row) => row.fullName.includes(needle) || row.username.includes(username));
   }, [rows, query]);
   const table = useTable({ features, columns, data, getRowId: (row) => row.id });
 
@@ -111,11 +122,11 @@ export function StudentsTable({ rows, groups, canInvite, filters, hijriAdjustmen
     <div className="flex flex-col gap-24">
       <div className="flex flex-wrap items-center justify-between gap-16">
         <h1 className="t-display-title text-fg-primary">{t.title}</h1>
-        {canInvite ? (
+        {canCreate ? (
           <Button asChild size="md">
             <Link href="/students/new">
               <UserPlus aria-hidden="true" className="size-20" />
-              {t.invite}
+              {t.newAccountButton}
             </Link>
           </Button>
         ) : null}

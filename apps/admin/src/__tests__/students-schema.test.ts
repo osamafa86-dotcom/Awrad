@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { parseInviteForm, parseStudentUpdate } from '@/lib/students';
+import { parseCreateAccountForm, parseStudentUpdate } from '@/lib/students';
 
 const GROUP = '22222222-2222-4222-8222-222222222222';
 const TODAY = '2026-11-26';
+const asAdmin = { today: TODAY, callerRole: 'admin' } as const;
+const asSupervisor = { today: TODAY, callerRole: 'supervisor' } as const;
 
 const form = (fields: Record<string, string>) => {
   const data = new FormData();
@@ -11,17 +13,26 @@ const form = (fields: Record<string, string>) => {
   return data;
 };
 
-describe('parseInviteForm', () => {
-  it('normalises the email, fixes the role to student and keeps the chosen values', () => {
-    const result = parseInviteForm(
-      form({ email: ' New@Example.COM ', full_name: ' طالب جديد ', group_id: GROUP, joined_at: '2026-11-01', is_tracked: 'false' }),
-      TODAY,
+const student = { full_name: 'أنس التجريبي', username: 'anas.t', group_id: GROUP };
+
+describe('parseCreateAccountForm', () => {
+  it('normalizes the typed username (trim, lowercase) and keeps the chosen values', () => {
+    const result = parseCreateAccountForm(
+      form({
+        full_name: ' طالب جديد ',
+        username: '  Anas.T ',
+        role: 'student',
+        group_id: GROUP,
+        joined_at: '2026-11-01',
+        is_tracked: 'false',
+      }),
+      asAdmin,
     );
     expect(result).toEqual({
       ok: true,
       value: {
-        email: 'new@example.com',
         full_name: 'طالب جديد',
+        username: 'anas.t',
         role: 'student',
         group_id: GROUP,
         joined_at: '2026-11-01',
@@ -30,30 +41,76 @@ describe('parseInviteForm', () => {
     });
   });
 
-  it('defaults joined_at to today and is_tracked to true', () => {
-    const result = parseInviteForm(form({ email: 'a@b.co', full_name: 'أحمد', group_id: GROUP, joined_at: '' }), TODAY);
-    expect(result.ok && result.value).toMatchObject({ joined_at: TODAY, is_tracked: true, role: 'student' });
+  it('maps Arabic-Indic digits in the username to ASCII', () => {
+    const result = parseCreateAccountForm(form({ ...student, username: 'anas١٢' }), asAdmin);
+    expect(result.ok && result.value.username).toBe('anas12');
   });
 
-  it('ignores a role sent with the form: this form only invites students', () => {
-    const result = parseInviteForm(form({ email: 'a@b.co', full_name: 'أحمد', group_id: GROUP, role: 'admin' }), TODAY);
+  it('refuses a username that is not Latin letters, digits and . _ - (3 to 30)', () => {
+    expect(parseCreateAccountForm(form({ ...student, username: 'أنس' }), asAdmin)).toEqual({
+      ok: false,
+      fields: ['username'],
+    });
+    expect(parseCreateAccountForm(form({ ...student, username: 'ab' }), asAdmin)).toEqual({
+      ok: false,
+      fields: ['username'],
+    });
+    expect(parseCreateAccountForm(form({ ...student, username: '' }), asAdmin)).toEqual({
+      ok: false,
+      fields: ['username'],
+    });
+  });
+
+  it("parses a supervisor's form as a student whatever role it sends", () => {
+    const result = parseCreateAccountForm(form({ ...student, role: 'admin' }), asSupervisor);
     expect(result.ok && result.value.role).toBe('student');
+    expect(result.ok && result.value.group_id).toBe(GROUP);
   });
 
-  it('names every invalid field', () => {
-    const result = parseInviteForm(
-      form({ email: 'nope', full_name: '  ', group_id: 'g1', joined_at: '2026-02-30' }),
-      TODAY,
+  it('lets an admin create a supervisor or an admin: no group, not tracked, joined today by default', () => {
+    for (const role of ['supervisor', 'admin'] as const) {
+      // A group or a tracking toggle left in the form is ignored for staff.
+      const result = parseCreateAccountForm(form({ ...student, role, is_tracked: 'true' }), asAdmin);
+      expect(result).toEqual({
+        ok: true,
+        value: { full_name: 'أنس التجريبي', username: 'anas.t', role, group_id: null, is_tracked: false },
+      });
+    }
+  });
+
+  it('defaults the role to student, joined_at to today and is_tracked to true', () => {
+    const result = parseCreateAccountForm(form(student), asAdmin);
+    expect(result.ok && result.value).toMatchObject({ role: 'student', joined_at: TODAY, is_tracked: true });
+  });
+
+  it('refuses a role it does not know', () => {
+    expect(parseCreateAccountForm(form({ ...student, role: 'owner' }), asAdmin)).toEqual({ ok: false, fields: ['role'] });
+  });
+
+  it('refuses a student without a group', () => {
+    expect(parseCreateAccountForm(form({ ...student, group_id: '' }), asAdmin)).toEqual({
+      ok: false,
+      fields: ['group_id'],
+    });
+    expect(parseCreateAccountForm(form({ ...student, group_id: '' }), asSupervisor)).toEqual({
+      ok: false,
+      fields: ['group_id'],
+    });
+  });
+
+  it('names every invalid field, in the form order', () => {
+    const result = parseCreateAccountForm(
+      form({ full_name: '  ', username: 'x', group_id: 'g1', joined_at: '2026-02-30' }),
+      asAdmin,
     );
-    expect(result).toEqual({ ok: false, fields: ['email', 'full_name', 'group_id', 'joined_at'] });
+    expect(result).toEqual({ ok: false, fields: ['full_name', 'username', 'group_id', 'joined_at'] });
   });
 
   it('rejects a joined_at after today', () => {
-    const result = parseInviteForm(
-      form({ email: 'a@b.co', full_name: 'أحمد', group_id: GROUP, joined_at: '2026-11-27' }),
-      TODAY,
-    );
-    expect(result).toEqual({ ok: false, fields: ['joined_at'] });
+    expect(parseCreateAccountForm(form({ ...student, joined_at: '2026-11-27' }), asAdmin)).toEqual({
+      ok: false,
+      fields: ['joined_at'],
+    });
   });
 });
 

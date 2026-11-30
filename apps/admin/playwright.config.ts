@@ -55,6 +55,8 @@ export default defineConfig({
     env: {
       NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL ?? 'http://127.0.0.1:54321',
       NEXT_PUBLIC_SUPABASE_ANON_KEY: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? 'e2e-dummy-anon-key',
+      // Only the credentials message links it (deploy: https://$APP_HOST); nothing is served there in e2e.
+      NEXT_PUBLIC_STUDENT_APP_URL: process.env.NEXT_PUBLIC_STUDENT_APP_URL ?? 'http://127.0.0.1:8081',
       NEXT_TELEMETRY_DISABLED: '1',
     },
     timeout: 240_000,

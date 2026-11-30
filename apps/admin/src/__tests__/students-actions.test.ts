@@ -19,22 +19,26 @@ vi.mock('next/navigation', () => ({
   },
 }));
 
-import { deleteStudent, inviteStudent, updateStudent } from '@/actions/students';
+import { createAccount, deleteStudent, renameUser, resetPassword, updateStudent } from '@/actions/students';
 import { studentErrorText } from '@/lib/students';
 
 const GROUP = '22222222-2222-4222-8222-222222222222';
 const STUDENT = '33333333-3333-4333-8333-333333333333';
+const PASSWORD = 'rk47-mz29';
 
 const admin = { id: 'a1', role: 'admin', isActive: true, fullName: 'المدير', groupId: null };
 const supervisor = { ...admin, id: 's1', role: 'supervisor' };
+const student = { ...admin, id: 'p1', role: 'student' };
 
-const inviteForm = () => {
+const accountForm = (fields: Record<string, string> = {}) => {
   const data = new FormData();
-  data.set('email', 'New@Example.com');
   data.set('full_name', 'طالب جديد');
+  data.set('username', ' Anas.T ');
+  data.set('role', 'student');
   data.set('group_id', GROUP);
   data.set('joined_at', '2026-11-01');
   data.set('is_tracked', 'true');
+  for (const [key, value] of Object.entries(fields)) data.set(key, value);
   return data;
 };
 
@@ -52,27 +56,20 @@ beforeEach(() => {
   update.mockReturnValue({ eq });
 });
 
-describe('inviteStudent', () => {
-  it('refuses a supervisor without calling the function', async () => {
-    getCurrentProfile.mockResolvedValue(supervisor);
-    expect(await inviteStudent(null, inviteForm())).toEqual({ ok: false, code: 'FORBIDDEN' });
-    expect(invoke).not.toHaveBeenCalled();
-  });
-
-  it('reports invalid fields without calling the function', async () => {
-    const data = inviteForm();
-    data.set('email', 'nope');
-    expect(await inviteStudent(null, data)).toEqual({ ok: false, code: 'INVALID_INPUT', fields: ['email'] });
-    expect(invoke).not.toHaveBeenCalled();
-  });
-
-  it('invokes invite-user with the student body, then opens the new student', async () => {
-    invoke.mockResolvedValue({ data: { profile_id: STUDENT, welcome_sent: true }, error: null });
-    await expect(inviteStudent(null, inviteForm())).rejects.toThrow(`REDIRECT /students/${STUDENT}`);
-    expect(invoke).toHaveBeenCalledWith('invite-user', {
+describe('createAccount', () => {
+  it('posts {action: create, …} to manage-user and returns the credentials without redirecting', async () => {
+    invoke.mockResolvedValue({ data: { profile_id: STUDENT, username: 'anas.t', password: PASSWORD }, error: null });
+    expect(await createAccount(null, accountForm())).toEqual({
+      ok: true,
+      profileId: STUDENT,
+      username: 'anas.t',
+      password: PASSWORD,
+    });
+    expect(invoke).toHaveBeenCalledWith('manage-user', {
       body: {
-        email: 'new@example.com',
+        action: 'create',
         full_name: 'طالب جديد',
+        username: 'anas.t',
         role: 'student',
         group_id: GROUP,
         joined_at: '2026-11-01',
@@ -82,23 +79,123 @@ describe('inviteStudent', () => {
     expect(revalidatePath).toHaveBeenCalledWith('/students');
   });
 
-  it.each([
-    [403, { code: 'FORBIDDEN' }, 'FORBIDDEN'],
-    [409, { code: 'EMAIL_EXISTS' }, 'EMAIL_EXISTS'],
-    [400, { code: 'INVALID_INPUT' }, 'INVALID_INPUT'],
-    [500, { code: 'INVITE_FAILED' }, 'INVITE_FAILED'],
-    [500, { code: 'SOMETHING_NEW' }, 'INVITE_FAILED'],
-    [401, { msg: 'Invalid JWT' }, 'INVITE_FAILED'],
-  ])('maps a %i %j answer to %s', async (status, body, code) => {
-    invoke.mockResolvedValue({ data: null, error: httpError(status, body) });
-    expect(await inviteStudent(null, inviteForm())).toEqual({ ok: false, code });
+  it("sends a supervisor's account as a student whatever role the form carries", async () => {
+    getCurrentProfile.mockResolvedValue(supervisor);
+    invoke.mockResolvedValue({ data: { profile_id: STUDENT, username: 'anas.t', password: PASSWORD }, error: null });
+    expect((await createAccount(null, accountForm({ role: 'admin' }))).ok).toBe(true);
+    expect(invoke.mock.calls[0]![1].body).toMatchObject({ action: 'create', role: 'student', group_id: GROUP });
   });
 
-  it('maps an unreachable function to INVITE_FAILED, returned or thrown', async () => {
+  it('lets an admin create a supervisor: no group, not tracked', async () => {
+    invoke.mockResolvedValue({
+      data: { profile_id: STUDENT, username: 'sup.new', password: 'ab23-cd45-ef67' },
+      error: null,
+    });
+    await createAccount(null, accountForm({ role: 'supervisor', username: 'sup.new' }));
+    expect(invoke).toHaveBeenCalledWith('manage-user', {
+      body: { action: 'create', full_name: 'طالب جديد', username: 'sup.new', role: 'supervisor', group_id: null, is_tracked: false },
+    });
+  });
+
+  it('refuses a student or an inactive account without calling the function', async () => {
+    getCurrentProfile.mockResolvedValue(student);
+    expect(await createAccount(null, accountForm())).toEqual({ ok: false, code: 'FORBIDDEN' });
+    getCurrentProfile.mockResolvedValue({ ...admin, isActive: false });
+    expect(await createAccount(null, accountForm())).toEqual({ ok: false, code: 'FORBIDDEN' });
+    getCurrentProfile.mockResolvedValue(null);
+    expect(await createAccount(null, accountForm())).toEqual({ ok: false, code: 'FORBIDDEN' });
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it('reports invalid fields without calling the function', async () => {
+    expect(await createAccount(null, accountForm({ username: 'أنس' }))).toEqual({
+      ok: false,
+      code: 'INVALID_INPUT',
+      fields: ['username'],
+    });
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it('turns a 409 into the USERNAME_TAKEN error on the username field', async () => {
+    invoke.mockResolvedValue({ data: null, error: httpError(409, { code: 'USERNAME_TAKEN' }) });
+    expect(await createAccount(null, accountForm())).toEqual({ ok: false, code: 'USERNAME_TAKEN', fields: ['username'] });
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [403, { code: 'FORBIDDEN' }, 'FORBIDDEN'],
+    [400, { code: 'INVALID_INPUT' }, 'INVALID_INPUT'],
+    [500, { code: 'FAILED' }, 'FAILED'],
+    [500, { code: 'SOMETHING_NEW' }, 'FAILED'],
+    [401, { msg: 'Invalid JWT' }, 'FAILED'],
+  ])('maps a %i %j answer to %s', async (status, body, code) => {
+    invoke.mockResolvedValue({ data: null, error: httpError(status, body) });
+    expect(await createAccount(null, accountForm())).toEqual({ ok: false, code });
+  });
+
+  it('maps an unreachable function, or a 200 without credentials, to FAILED', async () => {
     invoke.mockResolvedValue({ data: null, error: { name: 'FunctionsFetchError', message: 'Failed to send a request' } });
-    expect(await inviteStudent(null, inviteForm())).toEqual({ ok: false, code: 'INVITE_FAILED' });
+    expect(await createAccount(null, accountForm())).toEqual({ ok: false, code: 'FAILED' });
     invoke.mockRejectedValue(new Error('fetch failed'));
-    expect(await inviteStudent(null, inviteForm())).toEqual({ ok: false, code: 'INVITE_FAILED' });
+    expect(await createAccount(null, accountForm())).toEqual({ ok: false, code: 'FAILED' });
+    invoke.mockResolvedValue({ data: { profile_id: STUDENT }, error: null });
+    expect(await createAccount(null, accountForm())).toEqual({ ok: false, code: 'FAILED' });
+  });
+});
+
+describe('resetPassword', () => {
+  it('posts {action: reset_password, user_id} and returns the new password', async () => {
+    getCurrentProfile.mockResolvedValue(supervisor);
+    invoke.mockResolvedValue({ data: { username: 'anas.t', password: PASSWORD }, error: null });
+    expect(await resetPassword(STUDENT)).toEqual({ ok: true, username: 'anas.t', password: PASSWORD });
+    expect(invoke).toHaveBeenCalledWith('manage-user', { body: { action: 'reset_password', user_id: STUDENT } });
+    // The lock line goes with the reset.
+    expect(revalidatePath).toHaveBeenCalledWith(`/students/${STUDENT}`);
+  });
+
+  it('refuses an admin resetting their own password, and a student, without calling the function', async () => {
+    expect(await resetPassword(admin.id)).toEqual({ ok: false, code: 'FORBIDDEN' });
+    getCurrentProfile.mockResolvedValue(student);
+    expect(await resetPassword(STUDENT)).toEqual({ ok: false, code: 'FORBIDDEN' });
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it('maps the function errors', async () => {
+    invoke.mockResolvedValue({ data: null, error: httpError(403, { code: 'FORBIDDEN' }) });
+    expect(await resetPassword(STUDENT)).toEqual({ ok: false, code: 'FORBIDDEN' });
+    invoke.mockResolvedValue({ data: null, error: httpError(404, { code: 'NOT_FOUND' }) });
+    expect(await resetPassword(STUDENT)).toEqual({ ok: false, code: 'NOT_FOUND' });
+    invoke.mockResolvedValue({ data: { username: 'anas.t' }, error: null });
+    expect(await resetPassword(STUDENT)).toEqual({ ok: false, code: 'FAILED' });
+  });
+});
+
+describe('renameUser', () => {
+  it('posts {action: set_username, user_id, username} with the normalized username', async () => {
+    invoke.mockResolvedValue({ data: { username: 'anas.new' }, error: null });
+    expect(await renameUser(STUDENT, '  Anas.New ')).toEqual({ ok: true, username: 'anas.new' });
+    expect(invoke).toHaveBeenCalledWith('manage-user', {
+      body: { action: 'set_username', user_id: STUDENT, username: 'anas.new' },
+    });
+    expect(revalidatePath).toHaveBeenCalledWith(`/students/${STUDENT}`);
+    expect(revalidatePath).toHaveBeenCalledWith('/students');
+  });
+
+  it('refuses an invalid username before calling, and puts a taken one on the field', async () => {
+    expect(await renameUser(STUDENT, 'أنس')).toEqual({ ok: false, code: 'INVALID_INPUT', fields: ['username'] });
+    expect(invoke).not.toHaveBeenCalled();
+    invoke.mockResolvedValue({ data: null, error: httpError(409, { code: 'USERNAME_TAKEN' }) });
+    expect(await renameUser(STUDENT, 'anas.taken')).toEqual({
+      ok: false,
+      code: 'USERNAME_TAKEN',
+      fields: ['username'],
+    });
+  });
+
+  it('refuses a student without calling the function', async () => {
+    getCurrentProfile.mockResolvedValue(student);
+    expect(await renameUser(STUDENT, 'anas.new')).toEqual({ ok: false, code: 'FORBIDDEN' });
+    expect(invoke).not.toHaveBeenCalled();
   });
 });
 
@@ -174,7 +271,8 @@ describe('deleteStudent', () => {
 
 describe('studentErrorText', () => {
   it('has a message for every code and nothing for success', () => {
-    expect(studentErrorText({ ok: false, code: 'EMAIL_EXISTS' })).toBe('هذا البريد مسجَّل لحساب آخر.');
+    expect(studentErrorText({ ok: false, code: 'USERNAME_TAKEN' })).toBe('اسم المستخدم هذا لحساب آخر. اختر غيره.');
+    expect(studentErrorText({ ok: false, code: 'NOT_FOUND' })).toBe('هذا الحساب غير موجود.');
     expect(studentErrorText({ ok: true })).toBeNull();
     expect(studentErrorText(null)).toBeNull();
   });

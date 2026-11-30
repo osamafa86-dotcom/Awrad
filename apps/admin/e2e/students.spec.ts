@@ -1,11 +1,11 @@
-import { addDays, todayIn } from '@awrad/domain';
-import { expect, test } from '@playwright/test';
+import { addDays, PASSWORD_ALPHABET, todayIn } from '@awrad/domain';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import { ar } from '../src/messages/ar';
 
 import { authFile, hasStack } from './helpers';
-import { serviceClient } from './seed';
-import { OTHER_GROUP_NAME, TEST_GROUP_NAME, TEST_TIMEZONE, TEST_USERS } from './users';
+import { createFixtureAccount, groupIdOf, passwordGrant, removeAccounts, serviceClient } from './seed';
+import { E2E_PASSWORD, OTHER_GROUP_NAME, TEST_GROUP_NAME, TEST_TIMEZONE, TEST_USERS } from './users';
 
 // ───────────── Tier (a): signed out — runs everywhere ─────────────
 
@@ -18,80 +18,333 @@ test.describe('students, signed out', () => {
 
 // ───────────── Tier (b): signed in — needs a Supabase stack ─────────────
 
+const n = ar.students.newAccount;
+const c = ar.students.credentials;
+/** A generated student password as the dialog shows it: two groups of four from PASSWORD_ALPHABET. */
+const STUDENT_PASSWORD = new RegExp(`^[${PASSWORD_ALPHABET}]{4}-[${PASSWORD_ALPHABET}]{4}$`);
+
+/** A username no run has used: `e2e.<tag>.<time><project initial>` (well under 30 characters). */
+function freshUsername(tag: string): string {
+  return `e2e.${tag}.${Date.now().toString(36)}${test.info().project.name[0]}`;
+}
+
+/** A 390×844 picture for the report (mobile project only): the brief's screenshots come from CI's HTML report. */
+async function phoneShot(page: Page, name: string, fullPage = false): Promise<void> {
+  if (test.info().project.name !== 'mobile') return;
+  // animations: 'disabled' ends the dialogs' fade-in first, so a picture never catches one half drawn.
+  const body = await page.screenshot({ fullPage, animations: 'disabled' });
+  await test.info().attach(name, { body, contentType: 'image/png' });
+}
+
+/** The id at the end of a student page URL. */
+function idFromUrl(url: string): string {
+  return url.split('/').pop()!.split('?')[0]!;
+}
+
+/**
+ * Types the name, lets the username be suggested from it, then types `username` over the suggestion. The suggestion
+ * lands when the name field loses focus: filling the username straight away would race it (the suggestion re-renders
+ * between Playwright's select-all and its typing, and the typed text is appended).
+ */
+async function fillNameAndUsername(page: Page, fullName: string, username: string) {
+  await page.getByLabel(n.fullName, { exact: true }).fill(fullName);
+  const usernameField = page.getByLabel(n.username, { exact: true });
+  await expect(usernameField).toHaveAttribute('dir', 'ltr');
+  await usernameField.click();
+  await expect(usernameField).not.toHaveValue('');
+  await usernameField.fill(username);
+  await expect(usernameField).toHaveValue(username);
+}
+
+/** Fills «حساب جديد» for a student and submits it; returns the credentials dialog. */
+async function createStudent(page: Page, fullName: string, username: string, shot = false) {
+  await fillNameAndUsername(page, fullName, username);
+  const group = page.getByRole('combobox', { name: n.group });
+  if ((await group.textContent())?.trim() !== TEST_GROUP_NAME) {
+    await group.click();
+    await page.getByRole('option', { name: TEST_GROUP_NAME }).click();
+  }
+  if (shot) await phoneShot(page, 'new-account-form', true);
+  await page.getByRole('button', { name: n.submit }).click();
+  const dialog = page.getByRole('dialog', { name: c.createdTitle });
+  await expect(dialog).toBeVisible({ timeout: 20_000 });
+  return dialog;
+}
+
+/** The password the credentials dialog shows (the only time it is shown). */
+async function shownPassword(dialog: Locator): Promise<string> {
+  return ((await dialog.getByTestId('credentials-password').textContent()) ?? '').trim();
+}
+
 test.describe('students, signed in', () => {
   test.skip(!hasStack, 'needs a Supabase stack');
 
-  /** Accounts this run invited; removed afterwards so the seed stays as it was. */
-  const invited: string[] = [];
+  /** Accounts this run created, by id and by every username they had; removed afterwards. */
+  const createdIds: string[] = [];
+  const usernames: string[] = [];
 
   test.afterAll(async () => {
     const db = serviceClient();
-    if (!db || invited.length === 0) return;
-    const listed = await db.auth.admin.listUsers({ perPage: 1000 });
-    if (listed.error) throw listed.error;
-    for (const user of listed.data.users) {
-      if (user.email && invited.includes(user.email)) {
-        const removed = await db.auth.admin.deleteUser(user.id);
-        if (removed.error) throw removed.error;
-      }
-    }
-    // Their invitations stay accepted rows pointing at nobody; drop them too.
-    const cleared = await db.from('invitations').delete().in('email', invited);
-    if (cleared.error) throw cleared.error;
+    if (db) await removeAccounts(db, createdIds, usernames);
   });
 
   test.describe('as the admin', () => {
     test.use({ storageState: authFile('admin') });
 
-    // Task 8: account creation moves to manage-user
-    test.fixme('an admin invites a student, who then appears in the list as active in the chosen group', async ({ page }) => {
-      // Unique per run and per project, so a rerun never meets EMAIL_EXISTS.
-      const email = `new-${Date.now()}-${test.info().project.name}@test.example`;
-      const fullName = `طالب مدعو ${test.info().project.name}`;
-      invited.push(email);
+    test('the admin creates a student: the password shows once, copies, and signs in', async ({ page, context }) => {
+      const username = freshUsername('new');
+      const fullName = `طالب جديد ${username}`;
+      usernames.push(username);
 
       await page.goto('/students');
-      await page.getByRole('link', { name: ar.students.invite }).click();
+      await page.getByRole('link', { name: ar.students.newAccountButton }).click();
       await expect(page).toHaveURL(/\/students\/new$/);
+      await expect(page.getByRole('combobox', { name: n.role })).toHaveText(ar.students.roles.student);
+      await expect(page.locator('input[type="email"]')).toHaveCount(0);
 
-      await page.getByLabel(ar.students.inviteForm.fullName).fill(fullName);
-      const emailField = page.getByLabel(ar.students.inviteForm.email);
-      await expect(emailField).toHaveAttribute('dir', 'ltr');
-      await emailField.fill(email);
-      await page.getByLabel(ar.students.inviteForm.group).click();
-      await page.getByRole('option', { name: TEST_GROUP_NAME }).click();
-      await page.getByRole('button', { name: ar.students.inviteForm.submit }).click();
+      const dialog = await createStudent(page, fullName, username, true);
+      await expect(dialog.getByText(username, { exact: true })).toHaveAttribute('dir', 'ltr');
+      await expect(dialog).toContainText(c.once);
+      const password = await shownPassword(dialog);
+      expect(password).toMatch(STUDENT_PASSWORD);
+      await phoneShot(page, 'credentials-dialog');
 
-      // The new student's page opens.
-      await expect(page).toHaveURL(/\/students\/[0-9a-f-]{36}$/, {
-        timeout: 20_000,
-      });
+      await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+      await dialog.getByRole('button', { name: c.copyPassword }).click();
+      await expect(dialog.getByRole('status')).toHaveText(c.copiedPassword);
+      expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(password);
+      await dialog.getByRole('button', { name: c.copyMessageStudent }).click();
+      const message = await page.evaluate(() => navigator.clipboard.readText());
+      expect(message).toContain(`اسم المستخدم: ${username}`);
+      expect(message).toContain(`كلمة المرور: ${password}`);
+
+      // The student signs in with exactly what the dialog showed.
+      expect((await passwordGrant(username, password)).ok).toBe(true);
+
+      await dialog.getByRole('button', { name: c.close }).click();
+      await expect(page).toHaveURL(/\/students\/[0-9a-f-]{36}$/);
+      createdIds.push(idFromUrl(page.url()));
       await expect(page.getByRole('heading', { level: 1, name: fullName })).toBeVisible();
+      await expect(page.getByTestId('student-username')).toHaveText(username);
+      await expect(page.getByTestId('credentials-password')).toHaveCount(0);
 
       await page.goto('/students');
       const row = page.getByRole('row', { name: new RegExp(fullName) });
-      await expect(row).toBeVisible();
-      await expect(row.getByText(ar.students.status.active, { exact: true })).toBeVisible();
+      await expect(row.getByText(username, { exact: true })).toBeVisible();
       await expect(row.getByText(TEST_GROUP_NAME, { exact: true })).toBeVisible();
+      await expect(row.getByText(ar.students.status.active, { exact: true })).toBeVisible();
     });
 
-    test('typing a name in the search field filters the list', async ({ page }) => {
+    test('a taken username is a field error, and no account is added', async ({ page }) => {
+      const db = serviceClient()!;
+      const profiles = async () => (await db.from('profiles').select('id', { count: 'exact', head: true })).count;
+      const before = await profiles();
+
+      await page.goto('/students/new');
+      await fillNameAndUsername(page, `مكرّر ${freshUsername('dup')}`, TEST_USERS.p1.username);
+      await page.getByRole('combobox', { name: n.group }).click();
+      await page.getByRole('option', { name: TEST_GROUP_NAME }).click();
+      await page.getByRole('button', { name: n.submit }).click();
+
+      // Inside main: Next's route announcer is an alert too.
+      await expect(page.getByRole('main').getByRole('alert')).toHaveText(ar.students.errors.USERNAME_TAKEN);
+      await expect(page.getByLabel(n.username, { exact: true })).toHaveAttribute('aria-invalid', 'true');
+      // What was chosen stays for the next try (the form is not reset after an attempt).
+      await expect(page.getByRole('combobox', { name: n.group })).toHaveText(TEST_GROUP_NAME);
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+      expect(await profiles()).toBe(before);
+      // manage-user refuses before it writes: no invitation is left pending for that address either.
+      const pending = await db
+        .from('invitations')
+        .select('id', { count: 'exact', head: true })
+        .eq('email', TEST_USERS.p1.email)
+        .is('accepted_at', null);
+      expect(pending.count).toBe(0);
+    });
+
+    test('renaming a student: the new username signs in, the old one no longer does', async ({ page }) => {
+      const db = serviceClient()!;
+      const oldName = freshUsername('ren');
+      const newName = `${oldName}x`;
+      usernames.push(oldName, newName);
+      const id = await createFixtureAccount(db, {
+        username: oldName,
+        fullName: `طالب يُعاد تسميته ${oldName}`,
+        role: 'student',
+        groupId: await groupIdOf(db, TEST_GROUP_NAME),
+      });
+      createdIds.push(id);
+
+      await page.goto(`/students/${id}`);
+      await expect(page.getByTestId('student-username')).toHaveText(oldName);
+      await page.getByRole('button', { name: ar.students.rename.button }).click();
+      const dialog = page.getByRole('dialog', { name: ar.students.rename.title });
+      const field = dialog.getByLabel(ar.students.rename.label);
+      await expect(field).toHaveValue(oldName);
+      await field.fill(newName.toUpperCase());
+      await dialog.getByRole('button', { name: ar.students.rename.save }).click();
+      await expect(dialog).toHaveCount(0);
+      await expect(page.getByTestId('student-username')).toHaveText(newName);
+
+      expect((await passwordGrant(newName, E2E_PASSWORD)).ok).toBe(true);
+      expect((await passwordGrant(oldName, E2E_PASSWORD)).ok).toBe(false);
+    });
+
+    test.describe('the lock line', () => {
+      // The line reads the viewer's clock: this browser's zone is pinned so the expected HH:MM is known.
+      test.use({ timezoneId: TEST_TIMEZONE });
+
+      test('after 10 wrong sign-ins the student page shows the lock; a reset lifts it', async ({ page }) => {
+        const db = serviceClient()!;
+        const username = freshUsername('lock');
+        usernames.push(username);
+        const id = await createFixtureAccount(db, {
+          username,
+          fullName: `طالب مقفل ${username}`,
+          role: 'student',
+          groupId: await groupIdOf(db, TEST_GROUP_NAME),
+        });
+        createdIds.push(id);
+
+        if (test.info().project.name === 'desktop') {
+          // Through GoTrue and its hook, as a guesser would.
+          for (let i = 0; i < 10; i += 1) expect((await passwordGrant(username, 'wrong-pass-2026')).ok).toBe(false);
+        } else {
+          // The phone run checks the same line at 390 px; the hook itself is proved by the desktop run (and auth.spec),
+          // so here the lock is written directly and the run's shared token bucket is spared ten grants.
+          const until = new Date(Date.now() + 15 * 60_000).toISOString();
+          const locked = await db.from('login_failures').upsert({ user_id: id, failures: 0, locked_until: until });
+          if (locked.error) throw locked.error;
+        }
+        const row = await db.from('login_failures').select('locked_until').eq('user_id', id).single();
+        if (row.error) throw row.error;
+        const lockedUntil = row.data.locked_until as string;
+        expect(new Date(lockedUntil).getTime()).toBeGreaterThan(Date.now());
+        const clock = new Intl.DateTimeFormat('en-GB', {
+          hour: '2-digit',
+          minute: '2-digit',
+          hourCycle: 'h23',
+          timeZone: TEST_TIMEZONE,
+        }).format(new Date(lockedUntil));
+
+        await page.goto(`/students/${id}`);
+        await expect(page.getByRole('main').getByRole('status')).toHaveText(ar.students.lockedUntil(clock));
+        await phoneShot(page, 'student-page-locked');
+
+        await page.getByRole('button', { name: ar.students.reset.button }).click();
+        await page.getByRole('button', { name: ar.students.reset.confirm }).click();
+        const shown = page.getByRole('dialog', { name: c.resetTitle });
+        await expect(shown).toBeVisible({ timeout: 20_000 });
+        expect(await shownPassword(shown)).toMatch(STUDENT_PASSWORD);
+        await shown.getByRole('button', { name: c.close }).click();
+
+        await expect(page.getByText(/الدخول مقفل مؤقتًا/)).toHaveCount(0);
+        const after = await db.from('login_failures').select('user_id').eq('user_id', id);
+        expect(after.data).toEqual([]);
+      });
+    });
+
+    test('typing a name or a username in the search field filters the list', async ({ page }) => {
       await page.goto('/students');
       await expect(page.getByRole('link', { name: TEST_USERS.sup1.fullName })).toBeVisible();
-      await page.getByRole('searchbox', { name: ar.students.searchLabel }).fill(TEST_USERS.p1.fullName);
+      const search = page.getByRole('searchbox', { name: ar.students.searchLabel });
+      await search.fill(TEST_USERS.p1.fullName);
       await expect(page.getByRole('link', { name: TEST_USERS.p1.fullName })).toBeVisible();
       await expect(page.getByRole('link', { name: TEST_USERS.sup1.fullName })).toHaveCount(0);
+      await search.fill(TEST_USERS.sup1.username.toUpperCase());
+      await expect(page.getByRole('link', { name: TEST_USERS.sup1.fullName })).toBeVisible();
+      await expect(page.getByRole('link', { name: TEST_USERS.p1.fullName })).toHaveCount(0);
     });
   });
 
   test.describe('as a supervisor', () => {
     test.use({ storageState: authFile('sup1') });
 
-    test('a supervisor sees the list without the invite button', async ({ page }) => {
+    test('sup1 creates a student in their group; the group list has no other group', async ({ page }) => {
+      const db = serviceClient()!;
+      const username = freshUsername('sup');
+      const fullName = `طالب المشرف ${username}`;
+      usernames.push(username);
+
       await page.goto('/students');
-      await expect(page.getByRole('heading', { level: 1, name: ar.students.title })).toBeVisible();
       await expect(page.getByRole('link', { name: TEST_USERS.p1.fullName })).toBeVisible();
-      await expect(page.getByRole('link', { name: ar.students.invite })).toHaveCount(0);
+      await page.getByRole('link', { name: ar.students.newAccountButton }).click();
+      await expect(page).toHaveURL(/\/students\/new$/);
+      await expect(page.getByRole('combobox', { name: n.role })).toHaveCount(0);
+
+      const group = page.getByRole('combobox', { name: n.group });
+      await group.click();
+      await expect(page.getByRole('option', { name: TEST_GROUP_NAME })).toBeVisible();
+      await expect(page.getByRole('option', { name: OTHER_GROUP_NAME })).toHaveCount(0);
+      await page.keyboard.press('Escape');
+
+      const dialog = await createStudent(page, fullName, username);
+      expect(await shownPassword(dialog)).toMatch(STUDENT_PASSWORD);
+      await dialog.getByRole('button', { name: c.close }).click();
+      await expect(page).toHaveURL(/\/students\/[0-9a-f-]{36}$/);
+      const id = idFromUrl(page.url());
+      createdIds.push(id);
+
+      const profile = await db.from('profiles').select('role, group_id').eq('id', id).single();
+      expect(profile.data).toEqual({ role: 'student', group_id: await groupIdOf(db, TEST_GROUP_NAME) });
+    });
+
+    test('sup1 resets a student of their group; not the other group’s, not even by calling manage-user', async ({
+      page,
+    }) => {
+      const db = serviceClient()!;
+      const username = freshUsername('rst');
+      usernames.push(username);
+      const id = await createFixtureAccount(db, {
+        username,
+        fullName: `طالب لإعادة التعيين ${username}`,
+        role: 'student',
+        groupId: await groupIdOf(db, TEST_GROUP_NAME),
+      });
+      createdIds.push(id);
+
+      await page.goto(`/students/${id}`);
+      await expect(page.getByTestId('student-username')).toHaveText(username);
+      await page.getByRole('button', { name: ar.students.reset.button }).click();
+      await page.getByRole('button', { name: ar.students.reset.confirm }).click();
+      const shown = page.getByRole('dialog', { name: c.resetTitle });
+      await expect(shown).toBeVisible({ timeout: 20_000 });
+      const password = await shownPassword(shown);
+      expect(password).toMatch(STUDENT_PASSWORD);
+      await shown.getByRole('button', { name: c.close }).click();
+
+      expect((await passwordGrant(username, E2E_PASSWORD)).ok).toBe(false);
+      expect((await passwordGrant(username, password)).ok).toBe(true);
+
+      // The other group's student: their page is «not found» to sup1, with no account tools on it.
+      const p2 = await db.from('profiles').select('id').eq('username', TEST_USERS.p2.username).single();
+      if (p2.error) throw p2.error;
+      await page.goto(`/students/${p2.data.id}`);
+      await expect(page.getByText(ar.students.detail.notFound)).toBeVisible();
+      await expect(page.getByRole('button', { name: ar.students.reset.button })).toHaveCount(0);
+      // sup1's own page (a supervisor, not a student): no reset or rename either.
+      await page.goto('/students');
+      await page.getByRole('link', { name: TEST_USERS.sup1.fullName, exact: true }).click();
+      await expect(page.getByRole('heading', { level: 1, name: TEST_USERS.sup1.fullName })).toBeVisible();
+      await expect(page.getByRole('button', { name: ar.students.reset.button })).toHaveCount(0);
+      await expect(page.getByRole('button', { name: ar.students.rename.button })).toHaveCount(0);
+
+      // And the server says no on its own: manage-user called directly with sup1's token.
+      const sup1 = await passwordGrant(TEST_USERS.sup1.username, E2E_PASSWORD);
+      if (!sup1.ok) throw new Error(`sup1 could not sign in (${sup1.status})`);
+      const res = await fetch(`${process.env.E2E_SUPABASE_URL}/functions/v1/manage-user`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${sup1.accessToken}`,
+          apikey: process.env.E2E_SUPABASE_ANON_KEY ?? '',
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ action: 'reset_password', user_id: p2.data.id }),
+      });
+      expect(res.status).toBe(403);
+      expect(await res.json()).toEqual({ code: 'FORBIDDEN' });
+      // p2 still signs in with their own password.
+      expect((await passwordGrant(TEST_USERS.p2.username, E2E_PASSWORD)).ok).toBe(true);
     });
 
     // Final review admin M-1: RLS is DB-tested, but these pages rely on it alone, so the boundary is asserted here

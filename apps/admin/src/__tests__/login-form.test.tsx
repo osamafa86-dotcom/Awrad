@@ -29,7 +29,7 @@ describe('LoginForm', () => {
     expect(password).toHaveAttribute('dir', 'ltr');
     expect(password).toHaveAttribute('autocomplete', 'current-password');
     expect(screen.getAllByRole('button').at(-1)).toHaveAccessibleName('دخول');
-    expect(screen.getByText('نسيت كلمة المرور؟ تواصل مع مشرفك')).toBeInTheDocument();
+    expect(screen.getByText('نسيت كلمة المرور؟ اطلب من مدير اللوحة إعادة تعيينها.')).toBeInTheDocument();
     // No email anywhere.
     expect(screen.queryByText(/البريد/)).toBeNull();
   });

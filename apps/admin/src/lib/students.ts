@@ -1,5 +1,6 @@
 // Students section (F-61): shapes, form validation and error codes shared by the Server Actions, the
 // pages and the client components. Pure, so it is unit-tested without Next or Supabase.
+import { isValidUsername, normalizeUsername } from '@awrad/domain';
 import { z } from 'zod';
 
 import { ar } from '@/messages/ar';
@@ -14,6 +15,8 @@ export type StudentStatus = 'active' | 'inactive';
 export interface StudentRow {
   id: string;
   fullName: string;
+  /** What the account signs in with (profiles.username, lowercase). */
+  username: string;
   role: Role;
   groupId: string | null;
   groupName: string | null;
@@ -66,16 +69,32 @@ export function studentHref(id: string, view: { month?: string; logs?: number })
   return `/students/${encodeURIComponent(id)}${search ? `?${search}` : ''}`;
 }
 
-export type InviteErrorCode = 'FORBIDDEN' | 'EMAIL_EXISTS' | 'INVALID_INPUT' | 'INVITE_FAILED';
-export type StudentErrorCode = InviteErrorCode | 'SELF_FORBIDDEN' | 'SAVE_FAILED' | 'DELETE_FAILED';
-export type StudentField = 'email' | 'full_name' | 'group_id' | 'joined_at';
+/** The codes manage-user answers with (supabase/functions/manage-user/handler.ts), as the actions return them. */
+export type ManageErrorCode = 'FORBIDDEN' | 'INVALID_INPUT' | 'USERNAME_TAKEN' | 'NOT_FOUND' | 'FAILED';
+export type StudentErrorCode = ManageErrorCode | 'SELF_FORBIDDEN' | 'SAVE_FAILED' | 'DELETE_FAILED';
+export type StudentField = 'full_name' | 'username' | 'role' | 'group_id' | 'joined_at';
 
-/** Outcome of a students Server Action that did not redirect. `fields` names the invalid inputs. */
-export type StudentResult = { ok: true } | { ok: false; code: StudentErrorCode; fields?: StudentField[] };
+/** A students Server Action that did not succeed. `fields` names the invalid inputs. */
+export type StudentFailure = { ok: false; code: StudentErrorCode; fields?: StudentField[] };
+
+/** Outcome of a students Server Action that did not redirect. */
+export type StudentResult = { ok: true } | StudentFailure;
+
+/**
+ * «حساب جديد»: the new account and its generated password, shown once (CredentialsDialog). The password lives only
+ * in the form's state: never in a URL, storage or a log.
+ */
+export type CreateAccountResult = { ok: true; profileId: string; username: string; password: string } | StudentFailure;
+
+/** «إعادة تعيين كلمة المرور»: the new password, shown once. */
+export type ResetPasswordResult = { ok: true; username: string; password: string } | StudentFailure;
+
+/** «تغيير اسم المستخدم»: the username now in use. */
+export type RenameResult = { ok: true; username: string } | StudentFailure;
 
 type Parsed<T> = { ok: true; value: T } | { ok: false; fields: StudentField[] };
 
-const FIELD_ORDER: StudentField[] = ['email', 'full_name', 'group_id', 'joined_at'];
+const FIELD_ORDER: StudentField[] = ['full_name', 'username', 'role', 'group_id', 'joined_at'];
 
 function invalidFields(error: z.ZodError): StudentField[] {
   const named = new Set(error.issues.map((issue) => issue.path[0]));
@@ -84,39 +103,52 @@ function invalidFields(error: z.ZodError): StudentField[] {
 
 const fullName = z.string().trim().min(1);
 
-/** The body sent to the invite-user Edge Function from the «دعوة طالب» form. */
-export interface InviteBody {
-  email: string;
+/** A typed username, normalized (trim, NFKC, lowercase, Arabic digits) and then checked (USERNAME_PATTERN). */
+export const usernameSchema = z.string().transform(normalizeUsername).refine(isValidUsername);
+
+const ROLES = ['student', 'supervisor', 'admin'] as const;
+
+/** The body of manage-user's `create` (its action field added by the Server Action). */
+export interface CreateAccountBody {
   full_name: string;
-  role: 'student';
-  group_id: string;
-  joined_at: string;
-  is_tracked: boolean;
+  username: string;
+  role: Role;
+  /** A student's group; null for staff (a supervisor's groups are set in Settings). */
+  group_id: string | null;
+  /** Students only; staff join today (the column default). */
+  joined_at?: string;
+  is_tracked?: boolean;
 }
 
 /**
- * Validates the invite form (a09). The role is always `student` here; joined_at defaults to `today` and
- * may not be after it; is_tracked arrives as the toggle's hidden "true"/"false" and defaults to true.
+ * Validates «حساب جديد» (spec §7.6). An admin picks the role (student by default); a supervisor's form is always a
+ * student's, whatever it sends (manage-user refuses anything else anyway). A student needs a group, joins on
+ * joined_at (today by default, never after it) and is tracked unless the toggle's hidden "false" says otherwise.
+ * Staff get no group and are not tracked: the admin turns tracking on from their page if they log their own awrad.
  */
-export function parseInviteForm(form: FormData, today: string): Parsed<InviteBody> {
+export function parseCreateAccountForm(
+  form: FormData,
+  { today, callerRole }: { today: string; callerRole: 'admin' | 'supervisor' },
+): Parsed<CreateAccountBody> {
   const text = (name: string) => String(form.get(name) ?? '');
-  const schema = z.object({
-    email: z.string().trim().toLowerCase().pipe(z.email()),
-    full_name: fullName,
-    group_id: z.uuid(),
-    joined_at: z.iso.date().refine((date) => date <= today),
-  });
-  const result = schema.safeParse({
-    email: text('email'),
+  const account = z.object({ full_name: fullName, username: usernameSchema, role: z.enum(ROLES) });
+  const base = {
     full_name: text('full_name'),
-    group_id: text('group_id'),
-    joined_at: text('joined_at') || today,
-  });
-  if (!result.success) return { ok: false, fields: invalidFields(result.error) };
-  return {
-    ok: true,
-    value: { ...result.data, role: 'student', is_tracked: text('is_tracked') !== 'false' },
+    username: text('username'),
+    role: callerRole === 'admin' ? text('role') || 'student' : 'student',
   };
+
+  if (base.role !== 'student') {
+    const staff = account.safeParse(base);
+    if (!staff.success) return { ok: false, fields: invalidFields(staff.error) };
+    return { ok: true, value: { ...staff.data, group_id: null, is_tracked: false } };
+  }
+
+  const student = account
+    .extend({ group_id: z.uuid(), joined_at: z.iso.date().refine((date) => date <= today) })
+    .safeParse({ ...base, group_id: text('group_id'), joined_at: text('joined_at') || today });
+  if (!student.success) return { ok: false, fields: invalidFields(student.error) };
+  return { ok: true, value: { ...student.data, is_tracked: text('is_tracked') !== 'false' } };
 }
 
 /** The profile fields an admin edits on the student page. */
@@ -141,21 +173,21 @@ export function parseStudentUpdate(values: StudentUpdate): Parsed<StudentUpdate>
   return result.success ? { ok: true, value: result.data } : { ok: false, fields: invalidFields(result.error) };
 }
 
-const INVITE_CODES: readonly InviteErrorCode[] = ['FORBIDDEN', 'EMAIL_EXISTS', 'INVALID_INPUT', 'INVITE_FAILED'];
+const MANAGE_CODES: readonly ManageErrorCode[] = ['FORBIDDEN', 'INVALID_INPUT', 'USERNAME_TAKEN', 'NOT_FOUND', 'FAILED'];
 
 /**
- * The code behind a failed `functions.invoke('invite-user')`: a FunctionsHttpError carries the function's
- * Response in `context`, whose JSON body is `{ code }`. Anything else (unreachable, relay error, a body
- * without one of our codes, e.g. the gateway's 401) is INVITE_FAILED.
+ * The code behind a failed `functions.invoke('manage-user')`: a FunctionsHttpError carries the function's Response
+ * in `context`, whose JSON body is `{ code }`. Anything else (unreachable, relay error, a body without one of its
+ * codes, e.g. the gateway's 401) is FAILED.
  */
-export async function inviteErrorCode(error: unknown): Promise<InviteErrorCode> {
+export async function manageErrorCode(error: unknown): Promise<ManageErrorCode> {
   const context = (error as { context?: unknown } | null)?.context;
-  if (!(context instanceof Response)) return 'INVITE_FAILED';
+  if (!(context instanceof Response)) return 'FAILED';
   try {
     const body = (await context.clone().json()) as { code?: unknown };
-    return INVITE_CODES.find((code) => code === body.code) ?? 'INVITE_FAILED';
+    return MANAGE_CODES.find((code) => code === body.code) ?? 'FAILED';
   } catch {
-    return 'INVITE_FAILED';
+    return 'FAILED';
   }
 }
 
@@ -168,6 +200,6 @@ export function isForbidden(error: { code?: string; message?: string }): boolean
 const ERROR_TEXT: Record<StudentErrorCode, string> = ar.students.errors;
 
 /** The message for a failed action result; null when there is nothing to show. */
-export function studentErrorText(result: StudentResult | null): string | null {
+export function studentErrorText(result: { ok: true } | StudentFailure | null): string | null {
   return result && !result.ok ? ERROR_TEXT[result.code] : null;
 }

@@ -17,10 +17,12 @@ const groups = [
 ];
 
 const rows: StudentRow[] = [
-  { id: 's1', fullName: 'أحمد محمد', role: 'student', groupId: 'g1', groupName: 'مجموعة الفجر', isActive: true, isTracked: true, joinedAt: '2026-11-26' },
-  { id: 's2', fullName: 'خالد سعيد', role: 'student', groupId: 'g2', groupName: 'مجموعة العصر', isActive: false, isTracked: true, joinedAt: '2026-10-01' },
-  { id: 's3', fullName: 'أحمد علي', role: 'supervisor', groupId: 'g1', groupName: 'مجموعة الفجر', isActive: true, isTracked: false, joinedAt: '2026-09-15' },
+  { id: 's1', fullName: 'أحمد محمد', username: 'ahmad.m', role: 'student', groupId: 'g1', groupName: 'مجموعة الفجر', isActive: true, isTracked: true, joinedAt: '2026-11-26' },
+  { id: 's2', fullName: 'خالد سعيد', username: 'anas.k', role: 'student', groupId: 'g2', groupName: 'مجموعة العصر', isActive: false, isTracked: true, joinedAt: '2026-10-01' },
+  { id: 's3', fullName: 'أحمد علي', username: 'sup.ahmad', role: 'supervisor', groupId: 'g1', groupName: 'مجموعة الفجر', isActive: true, isTracked: false, joinedAt: '2026-09-15' },
 ];
+
+const SEARCH = 'ابحث بالاسم أو اسم المستخدم';
 
 function names() {
   return screen.getAllByRole('row').slice(1).map((row) => within(row).getByRole('link').textContent);
@@ -28,7 +30,7 @@ function names() {
 
 describe('StudentsTable', () => {
   it('lists every student with a link to their page, group, status and joined date', () => {
-    render(<StudentsTable rows={rows} groups={groups} canInvite filters={{}} />);
+    render(<StudentsTable rows={rows} groups={groups} canCreate filters={{}} />);
     expect(names()).toEqual(['أحمد محمد', 'خالد سعيد', 'أحمد علي']);
     expect(screen.getByRole('link', { name: 'أحمد محمد' })).toHaveAttribute('href', '/students/s1');
     const row = screen.getByRole('row', { name: /خالد سعيد/ });
@@ -38,32 +40,52 @@ describe('StudentsTable', () => {
     expect(within(screen.getByRole('row', { name: /أحمد محمد/ })).getByText('نشط')).toBeInTheDocument();
   });
 
+  it('shows each username, left to right, in the column after the name', () => {
+    render(<StudentsTable rows={rows} groups={groups} canCreate filters={{}} />);
+    const headers = screen.getAllByRole('columnheader').map((cell) => cell.textContent);
+    expect(headers.slice(0, 2)).toEqual(['الاسم', 'اسم المستخدم']);
+    const row = screen.getByRole('row', { name: /أحمد محمد/ });
+    const username = within(row).getByText('ahmad.m');
+    expect(username).toHaveAttribute('dir', 'ltr');
+    expect(within(row).getAllByRole('cell')[1]).toContainElement(username);
+  });
+
   it('filters by name as the user types', async () => {
     const user = userEvent.setup();
-    render(<StudentsTable rows={rows} groups={groups} canInvite filters={{}} />);
-    await user.type(screen.getByRole('searchbox', { name: 'ابحث بالاسم' }), 'أحمد');
+    render(<StudentsTable rows={rows} groups={groups} canCreate filters={{}} />);
+    await user.type(screen.getByRole('searchbox', { name: SEARCH }), 'أحمد');
     expect(names()).toEqual(['أحمد محمد', 'أحمد علي']);
-    await user.type(screen.getByRole('searchbox', { name: 'ابحث بالاسم' }), ' علي');
+    await user.type(screen.getByRole('searchbox', { name: SEARCH }), ' علي');
     expect(names()).toEqual(['أحمد علي']);
+  });
+
+  it('also matches the username, whatever case the user types it in', async () => {
+    const user = userEvent.setup();
+    render(<StudentsTable rows={rows} groups={groups} canCreate filters={{}} />);
+    await user.type(screen.getByRole('searchbox', { name: SEARCH }), 'anas');
+    expect(names()).toEqual(['خالد سعيد']);
+    await user.clear(screen.getByRole('searchbox', { name: SEARCH }));
+    await user.type(screen.getByRole('searchbox', { name: SEARCH }), 'AHMAD');
+    expect(names()).toEqual(['أحمد محمد', 'أحمد علي']);
   });
 
   it('says so when nothing matches the search', async () => {
     const user = userEvent.setup();
-    render(<StudentsTable rows={rows} groups={groups} canInvite filters={{}} />);
-    await user.type(screen.getByRole('searchbox', { name: 'ابحث بالاسم' }), 'زيد');
-    expect(screen.getByText('لا أحد بهذا الاسم.')).toBeInTheDocument();
+    render(<StudentsTable rows={rows} groups={groups} canCreate filters={{}} />);
+    await user.type(screen.getByRole('searchbox', { name: SEARCH }), 'زيد');
+    expect(screen.getByText('لا أحد يطابق هذا البحث.')).toBeInTheDocument();
   });
 
-  it('shows the invite button to an admin and hides it from a supervisor', () => {
-    const { unmount } = render(<StudentsTable rows={rows} groups={groups} canInvite filters={{}} />);
-    expect(screen.getByRole('link', { name: 'دعوة طالب' })).toHaveAttribute('href', '/students/new');
+  it('shows «حساب جديد» to whoever may create accounts, and not to others', () => {
+    const { unmount } = render(<StudentsTable rows={rows} groups={groups} canCreate filters={{}} />);
+    expect(screen.getByRole('link', { name: 'حساب جديد' })).toHaveAttribute('href', '/students/new');
     unmount();
-    render(<StudentsTable rows={rows} groups={groups} canInvite={false} filters={{}} />);
-    expect(screen.queryByRole('link', { name: 'دعوة طالب' })).not.toBeInTheDocument();
+    render(<StudentsTable rows={rows} groups={groups} canCreate={false} filters={{}} />);
+    expect(screen.queryByRole('link', { name: 'حساب جديد' })).not.toBeInTheDocument();
   });
 
   it('shows the empty state when there are no students at all', () => {
-    render(<StudentsTable rows={[]} groups={groups} canInvite filters={{}} />);
+    render(<StudentsTable rows={[]} groups={groups} canCreate filters={{}} />);
     expect(screen.getByText('لا طلاب بعد')).toBeInTheDocument();
   });
 });

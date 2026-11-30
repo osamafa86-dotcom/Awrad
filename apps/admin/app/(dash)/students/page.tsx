@@ -15,6 +15,7 @@ export default async function StudentsPage({ searchParams }: { searchParams: Sea
   let rows: StudentRow[];
   let groups: GroupOption[];
   let adjustment: number;
+  let canCreate: boolean;
   try {
     const supabase = await createClient();
     [rows, groups, adjustment] = await Promise.all([
@@ -26,6 +27,8 @@ export default async function StudentsPage({ searchParams }: { searchParams: Sea
       const supervised = await supervisedGroupIds(supabase, profile.id);
       groups = groups.filter((group) => supervised.has(group.id));
     }
+    // «حساب جديد»: an admin, or a supervisor with a group to put students in (spec §7.3).
+    canCreate = isAdmin || (profile?.role === 'supervisor' && groups.length > 0);
   } catch (error) {
     // Server log only (CI shows it through Playwright's webServer pipe); the page shows the generic message.
     console.error('students: load failed', error);
@@ -40,6 +43,6 @@ export default async function StudentsPage({ searchParams }: { searchParams: Sea
   }
 
   return (
-    <StudentsTable rows={rows} groups={groups} canInvite={isAdmin} filters={filters} hijriAdjustment={adjustment} />
+    <StudentsTable rows={rows} groups={groups} canCreate={canCreate} filters={filters} hijriAdjustment={adjustment} />
   );
 }

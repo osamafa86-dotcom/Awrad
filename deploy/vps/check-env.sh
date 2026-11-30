@@ -162,6 +162,8 @@ for f, n in (("API_EXTERNAL_URL: https://%s" % api, 1), ("GOTRUE_SITE_URL: https
              ('GOTRUE_RATE_LIMIT_EMAIL_SENT: "60"', 1),
              ("- /opt/sites/%s/import:/import" % site, 1),
              ("SUPABASE_URL: https://%s" % api, 2), ("NEXT_PUBLIC_SUPABASE_URL: https://%s" % api, 2),
+             # Task 8: the credentials message links the student web; a build arg and the runtime env, like the above.
+             ("NEXT_PUBLIC_STUDENT_APP_URL: https://%s" % app, 2),
              ("EXPO_PUBLIC_SUPABASE_URL: https://%s" % api, 1), ("EXPO_PUBLIC_ADMIN_URL: https://%s" % admin, 1),
              ("image: %s-admin:latest" % site, 1), ("image: %s-workspace:latest" % site, 2),
              ("- %s/mail-ui.htpasswd:/run/secrets/mail-ui.htpasswd:ro" % secrets, 1), ("- %s:/out" % web, 1),
@@ -205,6 +207,12 @@ else ko "docker-compose.yml still hard-codes: $(printf '%s' "$leftover" | tr '\n
 if grep -q '^node apps/mobile/scripts/stamp-sw.mjs apps/mobile/dist ' "$DIR/web-build.sh" \
   && grep -q "var VERSION = 'unstamped'" "$DIR/web-build.sh"; then ok "web-build.sh stamps the service worker and refuses an unstamped one"
 else ko "web-build.sh does not stamp the service worker (apps/mobile/scripts/stamp-sw.mjs) or does not check it"; fi
+# Task 8: the build stage takes the student web's address and refuses to build without it (the credentials message).
+build_stage=$(sed -n '/^FROM workspace AS build/,/^FROM /p' "$DIR/Dockerfile.admin")
+if printf '%s\n' "$build_stage" | grep -qx 'ARG NEXT_PUBLIC_STUDENT_APP_URL' \
+  && printf '%s\n' "$build_stage" | grep -q 'test -n "$NEXT_PUBLIC_STUDENT_APP_URL"'; then
+  ok "Dockerfile.admin builds with NEXT_PUBLIC_STUDENT_APP_URL and refuses an empty one"
+else ko "Dockerfile.admin: the build stage lacks ARG NEXT_PUBLIC_STUDENT_APP_URL or its test -n"; fi
 for s in seed-demo.sh web-build.sh migrate.sh; do
   hit=$(grep -v '^[[:space:]]*#' "$DIR/$s" | grep -nE 'emdatra|-p awrad|awrad_default|awrad-(auth|db)\b' || true)
   if [ -z "$hit" ]; then ok "$s names no site or host of its own"

@@ -50,7 +50,7 @@ test.describe('signed out', () => {
     await page.getByRole('button', { name: 'إخفاء كلمة المرور' }).click();
     await expect(password).toHaveAttribute('type', 'password');
     await expect(page.getByRole('button', { name: 'دخول', exact: true })).toBeVisible();
-    await expect(main.getByText('نسيت كلمة المرور؟ تواصل مع مشرفك')).toBeVisible();
+    await expect(main.getByText('نسيت كلمة المرور؟ اطلب من مدير اللوحة إعادة تعيينها.')).toBeVisible();
     await expect(main.getByText(/البريد/)).toHaveCount(0);
     await expect(page.locator('input[type="email"]')).toHaveCount(0);
   });

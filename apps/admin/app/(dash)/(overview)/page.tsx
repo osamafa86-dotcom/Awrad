@@ -70,7 +70,8 @@ export default async function OverviewPage({ searchParams }: { searchParams: Sea
       <KpiCards kpis={overview.kpis} shown={overview.rows.length} />
 
       {overview.rows.length === 0 ? (
-        <OverviewEmpty canInvite={profile.role === 'admin'} />
+        // «حساب جديد» as on the students page: an admin, or a supervisor with a group (overview.groups are theirs).
+        <OverviewEmpty canCreate={profile.role === 'admin' || overview.groups.length > 0} />
       ) : (
         <ActivityGrid rows={overview.rows} dates={periodDates(to, OVERVIEW_DAYS)} hijriAdjustment={adjustment} />
       )}

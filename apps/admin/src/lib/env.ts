@@ -7,3 +7,13 @@ export function supabaseEnv(): { url: string; anonKey: string } {
   }
   return { url, anonKey };
 }
+
+/**
+ * The student app's address for the credentials message (`https://$APP_HOST`, a build argument on the server).
+ * Read on the server, so a dashboard built without it fails when the page opens, before any account is created.
+ */
+export function studentAppUrl(): string {
+  const url = process.env.NEXT_PUBLIC_STUDENT_APP_URL;
+  if (!url) throw new Error('NEXT_PUBLIC_STUDENT_APP_URL must be set (deploy/vps/env.example: https://$APP_HOST).');
+  return url;
+}

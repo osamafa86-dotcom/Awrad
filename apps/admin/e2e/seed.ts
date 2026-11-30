@@ -1,4 +1,4 @@
-import { addDays, todayIn, weekStartFor } from '@awrad/domain';
+import { addDays, todayIn, usernameToEmail, weekStartFor } from '@awrad/domain';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 
 import {
@@ -75,6 +75,76 @@ async function sessionFor(email: string): Promise<SupabaseClient> {
   }
   if (signedIn.error) throw signedIn.error;
   return client;
+}
+
+/**
+ * One password grant for `username` on a fresh anon client, as the sign-in screens send it (the internal address).
+ * Retried only while GoTrue answers 429 (the run's shared per-IP token bucket), so a wrong password always reaches the
+ * lockout hook. Returns the session's access token, or the error status of the refusal.
+ */
+export async function passwordGrant(
+  username: string,
+  password: string,
+): Promise<{ ok: true; accessToken: string } | { ok: false; status: number | undefined }> {
+  const url = process.env.E2E_SUPABASE_URL;
+  const anonKey = process.env.E2E_SUPABASE_ANON_KEY;
+  if (!url || !anonKey) throw new Error('E2E_SUPABASE_ANON_KEY is needed for a password grant');
+  const client = createClient(url, anonKey, { auth: { persistSession: false, autoRefreshToken: false } });
+  const grant = () => client.auth.signInWithPassword({ email: usernameToEmail(username), password });
+  let result = await grant();
+  for (let attempt = 1; isRateLimited(result.error) && attempt < 8; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 2_100));
+    result = await grant();
+  }
+  if (result.error || !result.data.session) return { ok: false, status: result.error?.status };
+  return { ok: true, accessToken: result.data.session.access_token };
+}
+
+/** The id of a group the seed made, by name. */
+export async function groupIdOf(db: SupabaseClient, name: string): Promise<string> {
+  return ensureGroup(db, name);
+}
+
+/**
+ * A throwaway account for a test, made as manage-user makes one (its invitation, then the auth user at the internal
+ * address naming it) with E2E_PASSWORD. Test fixture data, written with the service role. Returns the profile id.
+ */
+export async function createFixtureAccount(
+  db: SupabaseClient,
+  account: { username: string; fullName: string; role: 'student' | 'supervisor'; groupId: string | null },
+): Promise<string> {
+  const email = usernameToEmail(account.username);
+  const invitationId = await ensureInvitation(db, {
+    email,
+    full_name: account.fullName,
+    role: account.role,
+    group_id: account.groupId,
+    joined_at: addDays(todayIn(TEST_TIMEZONE), -7),
+    is_tracked: true,
+  });
+  const created = await db.auth.admin.createUser({
+    email,
+    password: E2E_PASSWORD,
+    email_confirm: true,
+    user_metadata: { full_name: account.fullName, invitation_id: invitationId },
+  });
+  if (created.error) throw created.error;
+  return created.data.user.id;
+}
+
+/**
+ * Removes the accounts a spec created (cascading to their profiles and rows), found by id or by any username they
+ * had, and the invitations written for those usernames' addresses. An account already gone is skipped.
+ */
+export async function removeAccounts(db: SupabaseClient, ids: string[], usernames: string[]): Promise<void> {
+  const found = usernames.length
+    ? ((check(await db.from('profiles').select('id').in('username', usernames)).data ?? []) as Array<{ id: string }>)
+    : [];
+  for (const id of new Set([...ids, ...found.map((row) => row.id)])) {
+    const removed = await db.auth.admin.deleteUser(id);
+    if (removed.error && removed.error.status !== 404) throw removed.error;
+  }
+  if (usernames.length) check(await db.from('invitations').delete().in('email', usernames.map(usernameToEmail)));
 }
 
 type Outcome = (typeof SEEDED_LOGS)[number]['outcome'];

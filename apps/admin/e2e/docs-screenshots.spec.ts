@@ -88,7 +88,7 @@ test.describe('docs screenshots, signed in', () => {
     await shot(page, 'overview');
   });
 
-  test('students, invitation and a student page', async ({ page }) => {
+  test('students, a new account and a student page', async ({ page }) => {
     await page.goto('/students');
     await heading(page, ar.students.title);
     const p1 = page.getByRole('link', { name: TEST_USERS.p1.fullName, exact: true });
@@ -101,9 +101,10 @@ test.describe('docs screenshots, signed in', () => {
     await expect(page.getByText(ar.students.detail.stats.completion, { exact: true })).toBeVisible();
     await shot(page, 'student-detail', true);
 
+    // The file keeps its name (docs/admin-manual.md links it); the page is «حساب جديد» now.
     await page.goto('/students/new');
-    await heading(page, ar.students.inviteForm.title);
-    await expect(page.getByLabel(ar.students.inviteForm.fullName)).toBeVisible();
+    await heading(page, ar.students.newAccount.title);
+    await expect(page.getByLabel(ar.students.newAccount.fullName, { exact: true })).toBeVisible();
     await shot(page, 'student-invite');
   });
 
