@@ -283,6 +283,7 @@ export type Database = {
       invitations: {
         Row: {
           accepted_at: string | null;
+          accepted_by: string | null;
           created_at: string;
           email: string;
           full_name: string;
@@ -296,6 +297,7 @@ export type Database = {
         ComputedFields: never;
         Insert: {
           accepted_at?: string | null;
+          accepted_by?: string | null;
           created_at?: string;
           email: string;
           full_name: string;
@@ -308,6 +310,7 @@ export type Database = {
         };
         Update: {
           accepted_at?: string | null;
+          accepted_by?: string | null;
           created_at?: string;
           email?: string;
           full_name?: string;
@@ -828,6 +831,7 @@ export type Database = {
       is_admin: { Args: Record<PropertyKey, never>; Returns: boolean };
       is_supervisor_of: { Args: { p_group: string }; Returns: boolean };
       is_tracked_member: { Args: { p_user: string }; Returns: boolean };
+      link_accepted_invitations: { Args: Record<PropertyKey, never>; Returns: number };
       local_today: { Args: { p_now?: string; p_user: string }; Returns: string };
       login_locked_until: { Args: { p_user_id: string }; Returns: string };
       password_verification_attempt: { Args: { event: Json }; Returns: Json };

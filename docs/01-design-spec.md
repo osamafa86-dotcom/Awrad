@@ -541,7 +541,8 @@ create table invitations (
   is_tracked  boolean not null default true,
   invited_by  uuid references profiles(id),
   created_at  timestamptz not null default now(),
-  accepted_at timestamptz
+  accepted_at timestamptz,
+  accepted_by uuid references auth.users(id) on delete cascade  -- الحساب الذي قبلها (0027): يُحذف معه ولو تغيّر عنوانه
 );
 
 create table push_tokens (
