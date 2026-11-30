@@ -510,3 +510,28 @@ describe('weekly — a restored draft keeps its version (QA-05)', () => {
     expect(fakeDb.logs['2026-11-22']?.review_text).toBe('من جهاز آخر');
   });
 });
+
+// Fix round 1 (review M1, M12): weekly LOG_CHANGED → the reload asks, then shows the other save.
+test('weekly: LOG_CHANGED offers a reload that asks before dropping the edits, then shows the other save', async () => {
+  const V0 = '2026-11-24T10:00:00.000001+00:00';
+  seedWeekWithRequest('none', null);
+  Object.assign(fakeDb.logs['2026-11-22']!, { updated_at: V0, content_updated_at: V0 });
+  saveThroughFake();
+  await renderWeekly();
+  await waitFor(() => expect(screen.getByLabelText(REVIEW).props.value).toBe('مراجعة محفوظة'));
+  const V1 = '2026-11-24T10:05:00.000002+00:00';
+  Object.assign(fakeDb.logs['2026-11-22']!, { review_text: 'من جهاز آخر', updated_at: V1, content_updated_at: V1 });
+  await fireEvent.changeText(screen.getByLabelText(REVIEW), 'من هذا الجهاز');
+  await pressSave();
+  expect(await screen.findByText(ar.errors.LOG_CHANGED)).toBeTruthy();
+
+  await fireEvent.press(screen.getByRole('button', { name: ar.today.banner.reload }));
+  expect(screen.getByText(ar.today.banner.reloadConfirm)).toBeTruthy();
+  expect(screen.getByLabelText(REVIEW).props.value).toBe('من هذا الجهاز');
+  await fireEvent.press(screen.getByRole('button', { name: ar.today.banner.reloadConfirmAction }));
+  await waitFor(() => expect(screen.getByLabelText(REVIEW).props.value).toBe('من جهاز آخر'));
+  expect(screen.queryByText(ar.errors.LOG_CHANGED)).toBeNull();
+  await pressSave();
+  expect(savedInput()).toMatchObject({ expectedUpdatedAt: V1 });
+  await expectOutcome(ar.weekly.banner.achieved);
+});

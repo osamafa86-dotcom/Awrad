@@ -11,7 +11,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useWeeklyScreen } from '../hooks/useWeeklyScreen';
 import { formatDayMonth } from '../lib/format';
-import { COMPACT_HEIGHT, errorMessage, saveBarLine } from '../lib/saveOutcome';
+import { COMPACT_HEIGHT, errorMessage, reloadConfirm, saveBarLine } from '../lib/saveOutcome';
 import { useTheme } from '../lib/theme';
 import { entryFor } from '../lib/today';
 import { contentColumn } from '../lib/web';
@@ -147,7 +147,7 @@ export function WeeklyView({ weekStart, readOnly = false }: WeeklyViewProps = {}
       message={errorMessage(s.banner)}
       offline={s.banner.code === 'UNKNOWN'}
       {...(s.banner.code === 'LOG_CHANGED'
-        ? { onRetry: () => void s.reload(), actionLabel: ar.today.banner.reload }
+        ? { onRetry: () => void s.reload(), actionLabel: ar.today.banner.reload, confirm: reloadConfirm(s.unsaved) }
         : { onRetry: s.canSave ? () => void s.save() : undefined })}
     />
   ) : s.banner ? (

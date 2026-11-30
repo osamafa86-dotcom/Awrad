@@ -11,7 +11,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useTodayScreen } from '../hooks/useTodayScreen';
 import { useTheme } from '../lib/theme';
-import { COMPACT_HEIGHT, errorMessage, saveBarLine } from '../lib/saveOutcome';
+import { COMPACT_HEIGHT, errorMessage, reloadConfirm, saveBarLine } from '../lib/saveOutcome';
 import { entryFor, markStatus } from '../lib/today';
 import { contentColumn } from '../lib/web';
 import { ar } from '../messages/ar';
@@ -137,7 +137,7 @@ export function TodayView({ initialDate, readOnly = false, lockDate = false }: T
       message={errorMessage(s.banner)}
       offline={s.banner.code === 'UNKNOWN'}
       {...(s.banner.code === 'LOG_CHANGED'
-        ? { onRetry: () => void s.reload(), actionLabel: ar.today.banner.reload }
+        ? { onRetry: () => void s.reload(), actionLabel: ar.today.banner.reload, confirm: reloadConfirm(s.unsaved) }
         : { onRetry: s.canSave ? () => void s.save() : undefined })}
     />
   ) : s.banner ? (

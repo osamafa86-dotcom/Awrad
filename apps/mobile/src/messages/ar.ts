@@ -160,6 +160,10 @@ export const ar = {
       retry: 'أعد المحاولة',
       /** After LOG_CHANGED (QA-05): show the version saved on the other device or tab. */
       reload: 'أعد التحميل',
+      /** Review M1: the reload replaces unsaved edits, so the banner asks first. */
+      reloadConfirm: 'إعادة التحميل تحذف تعديلاتك غير المحفوظة على هذا الجهاز وتُظهر النسخة المحفوظة.',
+      reloadConfirmAction: 'أعد التحميل واحذف تعديلاتي',
+      reloadCancel: 'إلغاء',
       /** The SaveBar line after a failed save (QA-03): the title, then the reason. */
       errorLine: (message: string) => `تعذّر الحفظ: ${message}`,
       draftKept: 'حفظنا مسوّدتك على هذا الجهاز.',

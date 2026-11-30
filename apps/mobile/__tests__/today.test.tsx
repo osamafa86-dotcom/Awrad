@@ -601,6 +601,9 @@ describe('today screen — another tab or device saved this day', () => {
     // Meanwhile the other device's save is the stored one.
     fakeDb.logs[TODAY] = savedLog('2026-11-26T07:05:00.000002+00:00', 'من الجهاز الآخر');
     await fireEvent.press(screen.getByRole('button', { name: ar.today.banner.reload }));
+    // Review M1: this screen holds unsaved edits, so the reload asks first (in the banner).
+    expect(screen.getByText(ar.today.banner.reloadConfirm)).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: ar.today.banner.reloadConfirmAction }));
     await waitFor(() => expect(noteField().props.value).toBe('من الجهاز الآخر'));
     expect(radio(qiyam.name, ar.today.tristate.done)).toBeChecked();
     expect(screen.queryByText(ar.errors.LOG_CHANGED)).toBeNull();
@@ -773,5 +776,48 @@ describe('today screen — a restored draft keeps its version (QA-05)', () => {
     await expectOutcome(ar.today.banner.achieved);
     expect(savedInput()).toMatchObject({ expectedUpdatedAt: V0 });
     expect(fakeDb.logs[TODAY]?.note).toBe('المساء');
+  });
+});
+
+// Fix round 1 (review M1): «أعد التحميل» never drops unsaved edits without asking, in the banner itself.
+describe('today screen — the reload asks before dropping unsaved edits (QA-05)', () => {
+  test('with unsaved edits: the banner asks; «إلغاء» keeps the edits and the draft, confirming shows the saved version', async () => {
+    fakeDb.logs[TODAY] = savedLog('2026-11-26T07:00:00.000001+00:00', 'محفوظ');
+    await renderToday();
+    await waitFor(() => expect(noteField().props.value).toBe('محفوظ'));
+    await fireEvent.changeText(noteField(), 'ملاحظة طويلة كتبتها ولم أحفظها');
+    mockSaveLog.mockRejectedValueOnce({ message: 'LOG_CHANGED', code: '22023' });
+    await pressSave();
+    expect(await screen.findByText(ar.errors.LOG_CHANGED)).toBeTruthy();
+    fakeDb.logs[TODAY] = savedLog('2026-11-26T07:05:00.000002+00:00', 'من الجهاز الآخر');
+
+    await fireEvent.press(screen.getByRole('button', { name: ar.today.banner.reload }));
+    expect(screen.getByText(ar.today.banner.reloadConfirm)).toBeTruthy();
+    expect(noteField().props.value).toBe('ملاحظة طويلة كتبتها ولم أحفظها');
+    await fireEvent.press(screen.getByRole('button', { name: ar.today.banner.reloadCancel }));
+    expect(screen.queryByText(ar.today.banner.reloadConfirm)).toBeNull();
+    expect(screen.getByRole('button', { name: ar.today.banner.reload })).toBeTruthy();
+    expect(noteField().props.value).toBe('ملاحظة طويلة كتبتها ولم أحفظها');
+    expect(JSON.parse((await AsyncStorage.getItem(`draft:${USER_ID}:daily:${TODAY}`))!)).toMatchObject({
+      note: 'ملاحظة طويلة كتبتها ولم أحفظها',
+    });
+
+    await fireEvent.press(screen.getByRole('button', { name: ar.today.banner.reload }));
+    await fireEvent.press(screen.getByRole('button', { name: ar.today.banner.reloadConfirmAction }));
+    await waitFor(() => expect(noteField().props.value).toBe('من الجهاز الآخر'));
+    expect(await AsyncStorage.getItem(`draft:${USER_ID}:daily:${TODAY}`)).toBeNull();
+  });
+
+  test('with nothing unsaved the reload happens at once (nothing to lose)', async () => {
+    fakeDb.logs[TODAY] = savedLog('2026-11-26T07:00:00.000001+00:00', 'محفوظ');
+    await renderToday();
+    await waitFor(() => expect(noteField().props.value).toBe('محفوظ'));
+    mockSaveLog.mockRejectedValueOnce({ message: 'LOG_CHANGED', code: '22023' });
+    await pressSave();
+    expect(await screen.findByText(ar.errors.LOG_CHANGED)).toBeTruthy();
+    fakeDb.logs[TODAY] = savedLog('2026-11-26T07:05:00.000002+00:00', 'من الجهاز الآخر');
+    await fireEvent.press(screen.getByRole('button', { name: ar.today.banner.reload }));
+    expect(screen.queryByText(ar.today.banner.reloadConfirm)).toBeNull();
+    await waitFor(() => expect(noteField().props.value).toBe('من الجهاز الآخر'));
   });
 });

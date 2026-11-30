@@ -4,7 +4,7 @@ import CircleCheck from 'lucide-react-native/icons/circle-check';
 import FilePen from 'lucide-react-native/icons/file-pen';
 import Lock from 'lucide-react-native/icons/lock';
 import WifiOff from 'lucide-react-native/icons/wifi-off';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { AccessibilityInfo, Platform, Pressable, Text, View } from 'react-native';
 
 import { savedTitle } from '../lib/saveOutcome';
@@ -27,6 +27,11 @@ export interface DayStatusBannerProps {
   actionLabel?: string;
   /** Weekly review wording for the saved states; defaults to the daily one. */
   period?: 'daily' | 'weekly';
+  /**
+   * `error`: ask before the action, inside the banner (review M1: «أعد التحميل» drops unsaved edits). The action then
+   * shows `message` with «إلغاء» and the confirming action (last, as the primary one).
+   */
+  confirm?: { message: string; confirmLabel: string; cancelLabel: string };
 }
 
 /**
@@ -41,8 +46,11 @@ export function DayStatusBanner({
   onRetry,
   actionLabel = ar.today.banner.retry,
   period = 'daily',
+  confirm,
 }: DayStatusBannerProps) {
   const { colors, radius, space, type } = useTheme();
+  const [confirming, setConfirming] = useState(false);
+  const asking = state === 'error' && confirming && confirm !== undefined && onRetry !== undefined;
 
   const look: { bg: string; fg: string; icon: LucideIcon; title: string; body?: string } = (() => {
     switch (state) {
@@ -95,7 +103,8 @@ export function DayStatusBanner({
     }
   })();
   const Icon = look.icon;
-  const announcement = look.body ? `${look.title}. ${look.body}` : look.title;
+  const body = asking ? confirm.message : look.body;
+  const announcement = body ? `${look.title}. ${body}` : look.title;
 
   // iOS VoiceOver ignores accessibilityLiveRegion (Android-only): announce new banners explicitly.
   useEffect(() => {
@@ -122,21 +131,44 @@ export function DayStatusBanner({
         <Text style={[type.titleMd, { color: state === 'error' ? look.fg : colors.textPrimary }]}>
           {look.title}
         </Text>
-        {look.body ? (
-          <Text style={[type.bodySm, { color: colors.textSecondary }]}>{look.body}</Text>
+        {body ? <Text style={[type.bodySm, { color: colors.textSecondary }]}>{body}</Text> : null}
+        {asking ? (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.s16 }}>
+            <BannerAction label={confirm.cancelLabel} color={colors.textSecondary} onPress={() => setConfirming(false)} />
+            <BannerAction
+              label={confirm.confirmLabel}
+              color={colors.statusNotdone}
+              onPress={() => {
+                setConfirming(false);
+                onRetry();
+              }}
+            />
+          </View>
         ) : null}
       </View>
-      {state === 'error' && onRetry ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={actionLabel}
-          onPress={onRetry}
-          hitSlop={12}
-          style={{ minHeight: 44, minWidth: 44, justifyContent: 'center' }}
-        >
-          <Text style={[type.labelSm, { color: colors.statusNotdone }]}>{actionLabel}</Text>
-        </Pressable>
+      {state === 'error' && onRetry && !asking ? (
+        <BannerAction
+          label={actionLabel}
+          color={colors.statusNotdone}
+          onPress={() => (confirm ? setConfirming(true) : onRetry())}
+        />
       ) : null}
     </View>
+  );
+}
+
+/** A banner's text action: 44 pt target (QA-35). */
+function BannerAction({ label, color, onPress }: { label: string; color: string; onPress(): void }) {
+  const { type } = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      hitSlop={12}
+      style={{ minHeight: 44, minWidth: 44, justifyContent: 'center' }}
+    >
+      <Text style={[type.labelSm, { color }]}>{label}</Text>
+    </Pressable>
   );
 }

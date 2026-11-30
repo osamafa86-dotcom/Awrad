@@ -38,3 +38,14 @@ export function saveBarLine(
   }
   return { text: savedTitle(banner.kind, period, banner.remaining), error: false };
 }
+
+/** Review M1: the reload after LOG_CHANGED asks first (in the banner) when it would drop unsaved edits. */
+export function reloadConfirm(unsaved: boolean): { message: string; confirmLabel: string; cancelLabel: string } | undefined {
+  return unsaved
+    ? {
+        message: ar.today.banner.reloadConfirm,
+        confirmLabel: ar.today.banner.reloadConfirmAction,
+        cancelLabel: ar.today.banner.reloadCancel,
+      }
+    : undefined;
+}

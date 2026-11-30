@@ -101,6 +101,8 @@ export interface WeeklyScreenState {
   save(): Promise<void>;
   /** After LOG_CHANGED (QA-05): drop this device's edits and show the version saved elsewhere. */
   reload(): Promise<void>;
+  /** This screen holds edits not saved yet (kept as a draft on the device): a reload would drop them (review M1). */
+  unsaved: boolean;
   banner: BannerState | null;
   /** The edits shown came back from this device's unsaved draft (newer than any saved log): not saved yet. */
   draftRestored: boolean;
@@ -387,6 +389,7 @@ export function useWeeklyScreen({
     reload,
     banner: shownBanner,
     draftRestored: current?.restored === true && current.dirty,
+    unsaved: current?.dirty === true,
     supportStatus: shownSupportStatus(logQ.log, current ? current.supportRequestText : null),
   };
 }
