@@ -41,8 +41,11 @@ export interface UseLog {
   entries: EntryInput[];
   loading: boolean;
   error: unknown;
-  /** Reloads; resolves with the fresh log (null = none, or the load failed). */
-  refetch(): Promise<LogRow | null>;
+  /**
+   * Reloads; resolves with the fresh log (null = none, or the load failed). `background` (a focus refetch, the read
+   * after a save): a failure keeps what is loaded instead of replacing it with the load error (review M2).
+   */
+  refetch(opts?: { background?: boolean }): Promise<LogRow | null>;
 }
 
 interface Loaded {
@@ -123,11 +126,18 @@ export function useLog(period: Frequency, periodStart: string | null): UseLog {
     };
   }, [fetchLog]);
 
-  const refetch = useCallback(async () => {
-    const loaded = await fetchLog();
-    if (loaded) setState(loaded);
-    return loaded?.log ?? null;
-  }, [fetchLog]);
+  const refetch = useCallback(
+    async (opts?: { background?: boolean }) => {
+      const loaded = await fetchLog();
+      if (!loaded) return null;
+      // A background read that fails leaves the loaded screen as it is; the next focus tries again.
+      setState((prev) =>
+        opts?.background && loaded.error && prev && prev.key === loaded.key && !prev.error ? prev : loaded,
+      );
+      return loaded.error ? null : loaded.log;
+    },
+    [fetchLog],
+  );
 
   const current = state && state.key === key ? state : null;
   return {

@@ -234,7 +234,7 @@ export function useTodayScreen({
     });
     void streakQ.refetch();
     // The version just written becomes the base of any further edit (save_log returns only the id).
-    const fresh = await logQ.refetch();
+    const fresh = await logQ.refetch({ background: true });
     if (fresh) setLocal((l) => (l && l.date === date ? { ...l, base: logVersion(fresh) } : l));
   }, [
     canSave,
@@ -277,7 +277,7 @@ export function useTodayScreen({
   useWebLifecycle({
     // QA-05: pick up a save made in another tab or on another device, unless this screen holds unsaved edits.
     onFocus: () => {
-      if (!readOnly && current && !current.dirty && !saver.saving) void logQ.refetch();
+      if (!readOnly && current && !current.dirty && !saver.saving) void logQ.refetch({ background: true });
     },
     // QA-14: a save that failed for want of a connection is retried once when the browser is back online.
     onOnline: () => {

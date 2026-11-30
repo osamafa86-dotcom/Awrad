@@ -821,3 +821,33 @@ describe('today screen — the reload asks before dropping unsaved edits (QA-05)
     await waitFor(() => expect(noteField().props.value).toBe('من الجهاز الآخر'));
   });
 });
+
+// Fix round 1 (review M2): a refetch on tab focus that fails (flaky Wi-Fi) keeps the loaded day on screen.
+test('web: a failed refetch on focus keeps the loaded screen; the next focus picks up a newer save', async () => {
+  const web = installWebEvents();
+  try {
+    fakeDb.logs[TODAY] = savedLog('2026-11-26T07:00:00.000001+00:00', 'أ');
+    await renderToday();
+    await waitFor(() => expect(noteField().props.value).toBe('أ'));
+
+    fakeDb.failLogRead = true;
+    await web.fire('focus');
+    await act(async () => {});
+    expect(screen.queryByText(ar.today.loadFailed)).toBeNull();
+    expect(noteField().props.value).toBe('أ');
+    expect(saveButton()).toBeTruthy();
+
+    fakeDb.failLogRead = false;
+    fakeDb.logs[TODAY] = savedLog('2026-11-26T07:10:00.000001+00:00', 'ب');
+    await web.fire('focus');
+    await waitFor(() => expect(noteField().props.value).toBe('ب'));
+  } finally {
+    await web.restore();
+  }
+});
+
+test('an explicit load that fails still shows the load error (only background refetches keep the screen)', async () => {
+  fakeDb.failLogRead = true;
+  await render(<TodayScreen />);
+  expect(await screen.findByText(ar.today.loadFailed)).toBeTruthy();
+});

@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react-native';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react-native';
+import { Platform } from 'react-native';
 
 import { WeekHeader } from '../src/components/WeekHeader';
 import WeeklyScreen from '../app/(tabs)/weekly';
@@ -534,4 +535,32 @@ test('weekly: LOG_CHANGED offers a reload that asks before dropping the edits, t
   await pressSave();
   expect(savedInput()).toMatchObject({ expectedUpdatedAt: V1 });
   await expectOutcome(ar.weekly.banner.achieved);
+});
+
+// Fix round 1 (review M2): the weekly screen keeps what it shows when a focus refetch fails.
+test('web: a failed refetch on focus keeps the loaded week', async () => {
+  const g = globalThis as unknown as Record<string, unknown> & { window: Record<string, unknown> };
+  const win = new EventTarget();
+  g.window.addEventListener = win.addEventListener.bind(win);
+  g.window.removeEventListener = win.removeEventListener.bind(win);
+  g.document = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+  const os = jest.replaceProperty(Platform, 'OS', 'web');
+  try {
+    seedWeekWithRequest('none', null);
+    await renderWeekly();
+    await waitFor(() => expect(screen.getByLabelText(REVIEW).props.value).toBe('مراجعة محفوظة'));
+    fakeDb.failLogRead = true;
+    await act(async () => {
+      win.dispatchEvent(new Event('focus'));
+    });
+    await act(async () => {});
+    expect(screen.queryByText(ar.weekly.loadFailed)).toBeNull();
+    expect(screen.getByLabelText(REVIEW).props.value).toBe('مراجعة محفوظة');
+  } finally {
+    await cleanup();
+    delete g.window.addEventListener;
+    delete g.window.removeEventListener;
+    delete g.document;
+    os.restore();
+  }
 });

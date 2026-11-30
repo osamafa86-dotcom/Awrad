@@ -71,6 +71,8 @@ export interface FakeDb {
   calls: FakeCall[];
   /** `true` fails every list read of `logs`; a number fails only the page whose range starts there. */
   failLogList: boolean | number;
+  /** `true` fails every single-log read (`maybeSingle` on `logs`): a dropped connection. */
+  failLogRead: boolean;
   /** Habit definitions served by `from('habits')` (fetchActiveHabits). */
   habits: HabitDef[];
   profile: Record<string, unknown> | null;
@@ -88,6 +90,7 @@ export const fakeDb: FakeDb = {
   logs: {},
   calls: [],
   failLogList: false,
+  failLogRead: false,
   habits: [],
   profile: null,
   pushTokens: [],
@@ -107,6 +110,7 @@ export function resetFakeDb(): void {
   fakeDb.logs = {};
   fakeDb.calls = [];
   fakeDb.failLogList = false;
+  fakeDb.failLogRead = false;
   fakeDb.habits = [];
   fakeDb.profile = null;
   fakeDb.pushTokens = [];
@@ -178,6 +182,7 @@ function builder(table: string) {
             .slice(from, to + 1);
           return ok(rows);
         }
+        if (fakeDb.failLogRead) return fail('Failed to fetch');
         return ok(findLog(call.filters.period, call.filters.period_start) ?? null);
       }
       case 'profiles':

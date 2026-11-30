@@ -308,8 +308,8 @@ export function useWeeklyScreen({
         ? { ...l, dirty: false, restored: false }
         : { ...l };
     });
-    void lastWeekQ.refetch();
-    const fresh = await logQ.refetch();
+    void lastWeekQ.refetch({ background: true });
+    const fresh = await logQ.refetch({ background: true });
     if (fresh) setLocal((l) => (l && l.weekStart === weekStart ? { ...l, base: logVersion(fresh) } : l));
   }, [
     canSave,
@@ -349,7 +349,7 @@ export function useWeeklyScreen({
 
   useWebLifecycle({
     onFocus: () => {
-      if (!readOnly && current && !current.dirty && !saver.saving) void logQ.refetch();
+      if (!readOnly && current && !current.dirty && !saver.saving) void logQ.refetch({ background: true });
     },
     onOnline: () => {
       if (shownBanner?.kind === 'error' && shownBanner.code === 'UNKNOWN' && canSave) void save();
