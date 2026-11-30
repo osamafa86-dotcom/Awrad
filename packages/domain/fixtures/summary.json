@@ -33,5 +33,50 @@
       "longestStreak": 1,
       "currentStreak": 1
     }
+  },
+  {
+    "name": "partial today after two achieved days (STU3, owner decision OQ-1)",
+    "today": "2026-11-30",
+    "joinedAt": "2026-11-01",
+    "days": [
+      {
+        "date": "2026-11-28",
+        "entries": [
+          { "slug": "quran_wird", "status": "done" },
+          { "slug": "adhkar", "checkedCount": 13 },
+          { "slug": "qiyam", "status": "done" },
+          { "slug": "tafsir_ibn_juzayy", "status": "done" },
+          { "slug": "sahihayn", "status": "done" }
+        ]
+      },
+      {
+        "date": "2026-11-29",
+        "entries": [
+          { "slug": "quran_wird", "status": "done" },
+          { "slug": "adhkar", "checkedCount": 13 },
+          { "slug": "qiyam", "status": "done" },
+          { "slug": "tafsir_ibn_juzayy", "status": "done" },
+          { "slug": "sahihayn", "status": "done" }
+        ]
+      },
+      {
+        "date": "2026-11-30",
+        "entries": [
+          { "slug": "quran_wird", "status": "done" },
+          { "slug": "adhkar", "checkedCount": 4 },
+          { "slug": "qiyam", "status": "not_done" },
+          { "slug": "tafsir_ibn_juzayy", "status": "not_done" },
+          { "slug": "sahihayn", "status": "not_done" }
+        ]
+      }
+    ],
+    "attendance": [],
+    "expect": {
+      "daysLogged": 3,
+      "completionPct": 75,
+      "attendancePct": null,
+      "longestStreak": 2,
+      "currentStreak": 2
+    }
   }
 ]

@@ -73,13 +73,13 @@ Days not listed are `missing`. Rules (BR-04): over the calendar days `[joinedAt,
 a maximal sequence of consecutive days whose state is `achieved` or `neutral`; its length is the
 number of `achieved` days in it. `longest` = the longest run (0 if none).
 
-`current` (ruling STREAK-1; BR-04: «السلسلة الحالية = طول المقطع الذي يحوي أمس، أو اليوم إن سُجِّل اليوم»):
+`current` (owner decision OQ-1, replacing ruling STREAK-1; BR-04: «السلسلة الحالية = طول المقطع الذي يحوي
+اليوم إن كان اليوم achieved، وإلا الذي يحوي أمس»):
 
-- If today has a log of ANY state (achieved, failed or neutral): current_streak = length of the run
-  that contains today — which is 0 when today is `failed` (a failed today breaks the run), and the
-  run's achieved-count when today is `achieved` or `neutral`.
-- If today has no log (missing): current_streak = length of the run that contains yesterday; 0 if
-  yesterday is `failed` or `missing`.
+- If today is `achieved`: current_streak = length of the run that contains today.
+- Otherwise — today has no log (missing), a log that is `failed` so far (e.g. partial), or a `neutral` log:
+  current_streak = length of the run that contains yesterday; 0 if yesterday is `failed` or `missing`.
+  Today's state cannot break the run before the day is over; once it is over it is a past day like any other.
 
 The SQL loader materializes each state as a real daily log:
 `achieved` = all five habits done (adhkar 13/13); `failed` = the same but the first tristate

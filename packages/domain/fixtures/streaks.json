@@ -210,7 +210,7 @@
     }
   },
   {
-    "name": "G: a failed today breaks the streak",
+    "name": "G: a failed (partial) today does not break the streak before the day ends",
     "today": "2026-11-26",
     "joinedAt": "2026-11-01",
     "days": [
@@ -237,11 +237,11 @@
     ],
     "expect": {
       "longest": 4,
-      "current": 0
+      "current": 4
     }
   },
   {
-    "name": "H: a neutral today keeps the streak",
+    "name": "H: a neutral today shows the run containing yesterday",
     "today": "2026-11-26",
     "joinedAt": "2026-11-01",
     "days": [
@@ -283,6 +283,163 @@
     ],
     "expect": {
       "longest": 2,
+      "current": 0
+    }
+  },
+  {
+    "name": "J: two achieved days, today partial so far: the streak stays 2",
+    "today": "2026-11-26",
+    "joinedAt": "2026-11-01",
+    "days": [
+      {
+        "date": "2026-11-24",
+        "state": "achieved"
+      },
+      {
+        "date": "2026-11-25",
+        "state": "achieved"
+      },
+      {
+        "date": "2026-11-26",
+        "state": "failed"
+      }
+    ],
+    "expect": {
+      "longest": 2,
+      "current": 2
+    }
+  },
+  {
+    "name": "K: two achieved days, today achieved: the streak becomes 3",
+    "today": "2026-11-26",
+    "joinedAt": "2026-11-01",
+    "days": [
+      {
+        "date": "2026-11-24",
+        "state": "achieved"
+      },
+      {
+        "date": "2026-11-25",
+        "state": "achieved"
+      },
+      {
+        "date": "2026-11-26",
+        "state": "achieved"
+      }
+    ],
+    "expect": {
+      "longest": 3,
+      "current": 3
+    }
+  },
+  {
+    "name": "L: two achieved days, today not logged yet: the streak stays 2",
+    "today": "2026-11-26",
+    "joinedAt": "2026-11-01",
+    "days": [
+      {
+        "date": "2026-11-24",
+        "state": "achieved"
+      },
+      {
+        "date": "2026-11-25",
+        "state": "achieved"
+      }
+    ],
+    "expect": {
+      "longest": 2,
+      "current": 2
+    }
+  },
+  {
+    "name": "M: a failed yesterday (its day is over) breaks the run; a partial today gives 0",
+    "today": "2026-11-26",
+    "joinedAt": "2026-11-01",
+    "days": [
+      {
+        "date": "2026-11-23",
+        "state": "achieved"
+      },
+      {
+        "date": "2026-11-24",
+        "state": "achieved"
+      },
+      {
+        "date": "2026-11-25",
+        "state": "failed"
+      },
+      {
+        "date": "2026-11-26",
+        "state": "failed"
+      }
+    ],
+    "expect": {
+      "longest": 2,
+      "current": 0
+    }
+  },
+  {
+    "name": "N: two achieved days, today neutral: the run containing yesterday (2)",
+    "today": "2026-11-26",
+    "joinedAt": "2026-11-01",
+    "days": [
+      {
+        "date": "2026-11-24",
+        "state": "achieved"
+      },
+      {
+        "date": "2026-11-25",
+        "state": "achieved"
+      },
+      {
+        "date": "2026-11-26",
+        "state": "neutral"
+      }
+    ],
+    "expect": {
+      "longest": 2,
+      "current": 2
+    }
+  },
+  {
+    "name": "O: a failed yesterday, today neutral: the run containing yesterday (0)",
+    "today": "2026-11-26",
+    "joinedAt": "2026-11-01",
+    "days": [
+      {
+        "date": "2026-11-24",
+        "state": "achieved"
+      },
+      {
+        "date": "2026-11-25",
+        "state": "failed"
+      },
+      {
+        "date": "2026-11-26",
+        "state": "neutral"
+      }
+    ],
+    "expect": {
+      "longest": 1,
+      "current": 0
+    }
+  },
+  {
+    "name": "P: joined today, today partial so far: 0 (no yesterday in the program)",
+    "today": "2026-11-26",
+    "joinedAt": "2026-11-26",
+    "days": [
+      {
+        "date": "2026-11-25",
+        "state": "achieved"
+      },
+      {
+        "date": "2026-11-26",
+        "state": "failed"
+      }
+    ],
+    "expect": {
+      "longest": 0,
       "current": 0
     }
   }

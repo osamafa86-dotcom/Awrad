@@ -1,7 +1,12 @@
 import { addDays, diffDays } from './dates';
 import type { DayState } from './types';
 
-/** BR-04 with ruling STREAK-1. Days outside `[joinedAt, today]` are ignored; unlisted days are missing. */
+/**
+ * BR-04 (owner decision OQ-1). Days outside `[joinedAt, today]` are ignored; unlisted days are missing.
+ * Current streak: the run containing today when today is achieved; otherwise (today missing, failed so far,
+ * or neutral) the run containing yesterday — today cannot break it before it ends. Mirrors
+ * `get_student_summary` (migration 0022); the shared fixtures run on both.
+ */
 export function computeStreaks(
   days: Array<{ date: string; state: DayState }>,
   today: string,
@@ -35,7 +40,7 @@ export function computeStreaks(
   }
 
   const last = total - 1;
-  const anchor = states[last] === 'missing' ? last - 1 : last;
+  const anchor = states[last] === 'achieved' ? last : last - 1;
   const current = anchor >= 0 ? Math.max(runAt[anchor] ?? 0, 0) : 0;
   return { current, longest };
 }
