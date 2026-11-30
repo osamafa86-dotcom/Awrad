@@ -57,7 +57,8 @@ export interface SkippedLog {
 
 export interface ExecuteResult {
   dryRun: boolean;
-  accountsCreated: { name: string; email: string }[];
+  /** The username is read back from `profiles` (the trigger derives it); no e-mail is reported. */
+  accountsCreated: { name: string; username: string }[];
   accountsReused: string[];
   logsSaved: number;
   /** Execute: skipped because a log exists. Dry run: what would be skipped (findExistingLogs, read-only). */
@@ -122,7 +123,7 @@ export async function resolveAdmin(db: Db, email?: string): Promise<string> {
     [email ?? null],
   );
   if (result.rows.length === 1) return result.rows[0]!.id;
-  if (email) throw new Error(`لا مدير فعّال بالبريد ${email}`);
+  if (email) throw new Error(`لا مدير فعّال بالعنوان ${email}`);
   throw new Error(
     result.rows.length === 0
       ? 'لا يوجد مدير فعّال في قاعدة البيانات'
@@ -182,10 +183,13 @@ async function ensureLegacyAccount(
   adminId: string,
   auth: AuthConfig,
   fetchImpl: FetchLike,
-): Promise<{ id: string; email: string | null }> {
+): Promise<{ id: string; username: string | null }> {
+  // After «إعادة تعيين كلمة المرور» the address moves to the internal domain, but the username stays
+  // `legacy-<n>`: match either, so a re-run never creates a second account for the same name.
   const existing = await db.query<{ id: string }>(
     `select p.id from profiles p join auth.users u on u.id = p.id
-      where u.email ~ $1 and p.full_name = $2 order by p.created_at limit 1`,
+      where (u.email ~ $1 or p.username ~ '^legacy-[0-9]+$') and p.full_name = $2
+      order by p.created_at limit 1`,
     [`^legacy-[0-9]+@${LEGACY_EMAIL_DOMAIN.replace(/\./g, '\\.')}$`, account.name],
   );
   if (existing.rows[0]) {
@@ -193,11 +197,14 @@ async function ensureLegacyAccount(
     await db.query('update profiles set is_active = false where id = $1 and is_active', [
       existing.rows[0].id,
     ]);
-    return { id: existing.rows[0].id, email: null };
+    return { id: existing.rows[0].id, username: null };
   }
 
   const next = await db.query<{ n: number }>(
-    `select coalesce(max(substring(email from $1)::int), 0)::int + 1 as n from auth.users`,
+    `select greatest(
+              coalesce((select max(substring(email from $1)::int) from auth.users), 0),
+              coalesce((select max(substring(username from '^legacy-([0-9]+)$')::int) from profiles), 0)
+            )::int + 1 as n`,
     [`^legacy-([0-9]+)@${LEGACY_EMAIL_DOMAIN.replace(/\./g, '\\.')}$`],
   );
   const email = `legacy-${next.rows[0]!.n}@${LEGACY_EMAIL_DOMAIN}`;
@@ -207,20 +214,26 @@ async function ensureLegacyAccount(
        values ($1, $2, 'student', $3, true, $4)`,
       [email, account.name, account.groupId, adminId],
     );
-  const deactivate = (id: string) =>
-    db.query('update profiles set is_active = false where id = $1', [id]);
+  // Switches the profile off and reads its username back (handle_new_user derived it from the address).
+  const deactivate = async (id: string) => {
+    const done = await db.query<{ username: string }>(
+      'update profiles set is_active = false where id = $1 returning username',
+      [id],
+    );
+    return done.rows[0]!.username;
+  };
 
   if (auth.mode === 'direct') {
-    const id = await transaction(db, async () => {
+    const created = await transaction(db, async () => {
       await insertInvitation();
       const user = await db.query<{ id: string }>(
         'insert into auth.users (email, raw_user_meta_data) values ($1, $2) returning id',
         [email, { full_name: account.name }],
       );
-      await deactivate(user.rows[0]!.id);
-      return user.rows[0]!.id;
+      const username = await deactivate(user.rows[0]!.id);
+      return { id: user.rows[0]!.id, username };
     });
-    return { id, email };
+    return created;
   }
   // GoTrue inserts auth.users itself (handle_new_user then accepts the invitation).
   await insertInvitation();
@@ -231,8 +244,7 @@ async function ensureLegacyAccount(
     await db.query('delete from invitations where email = $1 and accepted_at is null', [email]);
     throw error;
   }
-  await deactivate(id);
-  return { id, email };
+  return { id, username: await deactivate(id) };
 }
 
 // ───────────── writes ─────────────
@@ -373,7 +385,7 @@ export async function executeImport(
   }
   for (const account of plan.accountsToCreate) {
     try {
-      const { id, email } = await ensureLegacyAccount(
+      const { id, username } = await ensureLegacyAccount(
         db,
         account,
         adminId,
@@ -381,7 +393,7 @@ export async function executeImport(
         fetchImpl,
       );
       created.set(account.name, id);
-      if (email) result.accountsCreated.push({ name: account.name, email });
+      if (username) result.accountsCreated.push({ name: account.name, username });
       else result.accountsReused.push(account.name);
     } catch (error) {
       const code = error instanceof Error ? error.message : String(error);

@@ -11,8 +11,8 @@
 |---|---|
 | `awrad.emdatra.org` | لوحة الشيخ — حاوية Next.js (`awrad-admin:3000`) |
 | `awrad-app.emdatra.org` | ويب الطالب — تصدير Expo ساكن في `/srv/sites/www/awrad-app/current` يخدمه Caddy |
-| `awrad-api.emdatra.org` | `/auth/v1` ← GoTrue · `/rest/v1` ← PostgREST · `/functions/v1` ← Edge Runtime · `/auth-templates/` قوالب البريد؛ غير ذلك 404 |
-| `awrad-mail.emdatra.org` | صندوق Mailpit (رموز الدخول) خلف `basic_auth` |
+| `awrad-api.emdatra.org` | `/auth/v1` ← GoTrue · `/rest/v1` ← PostgREST · `/functions/v1` ← Edge Runtime · `/auth-templates/` قوالب البريد (لم يعد الدخول يرسل بريدًا)؛ غير ذلك 404 |
+| `awrad-mail.emdatra.org` | صندوق Mailpit خلف `basic_auth` — باقٍ على التجريبية ولا يُستعمل للدخول (لا يُرسَل بريد) |
 
 ## الملفات
 
@@ -26,9 +26,9 @@
 | `web-build.sh` | `expo export -p web` ثمّ نسخٌ إلى `releases/<id>` وتبديل الرابط `current` ذرّيًّا |
 | `functions-main/index.ts` | موجّه Edge Runtime: اسم الدالة من أوّل مقطع، والتحقّق من JWT قبل إنشاء العامل (إلا `send-reminders` في `NO_VERIFY_JWT`: تتحقّق بنفسها من `CRON_SECRET`)، وقائمة متغيّرات العامل المسموحة |
 | `db-init/roles.sql`, `db-init/jwt.sql`, `db-init/auth-grants.sql`, `db-init/extensions.sql` | تُنفَّذ مرّةً عند تهيئة الحجم: كلمات مرور الأدوار، وإعدادات JWT، وصلاحيات `postgres` على `auth.users` (TRIGGER وREFERENCES وDELETE) وعلى `auth.sessions` (SELECT وDELETE لـ `revoke_user_sessions` في 0025) التي تحتاجها الترحيلات — و`auth.sessions` ينشئه GoTrue عند أوّل تشغيل، فهو غائب عند التهيئة، وفحص الصلاحيات في مهمّة النشر يعيد تطبيق الملف بعد ذلك — و`pg_cron` و`pg_net` لمهمّة التذكيرات |
-| `auth-templates/magic-link.html` | بريد رمز الدخول بالعربية (`{{ .Token }}`)؛ يُنسخ إلى `/srv/sites/www/$SITE-api/auth-templates/` (يُطلب من `https://$API_HOST/auth-templates/`) |
+| `auth-templates/magic-link.html` | قالب بريد الدخول القديم (برمز البريد) — **لم يعد مستعملًا** (الدخول باسم مستخدم وكلمة مرور)؛ يبقى حتى تُزال Mailpit وبقيّة إعداد البريد. كان يُنسخ إلى `/srv/sites/www/$SITE-api/auth-templates/` (يُطلب من `https://$API_HOST/auth-templates/`) |
 | `awrad.caddy.tmpl` | الكتل الأربع؛ تملؤها المهمّة بحسب وضع Cloudflare، و`__SITE__` (7 مرّات) بالبيئة: الخوادم الخلفية `$SITE-admin` … والجذران `/srv/www/$SITE-app/current` و`/srv/www/$SITE-api` — Caddy الرئيس يركّب `/srv/sites/www` على `/srv/www`، فـ `WEB_ROOT` يبقى تحت `/srv/sites/www` |
-| `seed-demo.sh` | الحسابات التجريبية (`admin@$ADMIN_HOST` …) وسجلّاتها (عبر `save_log` وحده) ومجلسٌ بحضور — مرّة |
+| `seed-demo.sh` | الحسابات التجريبية `admin` و`supervisor` و`student1` و`student2` بعناوين `…@users.awrad.local` **بلا كلمات مرور** (تضع جولة الخادم بصمات bcrypt بعدها)، وسجلّاتها (عبر `save_log` وحده) ومجلسٌ بحضور — مرّة |
 | `backup.sh` | نسخة القاعدة (`pg_dump -Fc` داخل الحاوية إلى ملف ثمّ نسخه والتحقّق منه بـ sha256) مع أعداد صفوف كل جدول وأسطر `alter database … set app.*`، في `/opt/sites/$SITE/backups` (700/600)، وحذف ما تجاوز `RETENTION_DAYS` (14). أعداد فقط في المخرجات |
 | `restore-rehearsal.sh` | تمرين استعادة: آخر نسخة في قاعدة مؤقّتة داخل حاوية القاعدة، ثمّ مقارنة أعداد الصفوف بما سُجّل وقت النسخ، ثمّ حذف المؤقّتة. الخروج 0 = كل جدول كما سُجّل |
 
@@ -42,7 +42,7 @@
 - `/opt/sites/awrad/secrets/mail-basicauth.txt` (600): مستخدم صندوق البريد وكلمة مروره — `sudo cat` عبر SSH.
 - `/opt/sites/awrad/secrets/mail-ui.htpasswd` (644، بصمة bcrypt وحدها): Mailpit نفسه يطلب الكلمة (`MP_UI_AUTH_FILE`)، فلا تقرأ حاويةٌ أخرى على `deploy_default` الرموز.
 
-`ANON_KEY` عامّ بطبيعته (يُبنى في اللوحة والويب). `SERVICE_ROLE_KEY` لا يغادر الخادم: يصل دالة `invite-user` بيئةً (موجّه الدوال يمرّر للعامل قائمةً محدّدة لا بيئته كلّها)، وسكربت البذرة يقرؤه python من ملف `.env` نفسه فلا يظهر في وسائط أي عملية.
+`ANON_KEY` عامّ بطبيعته (يُبنى في اللوحة والويب). `SERVICE_ROLE_KEY` لا يغادر الخادم: يصل دالة `manage-user` بيئةً (موجّه الدوال يمرّر للعامل قائمةً محدّدة لا بيئته كلّها)، وسكربت البذرة يقرؤه python من ملف `.env` نفسه فلا يظهر في وسائط أي عملية.
 
 ## إعادة النشر
 
@@ -60,7 +60,7 @@ WEB_BUILD_MEM=2048m WEB_BUILD_HEAP=1536 dc --profile build run --rm web-build   
 
 `dc` بلا `-p "$SITE"` خطأٌ من المستدعي: الملف لا يسمّي مشروعًا، فيأخذ compose اسم المجلّد (`vps`) — مشروعٌ آخر بأحجامٍ فارغة.
 
-الأسرار لا تُولَّد ثانية، والحسابات لا تُمسّ (علامة `secrets/demo-seeded.done`).
+الأسرار لا تُولَّد ثانية، والحسابات لا تُمسّ (علامة `secrets/demo-seeded.done`)، وكلمات المرور لا تتغيّر.
 
 ## بيئة ثانية على الخادم نفسه
 
@@ -82,7 +82,7 @@ WEB_BUILD_MEM=2048m WEB_BUILD_HEAP=1536 dc --profile build run --rm web-build   
 المشروع، والصورتان `${SITE}-admin:latest` و`${SITE}-workspace:latest` (اللوحة تحمل `https://$API_HOST` مبنيًّا فيها، فلا
 تشترك البيئتان في صورة)، والأحجام `${SITE}_pgdata` و`${SITE}_dbconfig` (compose يسبقها باسم المشروع؛ لا `external` ولا
 `name:` ثابت)، وروابط GoTrue (`SITE_URL`، `API_EXTERNAL_URL`، `URI_ALLOW_LIST`، قالب البريد، مرسِله `noreply@$ADMIN_HOST`)،
-و`NEXT_PUBLIC_SUPABASE_URL` للوحة، و`EXPO_PUBLIC_*` لويب الطالب، وحسابات البذرة `admin@$ADMIN_HOST` ….
+و`NEXT_PUBLIC_SUPABASE_URL` للوحة، و`EXPO_PUBLIC_*` لويب الطالب، و`NEXT_PUBLIC_STUDENT_APP_URL` للوحة (رابط تطبيق الطالب في رسالة بيانات الدخول، مضبوطٌ في `env.example`)، وحسابات البذرة `admin@users.awrad.local` ….
 
 **قاعدة `-p "$SITE"`:** اسم المشروع يأتي من سطر الأوامر وحده (`docker compose -p "$SITE" --env-file /opt/sites/$SITE/.env -f …`).
 نسيانه خطأ المستدعي — compose يأخذ اسم المجلّد `vps` فيبدأ مشروعًا فارغًا. و`SITE` في `.env` يساوي `-p` دائمًا.
@@ -105,21 +105,39 @@ WEB_BUILD_MEM=2048m WEB_BUILD_HEAP=1536 dc --profile build run --rm web-build   
 - البذرة التجريبية في الإنتاج: قرار المالك (الافتراضي: لا).
 - مفاتيح البريد `SMTP_*` في `.env`، و`SMTP_PASS` في قائمة `mask()` (انظر «البريد في الإنتاج»).
 
-## حدود المحاولات على الدخول (GoTrue)
+## الدخول وحدود المحاولات
 
-رمز الدخول ستّ خانات صالح عشر دقائق؛ GoTrue v2.198 لا يطبّق حدوده لكل عميل على `/otp` و`/verify` إلا إن سُمّي له رأسٌ
-يحمل عنوان العميل (`performRateLimitingWithHeader`)، وبدونها يمكن تجربة الرموز كلّها. القرار FIN-3:
+الدخول **باسم مستخدم وكلمة مرور** لكل المستخدمين ([التصميم](../../docs/superpowers/specs/2026-11-30-username-password-sign-in-design.md)):
+GoTrue يتحقّق بالعنوان الداخلي `<username>@users.awrad.local` (لا يستقبل بريدًا). `GOTRUE_PASSWORD_MIN_LENGTH` = 8، ويفرض التطبيق
+10 للكادر. لا بريد يُرسَل في الدخول ولا في إنشاء الحسابات (يبقى Mailpit ولا يُستعمل). ثلاث حمايات من التخمين:
 
-- `docker-compose.yml`: `GOTRUE_RATE_LIMIT_HEADER: X-Real-Client-IP`.
-- `awrad.caddy.tmpl`: كتلة الواجهة ترسل إلى `$SITE-auth` الرأس `header_up X-Real-Client-IP {client_ip}` — `header_up`
-  يستبدل أي قيمة أرسلها العميل، فلا تُزوَّر. حدود GoTrue الافتراضية (OTP والتحقّق وتجديد الرموز) تسري حينئذٍ لكل عنوان.
-- `check-env.sh` يقيس الاثنين معًا (الاسم نفسه في الملفين).
+- **حدّ لكل عنوان IP** (القرار FIN-3): `GOTRUE_RATE_LIMIT_HEADER: X-Real-Client-IP` في `docker-compose.yml`، و`awrad.caddy.tmpl` يرسل
+  إلى `$SITE-auth` الرأس `header_up X-Real-Client-IP {client_ip}` — `header_up` يستبدل أي قيمة أرسلها العميل، فلا تُزوَّر. حدود
+  GoTrue على `/token` (الدخول وتجديد الجلسة) تسري حينئذٍ لكل عنوان؛ تجاوزها 429 والتطبيقان يعرضان «محاولات كثيرة…».
+  `check-env.sh` يقيس الاسم نفسه في الملفين.
+- **قفل الحساب**: 10 كلمات خاطئة متتالية ← 15 دقيقة، بخطّاف GoTrue `password_verification_attempt` (الترحيل 0025):
+  `GOTRUE_HOOK_PASSWORD_VERIFICATION_ATTEMPT_ENABLED: "true"` و`…_URI: pg-functions://postgres/public/password_verification_attempt`.
+  المقفل يرى رسالة الكلمة الخاطئة نفسها، والمشرف يرى سطر القفل في صفحة الطالب، و«إعادة تعيين كلمة المرور» تفكّه. خطّافٌ
+  معطَّل يعني بلا قفل (ويبقى الحدّ لكل IP وقوة الكلمات المولَّدة)؛ وخطّافٌ معطوب يمنع الدخول عن الجميع: انظر
+  [`docs/runbook.md`](../../docs/runbook.md) §10.
+- **كلمات مولَّدة** 40 بتًّا للطالب و60 للكادر، لا يختارها المستخدم عند الإنشاء.
+- **صلاحية `auth.sessions`**: إنهاء جلسات مستخدم عند إعادة التعيين (`revoke_user_sessions`) يحتاج SELECT وDELETE لـ `postgres`
+  على `auth.sessions` (`db-init/auth-grants.sql`)؛ الجدول ينشئه GoTrue بعد التهيئة، فتعيد مهمّة النشر تطبيق الملف حين يُظهر
+  فحصها نقص صلاحية.
 
-**جولة mahfazapay لاحقة (بعد هذه الدفعة):** `{client_ip}` اليوم عنوان حافّة Cloudflare لا الزائر، فالحدّ يقع على عناوين
-Cloudflare (أخشن، لكنه خيرٌ من لا شيء). الجولة تضيف في الـ Caddyfile الرئيس
-`servers { trusted_proxies static <نطاقات Cloudflare> ; client_ip_headers CF-Connecting-IP }`، وتقيس قبل وبعد: 31 طلب
-`/verify` خاطئًا من عنوان واحد ← 429، وعنوان آخر في الوقت نفسه ← يمرّ. انتبه: طلبات اللوحة من الخادم (تجديد جلسات الطاقم)
-تخرج عبر Cloudflare وتعود، فتقع كلّها على عنوان الخادم.
+**جولة mahfazapay لاحقة:** `{client_ip}` اليوم عنوان حافّة Cloudflare لا الزائر، فالحدّ يقع على عناوين Cloudflare (أخشن،
+لكنه خيرٌ من لا شيء). الجولة تضيف في الـ Caddyfile الرئيس
+`servers { trusted_proxies static <نطاقات Cloudflare> ; client_ip_headers CF-Connecting-IP }`، وتقيس قبل وبعد: عدد كبير من
+طلبات `/token` الخاطئة من عنوان واحد ← 429، وعنوان آخر في الوقت نفسه ← يمرّ. (بند في [`docs/backlog.md`](../../docs/backlog.md).) انتبه:
+طلبات اللوحة من الخادم (تجديد جلسات الطاقم) تخرج عبر Cloudflare وتعود، فتقع كلّها على عنوان الخادم.
+
+## أول مدير وكلمات الحسابات التجريبية
+
+لا يملك أحدٌ كلمة مرور قبل أن يُنشئه `manage-user` من اللوحة (كلمة تُعرض مرة واحدة). على بيئةٍ جديدة لا مدير فيها، ولا يُنشئ
+`seed-demo.sh` كلمات: **جولة `task.sh`** تكتب بصمة bcrypt في `auth.users.encrypted_password` للحساب، وتضبط عنوانه الداخلي
+`<username>@users.awrad.local` (وفي `auth.identities.identity_data.email` حيث يوجد الجدول). يولّد المتحكّم الكلمة في جلسته ولا
+يضع في الجولة إلا البصمة، ويسلّم الكلمة للمالك في المحادثة؛ لا كلمة تمرّ في ملف أو سجلّ. الخطوات الحرفية، وهي نفسها
+استعادة المدير الوحيد إن نسي كلمته، في [`docs/runbook.md`](../../docs/runbook.md) §10. ويوصى بمديرَين على الأقل بعد أول دخول.
 
 ## لا تحليلات من طرف ثالث (Cloudflare Web Analytics)
 
@@ -135,20 +153,10 @@ Cloudflare (أخشن، لكنه خيرٌ من لا شيء). الجولة تضي�
 التحقّق بعد النشر: `curl -sI https://<APP_HOST>/today` و`https://<ADMIN_HOST>/login` يُظهران `no-transform` في
 `cache-control`، وجسم الصفحة بلا `cloudflareinsights`.
 
-## البريد في الإنتاج (SMTP)
+## البريد
 
-GoTrue يرسل رموز الدخول ورسائل الدعوة. التجريبية ترسل إلى صندوق Mailpit (`$SITE-mail:1025`، بلا مصادقة)؛ الإنتاج يحتاج مزوّد
-SMTP حقيقيًّا «من اليوم الأول» (المواصفة §16). القرار FIN-4: المفاتيح تُقرأ من `.env`، وبدونها يبقى Mailpit:
-
-| المفتاح | الافتراضي | |
-|---|---|---|
-| `SMTP_HOST` | `$SITE-mail` | خادم المزوّد |
-| `SMTP_PORT` | `1025` | عادةً 587 |
-| `SMTP_USER` / `SMTP_PASS` | فارغان (بلا مصادقة) | `SMTP_PASS` سرّ: في `.env` (600) وفي قائمة `mask()` |
-| `SMTP_SENDER` | `noreply@$ADMIN_HOST` | عنوان المرسِل؛ نطاقه يحتاج SPF وDKIM عند المزوّد |
-| `RATE_LIMIT_EMAIL_SENT` | `60` | رسائل GoTrue في الساعة للنسخة كلّها؛ ارفعه لدعوة الطلاب دفعةً (D12: حتى 300، مثلًا 400) |
-
-اختيار المزوّد وأسراره وسجلّات DNS بند مالك في 5.1b. بعد الضبط: `dc up -d auth`، ثمّ رمز دخول حقيقي إلى بريد خارجي.
+**لا يحتاج الدخول ولا إنشاء الحسابات إلى بريد** (قرار المالك 2026-11-30)، فلا مزوّد SMTP للإنتاج مطلوب. مفاتيح `SMTP_*` و`RATE_LIMIT_EMAIL_SENT`
+في compose باقية (الافتراضي Mailpit)؛ إن اعتُمد بريدٌ لميزة أخرى مستقبلًا فهو قرار منفصل. إزالة Mailpit والقالب القديم جولةٌ لاحقة.
 
 ## استيراد الجداول القديمة على الخادم
 
@@ -205,9 +213,9 @@ SMTP حقيقيًّا «من اليوم الأول» (المواصفة §16). ا
 
 ## الدخول
 
-1. افتح `https://awrad.emdatra.org` (أو `https://awrad-app.emdatra.org` للطالب) واكتب البريد، مثل `admin@awrad.emdatra.org`.
-2. افتح `https://awrad-mail.emdatra.org` بالمستخدم وكلمة المرور من `mail-basicauth.txt`، واقرأ الرمز ذا الستّ خانات.
-3. اكتب الرمز. الحسابات: `admin@` (الشيخ)، `supervisor@` (المشرف)، `student1@` و`student2@` — كلّها على `awrad.emdatra.org`.
+1. افتح `https://awrad.emdatra.org` (أو `https://awrad-app.emdatra.org` للطالب) واكتب اسم المستخدم وكلمة المرور، مثل `admin`.
+2. الحسابات التجريبية: `admin` (الشيخ)، `supervisor` (المشرف)، `student1` و`student2`. كلماتها يضعها المتحكّم بجولة (انظر
+   «أول مدير وكلمات الحسابات التجريبية») ويسلّمها للمالك في المحادثة. بعد الدخول يغيّرها صاحبها من «حسابي» (اللوحة) أو «الإعدادات» (الطالب).
 
 ## التراجع الكامل
 
