@@ -105,16 +105,21 @@ function AccountHeader({ name, group, username }: { name: string; group: string 
         </Text>
       ) : null}
       {username ? (
-        // The isolated username makes its own line left-to-right; the wrapper keeps that line at the start edge
-        // like the lines above it (no physical alignment). A username is at most 30 characters with no break point,
-        // so it is capped at the card's width and on web may break anywhere.
+        // The username makes its own line left-to-right by its style, not by isolate characters (a copy would carry
+        // them); the wrapper keeps that line at the start edge like the lines above it (no physical alignment). A
+        // username is at most 30 characters with no break point, so it is capped at the card's width and on web may
+        // break anywhere.
         <View style={{ alignItems: 'flex-start' }}>
           <Text
             testID="account-username"
             accessibilityLabel={`${ar.settings.account.username}: ${username}`}
-            style={[type.bodySm, { color: colors.textSecondary, maxWidth: '100%' }, breakAnywhereOnWeb()]}
+            style={[
+              type.bodySm,
+              { color: colors.textSecondary, writingDirection: 'ltr', maxWidth: '100%' },
+              breakAnywhereOnWeb(),
+            ]}
           >
-            {`\u2066${username}\u2069`}
+            {username}
           </Text>
         </View>
       ) : null}
@@ -201,7 +206,8 @@ function PasswordSection() {
           {saved !== null ? (
             <>
               <Text style={[type.bodyMd, { color: colors.textLink }]}>{t.saved}</Text>
-              {/* Isolated left to right, at the start edge like the lines around it; a long one wraps anywhere. */}
+              {/* Left to right by its style, at the start edge like the lines around it; a long one wraps anywhere.
+                  No isolate characters: the student may copy it, and a copy must sign in. */}
               <View style={{ alignItems: 'flex-start' }}>
                 <Text
                   testID="password-saved-value"
@@ -212,7 +218,7 @@ function PasswordSection() {
                     breakAnywhereOnWeb(),
                   ]}
                 >
-                  {`\u2066${saved}\u2069`}
+                  {saved}
                 </Text>
               </View>
               <Text style={[type.bodySm, { color: colors.textSecondary }]}>{t.keepIt}</Text>

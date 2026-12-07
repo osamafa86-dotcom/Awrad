@@ -433,6 +433,12 @@ test.describe('settings account header (OQ-4)', () => {
     await expect(visibleTestId(page, 'account-name')).toHaveText(previewProfile.full_name);
     await expect(visibleTestId(page, 'account-group')).toHaveText(previewGroup.name);
     await expect(visibleTestId(page, 'account-username')).toContainText(PREVIEW_USERNAME);
+    // Exactly the username (a copy carries no invisible isolates), laid out left to right.
+    expect(await textLayout(visibleTestId(page, 'account-username'))).toEqual({
+      text: PREVIEW_USERNAME,
+      direction: 'ltr',
+      firstLeftOfLast: true,
+    });
     await expect(page.getByText('@users.awrad.local')).toHaveCount(0);
     expect(await page.locator('body').innerText()).not.toContain('@');
     const card = await rectOf(header);
@@ -491,7 +497,12 @@ test.describe('settings account header (OQ-4)', () => {
     await field.fill(' ١٢٣٤-abcd ');
     await section.getByRole('button', { name: t.save }).click();
     await expect(section.getByText(t.saved, { exact: true })).toBeVisible();
-    await expect(visibleTestId(page, 'password-saved-value')).toHaveText('\u20661234-abcd\u2069');
+    // Exactly the password: a copy of it must sign in, so no invisible isolate characters ride along.
+    expect(await textLayout(visibleTestId(page, 'password-saved-value'))).toEqual({
+      text: '1234-abcd',
+      direction: 'ltr',
+      firstLeftOfLast: true,
+    });
     await expect(section.getByText(t.keepIt, { exact: true })).toBeVisible();
     await expect(field).toHaveValue('');
     await expectNoHorizontalOverflow(page);
@@ -599,6 +610,26 @@ const PHONE_SCREENS: ReadonlyArray<{ name: string; tabs: boolean; open(p: Page):
     },
   },
 ];
+
+/** An element's exact text, its CSS direction, and whether its first character is drawn left of its last (LTR order). */
+async function textLayout(locator: Locator) {
+  return locator.evaluate((el) => {
+    const text = el.textContent ?? '';
+    const node = Array.from(el.childNodes).find((n) => n.nodeType === Node.TEXT_NODE) ?? el.firstChild;
+    const rectAt = (i: number) => {
+      const range = document.createRange();
+      range.setStart(node!, i);
+      range.setEnd(node!, i + 1);
+      return range.getBoundingClientRect();
+    };
+    const len = node?.textContent?.length ?? 0;
+    return {
+      text,
+      direction: getComputedStyle(el).direction,
+      firstLeftOfLast: len > 1 && rectAt(0).left < rectAt(len - 1).left,
+    };
+  });
+}
 
 /** Text fields (iOS zooms the page when one under 16 px takes focus); checkboxes, radios and switches do not count. */
 async function smallTextFields(page: Page) {

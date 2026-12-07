@@ -66,7 +66,7 @@ test('USER_UPDATED then SIGNED_IN for the same user keep Settings mounted and th
   });
   expect(screen.queryByRole('progressbar')).toBeNull();
   expect(screen.getByText(ar.settings.password.saved)).toBeTruthy();
-  expect(screen.getByTestId('password-saved-value')).toHaveTextContent(/a-new-secret/);
+  expect(screen.getByTestId('password-saved-value').props.children).toBe('a-new-secret');
 
   // A sign-in on the same session (another tab, a refresh) announces SIGNED_IN for the same user: still mounted.
   await act(async () => {

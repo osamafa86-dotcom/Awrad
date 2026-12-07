@@ -543,7 +543,10 @@ describe('settings — account header (OQ-4)', () => {
     const header = screen.getByTestId('account-header');
     expect(within(header).getByTestId('account-name')).toHaveTextContent(fakeProfile.full_name);
     await waitFor(() => expect(within(header).getByTestId('account-group')).toHaveTextContent('حلقة الفجر'));
-    expect(within(header).getByTestId('account-username')).toHaveTextContent(/anas\.t/);
+    // Exactly the username: no invisible isolate characters to be copied with it; LTR by its style.
+    const username = within(header).getByTestId('account-username');
+    expect(username.props.children).toBe('anas.t');
+    expect(StyleSheet.flatten(username.props.style)).toMatchObject({ writingDirection: 'ltr' });
     // Labelled for screen readers; the username is read left to right (design rule 5).
     expect(within(header).getByLabelText(`${ar.settings.account.group}: حلقة الفجر`)).toBeTruthy();
     expect(within(header).getByLabelText(`${ar.settings.account.username}: anas.t`)).toBeTruthy();
@@ -684,7 +687,9 @@ describe('settings — change password', () => {
     expect(mockUpdateUser).toHaveBeenCalledWith({ password: '1234-abcd' });
     expect(screen.getByText(SAVED)).toBeTruthy();
     const shown = screen.getByTestId('password-saved-value');
-    expect(shown).toHaveTextContent('⁦1234-abcd⁩');
+    // Exactly the password: a copy of it must sign in, so no invisible isolate characters ride along.
+    expect(shown.props.children).toBe('1234-abcd');
+    expect(shown).toHaveTextContent('1234-abcd', { exact: true });
     expect(StyleSheet.flatten(shown.props.style)).toMatchObject({ writingDirection: 'ltr' });
     expect(screen.getByText(KEEP)).toBeTruthy();
     expect(field().props.value).toBe('');
