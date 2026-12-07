@@ -11,6 +11,15 @@ function fake(result: unknown | (() => never)) {
 
 const failure = (status: number, name = 'AuthApiError') => ({ data: {}, error: { name, status } });
 
+/** Answers each call with the next result in turn. */
+function sequence(...results: unknown[]) {
+  const signInWithPassword = jest.fn(async (args: { email: string; password: string }) => {
+    void args;
+    return results[Math.min(signInWithPassword.mock.calls.length - 1, results.length - 1)];
+  });
+  return { client: { signInWithPassword } as never, signInWithPassword };
+}
+
 describe('signIn', () => {
   it('normalizes the username, trims the password and signs in with the internal address', async () => {
     const { client, signInWithPassword } = fake({ data: {}, error: null });
@@ -63,5 +72,41 @@ describe('signIn', () => {
 
   it('maps a 5xx to FAILED', async () => {
     await expect(signIn(fake(failure(500)).client, 'anas.t', 'x')).resolves.toEqual({ ok: false, error: 'FAILED' });
+  });
+
+  describe('Arabic-Indic digits in the password', () => {
+    const typed = ' ١٢٣٤٥٦٧٨ ';
+    const sent = (calls: Array<[{ password: string }]>) => calls.map(([args]) => args.password);
+
+    it('sends the password with ASCII digits first', async () => {
+      const { client, signInWithPassword } = sequence({ data: {}, error: null });
+      await expect(signIn(client, 'anas.t', typed)).resolves.toEqual({ ok: true });
+      expect(sent(signInWithPassword.mock.calls)).toEqual(['12345678']);
+    });
+
+    it('on a 400, retries once with the digits as typed (a password saved before the fix); that success is ok', async () => {
+      const { client, signInWithPassword } = sequence(failure(400), { data: {}, error: null });
+      await expect(signIn(client, 'anas.t', typed)).resolves.toEqual({ ok: true });
+      expect(sent(signInWithPassword.mock.calls)).toEqual(['12345678', '١٢٣٤٥٦٧٨']);
+      expect(signInWithPassword.mock.calls[1]![0]).toEqual({ email: 'anas.t@users.awrad.local', password: '١٢٣٤٥٦٧٨' });
+    });
+
+    it('a failing retry is INVALID, after exactly two requests', async () => {
+      const { client, signInWithPassword } = sequence(failure(400), failure(400));
+      await expect(signIn(client, 'anas.t', typed)).resolves.toEqual({ ok: false, error: 'INVALID' });
+      expect(signInWithPassword).toHaveBeenCalledTimes(2);
+    });
+
+    it('a password without Arabic digits gets exactly one request on a 400', async () => {
+      const { client, signInWithPassword } = sequence(failure(400), { data: {}, error: null });
+      await expect(signIn(client, 'anas.t', ' rk47-mz29 ')).resolves.toEqual({ ok: false, error: 'INVALID' });
+      expect(signInWithPassword).toHaveBeenCalledTimes(1);
+    });
+
+    it('429 on the first request is RATE_LIMITED, with no retry', async () => {
+      const { client, signInWithPassword } = sequence(failure(429), { data: {}, error: null });
+      await expect(signIn(client, 'anas.t', typed)).resolves.toEqual({ ok: false, error: 'RATE_LIMITED' });
+      expect(signInWithPassword).toHaveBeenCalledTimes(1);
+    });
   });
 });
