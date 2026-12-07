@@ -36,10 +36,21 @@ beforeEach(() => {
 });
 
 describe('changePassword (the dashboard /account page)', () => {
-  it('rejects leading or trailing whitespace in the new password first, with no request', async () => {
-    for (const next of [' a-new-secret', 'a-new-secret ', 'a-new-secret\n']) {
-      expect(await changePassword(null, form({ ...ok, next, confirm: 'other' }))).toEqual({ ok: false, code: 'SPACES' });
-    }
+  it('trims the new password and its confirmation instead of refusing spaces (no SPACES error)', async () => {
+    expect(await changePassword(null, form({ ...ok, next: ' a-new-secret\n', confirm: 'a-new-secret ' }))).toEqual({ ok: true });
+    expect(auth.updateUser).toHaveBeenCalledWith({ password: 'a-new-secret' });
+  });
+
+  it('reads Arabic-Indic digits in the new password and its confirmation as ASCII', async () => {
+    expect(await changePassword(null, form({ ...ok, next: '١٢٣٤٥-abcde', confirm: '12345-abcde' }))).toEqual({ ok: true });
+    expect(auth.updateUser).toHaveBeenCalledWith({ password: '12345-abcde' });
+  });
+
+  it('checks the length after normalization: 9 characters inside spaces are TOO_SHORT, with no request', async () => {
+    expect(await changePassword(null, form({ ...ok, next: '  123456789  ', confirm: '  123456789  ' }))).toEqual({
+      ok: false,
+      code: 'TOO_SHORT',
+    });
     noRequest();
   });
 
@@ -79,6 +90,43 @@ describe('changePassword (the dashboard /account page)', () => {
     auth.signInWithPassword.mockResolvedValue(failure(429));
     expect(await changePassword(null, form(ok))).toEqual({ ok: false, code: 'RATE_LIMITED' });
     expect(auth.updateUser).not.toHaveBeenCalled();
+  });
+
+  describe('a current password with Arabic-Indic digits', () => {
+    const current = ' ١٢٣٤-abcd-xyz ';
+    const tried = () => auth.signInWithPassword.mock.calls.map(([args]) => (args as { password: string }).password);
+
+    it('is checked with ASCII digits first, and then the change goes ahead', async () => {
+      expect(await changePassword(null, form({ ...ok, current }))).toEqual({ ok: true });
+      expect(tried()).toEqual(['1234-abcd-xyz']);
+      expect(auth.updateUser).toHaveBeenCalledWith({ password: 'a-new-secret' });
+    });
+
+    it('on a 400, is checked once more as typed (a password saved before the fix); that success goes ahead', async () => {
+      auth.signInWithPassword.mockResolvedValueOnce(failure(400));
+      expect(await changePassword(null, form({ ...ok, current }))).toEqual({ ok: true });
+      expect(tried()).toEqual(['1234-abcd-xyz', '١٢٣٤-abcd-xyz']);
+      expect(auth.signInWithPassword).toHaveBeenLastCalledWith({ email: EMAIL, password: '١٢٣٤-abcd-xyz' });
+      expect(auth.updateUser).toHaveBeenCalledTimes(1);
+    });
+
+    it('a failing second check is WRONG_CURRENT, after exactly two checks, and nothing is updated', async () => {
+      auth.signInWithPassword.mockResolvedValue(failure(400));
+      expect(await changePassword(null, form({ ...ok, current }))).toEqual({ ok: false, code: 'WRONG_CURRENT' });
+      expect(auth.signInWithPassword).toHaveBeenCalledTimes(2);
+      expect(auth.updateUser).not.toHaveBeenCalled();
+    });
+
+    it('without Arabic digits a 400 is one check; a 429 is never retried', async () => {
+      auth.signInWithPassword.mockResolvedValue(failure(400));
+      expect(await changePassword(null, form(ok))).toEqual({ ok: false, code: 'WRONG_CURRENT' });
+      expect(auth.signInWithPassword).toHaveBeenCalledTimes(1);
+      auth.signInWithPassword.mockReset();
+      auth.signInWithPassword.mockResolvedValue(failure(429));
+      expect(await changePassword(null, form({ ...ok, current }))).toEqual({ ok: false, code: 'RATE_LIMITED' });
+      expect(auth.signInWithPassword).toHaveBeenCalledTimes(1);
+      expect(auth.updateUser).not.toHaveBeenCalled();
+    });
   });
 
   it('a server or network failure of the re-check is FAILED, and nothing is updated', async () => {

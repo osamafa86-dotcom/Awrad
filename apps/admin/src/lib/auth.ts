@@ -1,5 +1,8 @@
 // Pure helpers for the sign-in Server Action (the same rules as the mobile login screen, apps/mobile/src/lib/signIn.ts).
 
+import { normalizePassword } from '@awrad/domain';
+import type { SupabaseClient } from '@supabase/supabase-js';
+
 import { ar } from '@/messages/ar';
 
 /** Why a sign-in failed. The Server Action returns these; the form maps them to ar.auth.errors. */
@@ -25,6 +28,25 @@ export function classifyAuthError(error: AuthFailure): AuthErrorCode {
   if (name === 'AuthRetryableFetchError' || status === 0) return 'NETWORK';
   if (typeof status === 'number' && status >= 400 && status < 500) return 'INVALID';
   return 'FAILED';
+}
+
+/**
+ * The password grant for a typed password, at sign-in and for the current password on /account. It sends the password
+ * normalized (trimmed, Arabic-Indic digits as ASCII). A password saved with Arabic digits before passwords were
+ * normalized only matches as typed: when the normalized one is refused as INVALID and the typed one had Arabic digits,
+ * it is tried once more, trimmed only. Otherwise there is one request. Accepted cost: a wrong password with Arabic
+ * digits counts twice toward the 10-attempt lock.
+ */
+export async function passwordGrant(
+  auth: Pick<SupabaseClient['auth'], 'signInWithPassword'>,
+  email: string,
+  typed: string,
+): ReturnType<SupabaseClient['auth']['signInWithPassword']> {
+  const password = normalizePassword(typed);
+  const first = await auth.signInWithPassword({ email, password });
+  const asTyped = typed.trim();
+  if (!first.error || asTyped === password || classifyAuthError(first.error) !== 'INVALID') return first;
+  return auth.signInWithPassword({ email, password: asTyped });
 }
 
 // Typed so a new AuthErrorCode without a message fails to compile.

@@ -106,7 +106,7 @@ export const ar = {
       current: 'كلمة المرور الحالية',
       next: 'كلمة المرور الجديدة',
       /** Under the new-password field, before any attempt. */
-      nextHint: (min: number) => `${letterCount(min)} على الأقل، بلا مسافة في أولها أو آخرها.`,
+      nextHint: (min: number) => `${letterCount(min)} على الأقل.`,
       confirm: 'تأكيد كلمة المرور الجديدة',
       save: 'تغيير كلمة المرور',
       saving: 'جارٍ الحفظ…',
@@ -117,7 +117,6 @@ export const ar = {
         SAME_PASSWORD: 'كلمة المرور الجديدة يجب أن تختلف عن الحالية.',
         TOO_SHORT: (min: number) => `كلمة المرور الجديدة قصيرة: اكتب ${letterCount(min)} على الأقل.`,
         MISMATCH: 'تأكيد كلمة المرور لا يطابق الجديدة.',
-        SPACES: 'لا تبدأ كلمة المرور بمسافة ولا تنتهِ بها.',
         FAILED: 'تعذّر تغيير كلمة المرور. تحقّق من اتصالك وحاول مرة أخرى.',
       },
     },

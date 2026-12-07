@@ -17,22 +17,24 @@ import { ar } from '@/messages/ar';
 
 const t = ar.account.password;
 
+// The new password's fields say `off`: a browser-generated password is one its owner never sees.
 const FIELDS: ReadonlyArray<{ name: PasswordField; label: string; autoComplete: string }> = [
   { name: 'current', label: t.current, autoComplete: 'current-password' },
-  { name: 'next', label: t.next, autoComplete: 'new-password' },
-  { name: 'confirm', label: t.confirm, autoComplete: 'new-password' },
+  { name: 'next', label: t.next, autoComplete: 'off' },
+  { name: 'confirm', label: t.confirm, autoComplete: 'off' },
 ];
 
 const EMPTY: Record<PasswordField, string> = { current: '', next: '', confirm: '' };
 
 /**
  * «حسابي» → «تغيير كلمة المرور»: the current password, then the new one twice (staff minimum 10), the button last.
- * The error sits under the field it is about; a success says so and empties the three fields. The passwords live in
- * this component's state only.
+ * The new one has the login form's show/hide toggle. The error sits under the field it is about; a success says so and
+ * empties the three fields. The passwords live in this component's state only.
  */
 export function ChangePasswordForm({ username }: { username: string | null }) {
   // Controlled so the fields survive React's form reset after a failed attempt; emptied on success.
   const [values, setValues] = useState(EMPTY);
+  const [reveal, setReveal] = useState(false);
   const [state, action, pending] = useActionState(
     async (previous: ChangePasswordResult | null, form: FormData) => {
       const result = await changePassword(previous, form);
@@ -69,7 +71,7 @@ export function ChangePasswordForm({ username }: { username: string | null }) {
             <Input
               id={`password-${name}`}
               name={name}
-              type="password"
+              type={name === 'next' && reveal ? 'text' : 'password'}
               dir="ltr"
               autoComplete={autoComplete}
               autoCapitalize="none"
@@ -85,9 +87,24 @@ export function ChangePasswordForm({ username }: { username: string | null }) {
               aria-describedby={describedBy || undefined}
             />
             {name === 'next' ? (
-              <p id="next-hint" className="t-body-sm text-fg-secondary">
-                {t.nextHint(STAFF_MIN_PASSWORD)}
-              </p>
+              <>
+                <div className="flex justify-start">
+                  <Button
+                    type="button"
+                    variant="quiet"
+                    size="md"
+                    className="px-8"
+                    aria-controls="password-next"
+                    aria-pressed={reveal}
+                    onClick={() => setReveal((shown) => !shown)}
+                  >
+                    {reveal ? ar.auth.hidePassword : ar.auth.showPassword}
+                  </Button>
+                </div>
+                <p id="next-hint" className="t-body-sm text-fg-secondary">
+                  {t.nextHint(STAFF_MIN_PASSWORD)}
+                </p>
+              </>
             ) : null}
             {errorAt === name ? (
               <p id="password-error" role="alert" className="t-body-sm text-status-notdone">

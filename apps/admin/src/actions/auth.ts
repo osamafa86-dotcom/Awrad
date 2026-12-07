@@ -1,10 +1,10 @@
 'use server';
 
-import { isValidUsername, normalizeUsername, usernameToEmail } from '@awrad/domain';
+import { isValidUsername, normalizePassword, normalizeUsername, usernameToEmail } from '@awrad/domain';
 import { redirect } from 'next/navigation';
 
 import { resolveAccess, safeNext } from '@/lib/access';
-import { classifyAuthError, type AuthErrorCode, type AuthResult } from '@/lib/auth';
+import { classifyAuthError, passwordGrant, type AuthErrorCode, type AuthResult } from '@/lib/auth';
 import { fetchProfile, type CurrentProfile } from '@/lib/supabase/profile';
 import { createClient } from '@/lib/supabase/server';
 
@@ -15,17 +15,18 @@ const field = (form: FormData, name: string) => String(form.get(name) ?? '');
 
 /**
  * Username + password sign-in through GoTrue's password grant. The typed username is normalized and mapped to its
- * internal address; the password is trimmed (a paste from a chat adds whitespace). Nothing is sent for a username
- * that cannot exist or an empty password. Then the user goes where they were headed.
+ * internal address; the password is normalized (trimmed — a paste from a chat adds whitespace — with Arabic-Indic
+ * digits as ASCII), and one saved with Arabic digits before that is tried once more as typed (passwordGrant). Nothing
+ * is sent for a username that cannot exist or an empty password. Then the user goes where they were headed.
  */
 export async function signIn(_previous: AuthResult | null, form: FormData): Promise<AuthResult> {
   const username = normalizeUsername(field(form, 'username'));
-  const password = field(form, 'password').trim();
-  if (!isValidUsername(username) || password === '') return fail('INVALID');
+  const typed = field(form, 'password');
+  if (!isValidUsername(username) || normalizePassword(typed) === '') return fail('INVALID');
   let profile: CurrentProfile | null;
   try {
     const supabase = await createClient();
-    const { data, error } = await supabase.auth.signInWithPassword({ email: usernameToEmail(username), password });
+    const { data, error } = await passwordGrant(supabase.auth, usernameToEmail(username), typed);
     if (error) return fail(classifyAuthError(error));
     if (!data.user) return fail('FAILED');
     profile = await fetchProfile(supabase, data.user.id);

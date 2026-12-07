@@ -1,5 +1,5 @@
-// «حسابي» (/account): a staff member changes their own password. Pure helpers for the Server Action and its form,
-// with the same rules and order as the student app (apps/mobile/src/lib/changePassword.ts).
+// «حسابي» (/account): a staff member changes their own password. Pure helpers for the Server Action and its form.
+// Staff keep the current password and the confirmation (their accounts are sensitive); the student app has one field.
 
 import { MIN_PASSWORD_LENGTH } from '@awrad/domain';
 
@@ -14,7 +14,6 @@ export type ChangePasswordError =
   | 'SAME_PASSWORD'
   | 'TOO_SHORT'
   | 'MISMATCH'
-  | 'SPACES'
   | 'FAILED';
 
 /** Outcome of the change-password Server Action. */
@@ -29,17 +28,14 @@ export const ERROR_FIELD: Record<ChangePasswordError, PasswordField | null> = {
   SAME_PASSWORD: 'next',
   TOO_SHORT: 'next',
   MISMATCH: 'confirm',
-  SPACES: 'next',
   FAILED: null,
 };
 
 /**
- * The checks that need no request, in this order: whitespace at either end of the new password (it would never
- * match what is typed at sign-in, which is trimmed), the minimum length (in characters, not UTF-16 units), then the
- * confirmation. Null when all pass.
+ * The checks that need no request, on normalized values (normalizePassword: trimmed, Arabic-Indic digits as ASCII), in
+ * this order: the minimum length (in characters, not UTF-16 units), then the confirmation. Null when both pass.
  */
 export function localPasswordError(next: string, confirm: string, minLength: number): ChangePasswordError | null {
-  if (next !== next.trim()) return 'SPACES';
   if ([...next].length < minLength) return 'TOO_SHORT';
   if (next !== confirm) return 'MISMATCH';
   return null;

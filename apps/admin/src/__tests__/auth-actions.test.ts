@@ -97,6 +97,45 @@ describe('signIn', () => {
     expect(await signIn(null, form({ username: 'admin', password: 'secret-pass' }))).toEqual({ ok: false, code: 'FAILED' });
   });
 
+  describe('Arabic-Indic digits in the password', () => {
+    const typed = ' ١٢٣٤٥٦٧٨ ';
+    const sent = () => auth.signInWithPassword.mock.calls.map(([args]) => (args as { password: string }).password);
+
+    it('sends the password with ASCII digits first', async () => {
+      auth.signInWithPassword.mockResolvedValue(granted);
+      fetchProfile.mockResolvedValue({ role: 'admin', isActive: true });
+      await expect(signIn(null, form({ username: 'admin', password: typed }))).rejects.toThrow(/^REDIRECT \/$/);
+      expect(sent()).toEqual(['12345678']);
+    });
+
+    it('on a 400, retries once with the digits as typed (a password saved before the fix); that success signs in', async () => {
+      auth.signInWithPassword.mockResolvedValueOnce(refused(400)).mockResolvedValueOnce(granted);
+      fetchProfile.mockResolvedValue({ role: 'admin', isActive: true });
+      await expect(signIn(null, form({ username: 'admin', password: typed }))).rejects.toThrow(/^REDIRECT \/$/);
+      expect(sent()).toEqual(['12345678', '١٢٣٤٥٦٧٨']);
+      expect(auth.signInWithPassword).toHaveBeenLastCalledWith({ email: 'admin@users.awrad.local', password: '١٢٣٤٥٦٧٨' });
+    });
+
+    it('a failing retry is INVALID, after exactly two requests', async () => {
+      auth.signInWithPassword.mockResolvedValue(refused(400));
+      expect(await signIn(null, form({ username: 'admin', password: typed }))).toEqual({ ok: false, code: 'INVALID' });
+      expect(auth.signInWithPassword).toHaveBeenCalledTimes(2);
+      expect(fetchProfile).not.toHaveBeenCalled();
+    });
+
+    it('a password without Arabic digits gets exactly one request on a 400', async () => {
+      auth.signInWithPassword.mockResolvedValueOnce(refused(400)).mockResolvedValueOnce(granted);
+      expect(await signIn(null, form({ username: 'admin', password: ' wrong-pass ' }))).toEqual({ ok: false, code: 'INVALID' });
+      expect(auth.signInWithPassword).toHaveBeenCalledTimes(1);
+    });
+
+    it('429 on the first request is RATE_LIMITED, with no retry', async () => {
+      auth.signInWithPassword.mockResolvedValueOnce(refused(429)).mockResolvedValueOnce(granted);
+      expect(await signIn(null, form({ username: 'admin', password: typed }))).toEqual({ ok: false, code: 'RATE_LIMITED' });
+      expect(auth.signInWithPassword).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it('sends staff to a safe next', async () => {
     auth.signInWithPassword.mockResolvedValue(granted);
     fetchProfile.mockResolvedValue({ role: 'admin', isActive: true });

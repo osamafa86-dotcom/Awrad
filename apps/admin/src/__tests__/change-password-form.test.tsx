@@ -24,18 +24,32 @@ beforeEach(() => {
 });
 
 describe('ChangePasswordForm', () => {
-  it('has the three password fields (LTR, for a password manager) and the button last', () => {
+  it('has the three password fields (LTR) and the button last; no generated password is offered for the new one', () => {
     render(<ChangePasswordForm username="sup1" />);
     expect(screen.getByLabelText(CURRENT)).toHaveAttribute('autocomplete', 'current-password');
     for (const label of [NEXT, CONFIRM]) {
       const field = screen.getByLabelText(label);
       expect(field).toHaveAttribute('type', 'password');
-      expect(field).toHaveAttribute('autocomplete', 'new-password');
+      expect(field).toHaveAttribute('autocomplete', 'off');
       expect(field).toHaveAttribute('dir', 'ltr');
     }
     // The minimum is said before the attempt, not only in the error.
-    expect(screen.getByLabelText(NEXT)).toHaveAccessibleDescription('10 أحرف على الأقل، بلا مسافة في أولها أو آخرها.');
+    expect(screen.getByLabelText(NEXT)).toHaveAccessibleDescription('10 أحرف على الأقل.');
     expect(screen.getAllByRole('button').at(-1)).toHaveAccessibleName(SAVE);
+  });
+
+  it('a toggle shows and hides the new password, with its state', async () => {
+    render(<ChangePasswordForm username="sup1" />);
+    const show = screen.getByRole('button', { name: 'إظهار كلمة المرور' });
+    expect(show).toHaveAttribute('aria-pressed', 'false');
+    expect(show).toHaveAttribute('aria-controls', 'password-next');
+    await userEvent.click(show);
+    expect(screen.getByLabelText(NEXT)).toHaveAttribute('type', 'text');
+    expect(screen.getByLabelText(CONFIRM)).toHaveAttribute('type', 'password');
+    const hide = screen.getByRole('button', { name: 'إخفاء كلمة المرور' });
+    expect(hide).toHaveAttribute('aria-pressed', 'true');
+    await userEvent.click(hide);
+    expect(screen.getByLabelText(NEXT)).toHaveAttribute('type', 'password');
   });
 
   it('shows TOO_SHORT with the staff minimum on the new-password field, and keeps the fields', async () => {
