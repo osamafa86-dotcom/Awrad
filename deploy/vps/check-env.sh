@@ -198,6 +198,27 @@ PY
   ); then ok "$label"; else ko "$label: $msg"; fi
 }
 
+# Easy password (owner, 2026-12-07): a student sets a new password from Settings with no current one, any 8 characters
+# or digits. That needs GoTrue to ask for no reauthentication, no required character classes and no leaked-password
+# (HIBP) check. password_policy <rendered compose> → the problems, one per line; nothing when the policy holds.
+password_policy() {
+  python3 -I - "$1" <<'PY'
+import re, sys
+text = open(sys.argv[1], encoding="utf-8").read()
+env = {}
+for k, v in re.findall(r"(?m)^\s*-?\s*(GOTRUE_[A-Z0-9_]+)\s*[:=]\s*(.*?)\s*$", text):
+    env[k] = v.strip("\"'")
+truthy = lambda v: v.lower() in ("1", "t", "true", "yes", "on")
+if truthy(env.get("GOTRUE_SECURITY_UPDATE_PASSWORD_REQUIRE_REAUTHENTICATION", "")):
+    print("GOTRUE_SECURITY_UPDATE_PASSWORD_REQUIRE_REAUTHENTICATION is on (a student changes the password without the old one)")
+if env.get("GOTRUE_PASSWORD_REQUIRED_CHARACTERS", ""):
+    print("GOTRUE_PASSWORD_REQUIRED_CHARACTERS is set (a student may choose any 8 characters or digits)")
+for k, v in sorted(env.items()):
+    if k.startswith("GOTRUE_PASSWORD_HIBP") and k.endswith("ENABLED") and truthy(v):
+        print("%s is on (no leaked-password check: it would refuse a password the student chose)" % k)
+PY
+}
+
 echo "── deploy/vps: one file, any environment ──"
 src=$(grep -v '^[[:space:]]*#' "$COMPOSE" | sed -E 's/[[:space:]]+#[[:space:]].*$//')
 leftover=$(printf '%s\n' "$src" | grep -nE 'emdatra|/opt/sites/awrad/|/srv/sites/www/awrad-app|(^|[^A-Za-z0-9_-])awrad-(auth|rest|functions|mail|admin|db|workspace)\b|^name:' || true)
@@ -325,6 +346,21 @@ assert_env "production sample (SITE=awrad-prod, *.example.org)" "$T/prod.env" \
 assert_env "explicit AWRAD_SECRETS and WEB_ROOT win over the defaults" "$T/prod-paths.env" \
   awrad-prod awrad.example.org app.awrad.example.org api.awrad.example.org mail.awrad.example.org \
   /srv/custom/secrets /srv/custom/web
+
+# Easy password: the rendered auth env keeps GoTrue's password policy open (above); and the check itself trips on
+# each setting it forbids, so a later edit cannot silence it.
+if render "$COMPOSE" "$T/prod.env" > "$T/policy.yml" 2> "$T/err.txt"; then
+  policy=$(password_policy "$T/policy.yml")
+  if [ -z "$policy" ]; then ok "GoTrue: no reauthentication, no required characters, no leaked-password check (student password change)"
+  else ko "GoTrue password policy: $(printf '%s' "$policy" | tr '\n' ';')"; fi
+  for bad in 'GOTRUE_SECURITY_UPDATE_PASSWORD_REQUIRE_REAUTHENTICATION: "true"' \
+             'GOTRUE_PASSWORD_REQUIRED_CHARACTERS: "abcdefghijklmnopqrstuvwxyz:0123456789"' \
+             'GOTRUE_PASSWORD_HIBP_ENABLED: "true"'; do
+    awk -v bad="$bad" '{ print } /^      GOTRUE_PASSWORD_MIN_LENGTH: "8"$/ { print "      " bad }' "$T/policy.yml" > "$T/policy-bad.yml"
+    if [ -n "$(password_policy "$T/policy-bad.yml")" ]; then ok "the password-policy check refuses «${bad%%:*}»"
+    else ko "the password-policy check lets «$bad» through"; fi
+  done
+else ko "the password-policy sample does not render ($(cat "$T/err.txt"))"; fi
 
 # Ruling FIN-4: production mail comes from .env (an SMTP provider); without these keys staging keeps Mailpit.
 { cat "$T/prod.env"; printf 'SMTP_HOST=smtp.example.org\nSMTP_PORT=587\nSMTP_USER=apikey\nSMTP_PASS=smtp-dummy\nSMTP_SENDER=no-reply@example.org\nRATE_LIMIT_EMAIL_SENT=400\n'; } > "$T/smtp.env"
