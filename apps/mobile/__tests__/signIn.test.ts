@@ -13,9 +13,10 @@ const failure = (status: number, name = 'AuthApiError') => ({ data: {}, error: {
 
 /** Answers each call with the next result in turn. */
 function sequence(...results: unknown[]) {
-  const signInWithPassword = jest.fn(async (args: { email: string; password: string }) => {
+  let call = 0;
+  const signInWithPassword = jest.fn(async (args: { email: string; password: string }): Promise<unknown> => {
     void args;
-    return results[Math.min(signInWithPassword.mock.calls.length - 1, results.length - 1)];
+    return results[Math.min(call++, results.length - 1)];
   });
   return { client: { signInWithPassword } as never, signInWithPassword };
 }

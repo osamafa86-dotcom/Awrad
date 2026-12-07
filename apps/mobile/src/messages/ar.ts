@@ -19,6 +19,14 @@ function remainingText(n: number): string {
   return `بقي ${countText(n, 'ورد واحد', 'وردان', 'أوراد', 'وردًا')}`;
 }
 
+/** «8 أحرف أو أرقام» · «11 حرفًا أو رقمًا» (a password's minimum length). */
+function charsOrDigits(n: number): string {
+  return countText(n, 'حرفًا واحدًا أو رقمًا', 'حرفين أو رقمين', 'أحرف أو أرقام', 'حرفًا أو رقمًا');
+}
+
+/** The auth rate-limit copy, at sign-in and on the password change. */
+const rateLimited = 'محاولات كثيرة. انتظر قليلًا ثم حاول مجددًا.';
+
 const dash = '—';
 
 /** Keeps a number (and its «%») in order inside RTL text on every platform. */
@@ -94,7 +102,7 @@ export const ar = {
     forgot: 'نسيت كلمة المرور؟ تواصل مع مشرفك',
     errors: {
       INVALID: 'اسم المستخدم أو كلمة المرور غير صحيحة. إن تكرّر ذلك فتواصل مع مشرفك.',
-      RATE_LIMITED: 'محاولات كثيرة. انتظر قليلًا ثم حاول مجددًا.',
+      RATE_LIMITED: rateLimited,
       NETWORK: 'تعذّر الاتصال. تحقّق من اتصالك وحاول مرة أخرى.',
       FAILED: 'تعذّر تسجيل الدخول. حاول مرة أخرى بعد قليل.',
     },
@@ -297,23 +305,29 @@ export const ar = {
       group: 'المجموعة',
       username: 'اسم المستخدم',
     },
-    /** Change the student's own password (verified against the current one first). */
+    /**
+     * The student's own new password: one visible field, no current password and no confirmation (brief 2026-12-07:
+     * «اجعل تغيير كلمة المرور سهل وغير معقد على الطلاب»).
+     */
     password: {
       title: 'كلمة المرور',
-      current: 'كلمة المرور الحالية',
       next: 'كلمة المرور الجديدة',
-      confirm: 'تأكيد كلمة المرور الجديدة',
-      save: 'تغيير كلمة المرور',
+      helper: (min: number) => `${charsOrDigits(min)} على الأقل. اختر كلمةً تتذكّرها.`,
+      /** The toggle beside the field: its visible word, and its accessible name. */
+      show: 'إظهار',
+      hide: 'إخفاء',
+      showLabel: 'إظهار كلمة المرور',
+      hideLabel: 'إخفاء كلمة المرور',
+      save: 'حفظ كلمة المرور',
       saving: 'جارٍ الحفظ…',
-      saved: 'تم تغيير كلمة المرور ✓',
+      /** Followed by the new password, then `keepIt`. */
+      saved: 'تم تغيير كلمة المرور. كلمتك الجديدة:',
+      keepIt: 'احفظها؛ ستحتاجها حين تدخل من جهازٍ آخر.',
       errors: {
-        WRONG_CURRENT: 'كلمة المرور الحالية غير صحيحة.',
-        RATE_LIMITED: 'محاولات كثيرة. انتظر قليلًا ثم حاول مجددًا.',
-        SAME_PASSWORD: 'كلمة المرور الجديدة يجب أن تختلف عن الحالية.',
-        TOO_SHORT: (min: number) => `كلمة المرور الجديدة قصيرة: اكتب ${countText(min, 'حرفًا واحدًا', 'حرفين', 'أحرف', 'حرفًا')} على الأقل.`,
-        MISMATCH: 'تأكيد كلمة المرور لا يطابق الجديدة.',
-        SPACES: 'لا تبدأ كلمة المرور بمسافة ولا تنتهِ بها.',
-        FAILED: 'تعذّر تغيير كلمة المرور. تحقّق من اتصالك وحاول مرة أخرى.',
+        TOO_SHORT: (min: number) => `كلمة المرور قصيرة: ${charsOrDigits(min)} على الأقل.`,
+        SAME_PASSWORD: 'هذه كلمتك الحالية نفسها. اختر كلمةً جديدة.',
+        RATE_LIMITED: rateLimited,
+        FAILED: 'تعذّر تغيير كلمة المرور الآن. حاول مجددًا.',
       },
     },
     saveFailed: 'تعذّر حفظ التغيير، تحقّق من الاتصال وأعد المحاولة.',

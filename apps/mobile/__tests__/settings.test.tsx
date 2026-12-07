@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
-import { Platform } from 'react-native';
+import { Platform, StyleSheet } from 'react-native';
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
@@ -39,7 +39,14 @@ const mockGetPerms = jest.fn();
 const mockRequestPerms = jest.fn();
 const mockGetToken = jest.fn();
 const mockNavigate = jest.fn();
-jest.mock('expo-router', () => ({ router: { navigate: (...a: unknown[]) => mockNavigate(...a) } }));
+// The latest focus callback Settings registered: a test runs it and then its cleanup to simulate leaving the tab.
+let mockFocusCb: (() => void | (() => void)) | null = null;
+jest.mock('expo-router', () => ({
+  router: { navigate: (...a: unknown[]) => mockNavigate(...a) },
+  useFocusEffect: (cb: () => void | (() => void)) => {
+    mockFocusCb = cb;
+  },
+}));
 
 jest.mock('../src/lib/supabase', () => {
   const f = jest.requireActual('./helpers/today-fixture');
@@ -576,85 +583,163 @@ describe('settings — account header (OQ-4)', () => {
 });
 
 describe('settings — change password', () => {
-  const fill = async (current: string, next: string, confirm: string) => {
-    await fireEvent.changeText(screen.getByLabelText(ar.settings.password.current), current);
-    await fireEvent.changeText(screen.getByLabelText(ar.settings.password.next), next);
-    await fireEvent.changeText(screen.getByLabelText(ar.settings.password.confirm), confirm);
+  // The flow's own copy, verbatim (brief 2026-12-07).
+  const NEXT = 'كلمة المرور الجديدة';
+  const HELPER = '8 أحرف أو أرقام على الأقل. اختر كلمةً تتذكّرها.';
+  const SAVE = 'حفظ كلمة المرور';
+  const SHOW = 'إظهار كلمة المرور';
+  const HIDE = 'إخفاء كلمة المرور';
+  const SAVED = 'تم تغيير كلمة المرور. كلمتك الجديدة:';
+  const KEEP = 'احفظها؛ ستحتاجها حين تدخل من جهازٍ آخر.';
+  const ERRORS = {
+    TOO_SHORT: 'كلمة المرور قصيرة: 8 أحرف أو أرقام على الأقل.',
+    SAME_PASSWORD: 'هذه كلمتك الحالية نفسها. اختر كلمةً جديدة.',
+    RATE_LIMITED: 'محاولات كثيرة. انتظر قليلًا ثم حاول مجددًا.',
+    FAILED: 'تعذّر تغيير كلمة المرور الآن. حاول مجددًا.',
+  };
+  const field = () => screen.getByLabelText(NEXT);
+  const typeIn = async (text: string) => {
+    await fireEvent.changeText(field(), text);
   };
   const save = async () => {
-    await fireEvent.press(screen.getByRole('button', { name: ar.settings.password.save }));
+    await fireEvent.press(screen.getByRole('button', { name: SAVE }));
     await act(async () => {});
   };
+  const failure = (status: number) => ({ data: {}, error: { name: 'AuthApiError', status } });
 
-  test('the section sits between «حول» and sign-out, with three secret LTR fields', async () => {
+  test('the section sits between «حول» and sign-out: one visible LTR field, its helper, and the save button', async () => {
     await renderSettings();
     const tree = JSON.stringify(screen.toJSON());
     expect(tree.indexOf(ar.settings.about)).toBeLessThan(tree.indexOf(ar.settings.password.title));
     expect(tree.indexOf(ar.settings.password.title)).toBeLessThan(tree.indexOf(ar.settings.signOut));
-    for (const label of [ar.settings.password.current, ar.settings.password.next, ar.settings.password.confirm]) {
-      const field = screen.getByLabelText(label);
-      expect(field.props.secureTextEntry).toBe(true);
-      expect(field.props.autoCapitalize).toBe('none');
-    }
-    expect(screen.getByLabelText(ar.settings.password.current).props.autoComplete).toBe('current-password');
-    expect(screen.getByLabelText(ar.settings.password.next).props.autoComplete).toBe('new-password');
+    const input = field();
+    expect(input.props.secureTextEntry).toBe(false);
+    expect(input.props.autoComplete).toBe('off');
+    expect(input.props.textContentType).toBe('none');
+    expect(input.props.autoCapitalize).toBe('none');
+    expect(input.props.autoCorrect).toBe(false);
+    expect(input.props.spellCheck).toBe(false);
+    expect(StyleSheet.flatten(input.props.style)).toMatchObject({ writingDirection: 'ltr' });
+    expect(screen.getByText(HELPER)).toBeTruthy();
+    expect(screen.getByRole('button', { name: SAVE })).toBeTruthy();
   });
 
-  test('a too-short new password shows the exact TOO_SHORT copy and makes no request', async () => {
+  test('there is no current-password field and no confirmation field', async () => {
     await renderSettings();
-    await fill('rk47-mz29', 'short12', 'short12');
-    await save();
-    expect(screen.getByText('كلمة المرور الجديدة قصيرة: اكتب 8 أحرف على الأقل.')).toBeTruthy();
+    expect(screen.queryByLabelText('كلمة المرور الحالية')).toBeNull();
+    expect(screen.queryByLabelText('تأكيد كلمة المرور الجديدة')).toBeNull();
+    expect(screen.getAllByLabelText(NEXT)).toHaveLength(1);
+  });
+
+  test('the quiet toggle hides and shows the password, naming its action and carrying its state', async () => {
+    await renderSettings();
+    // Native has no pressed state: the toggle reads as checked while the password shows (aria-pressed on web).
+    const hide = screen.getByRole('button', { name: HIDE });
+    expect(within(hide).getByText('إخفاء')).toBeTruthy();
+    expect(hide.props.accessibilityState).toMatchObject({ checked: true });
+    await fireEvent.press(hide);
+    expect(field().props.secureTextEntry).toBe(true);
+    const show = screen.getByRole('button', { name: SHOW });
+    expect(within(show).getByText('إظهار')).toBeTruthy();
+    expect(show.props.accessibilityState).toMatchObject({ checked: false });
+    await fireEvent.press(show);
+    expect(field().props.secureTextEntry).toBe(false);
+    expect(screen.getByRole('button', { name: HIDE }).props.accessibilityState).toMatchObject({ checked: true });
+  });
+
+  test('empty, or short once trimmed, shows the exact TOO_SHORT copy and makes no request', async () => {
+    await renderSettings();
+    for (const typed of ['', '  1234567  ']) {
+      await typeIn(typed);
+      await save();
+      expect(screen.getByText(ERRORS.TOO_SHORT)).toBeTruthy();
+    }
+    expect(mockUpdateUser).not.toHaveBeenCalled();
     expect(mockSignInWithPassword).not.toHaveBeenCalled();
-    expect(mockUpdateUser).not.toHaveBeenCalled();
   });
 
-  test('a wrong current password shows WRONG_CURRENT and keeps what was typed', async () => {
-    mockSignInWithPassword.mockResolvedValue({ data: {}, error: { name: 'AuthApiError', status: 400 } });
+  test('a refused update shows the exact copy for 422, 429 and anything else, and keeps what was typed', async () => {
     await renderSettings();
-    await fill('nope-nope', 'a-new-secret', 'a-new-secret');
-    await save();
-    expect(screen.getByText(ar.settings.password.errors.WRONG_CURRENT)).toBeTruthy();
-    expect(mockUpdateUser).not.toHaveBeenCalled();
-    expect(screen.getByLabelText(ar.settings.password.next).props.value).toBe('a-new-secret');
-  });
-
-  test('success checks the current password with the session email, updates once, clears the fields and says saved', async () => {
-    mockDb.email = 'old.address@users.awrad.local'; // not yet healed: differs from the username's address
-    await renderSettings();
-    await fill('rk47-mz29', 'a-new-secret', 'a-new-secret');
-    await save();
-    expect(mockSignInWithPassword).toHaveBeenCalledWith({ email: 'old.address@users.awrad.local', password: 'rk47-mz29' });
-    expect(mockUpdateUser).toHaveBeenCalledTimes(1);
-    expect(mockUpdateUser).toHaveBeenCalledWith({ password: 'a-new-secret' });
-    expect(screen.getByText(ar.settings.password.saved)).toBeTruthy();
-    for (const label of [ar.settings.password.current, ar.settings.password.next, ar.settings.password.confirm]) {
-      expect(screen.getByLabelText(label).props.value).toBe('');
+    for (const [answer, copy] of [
+      [failure(422), ERRORS.SAME_PASSWORD],
+      [failure(429), ERRORS.RATE_LIMITED],
+      [failure(500), ERRORS.FAILED],
+    ] as const) {
+      mockUpdateUser.mockResolvedValueOnce(answer);
+      await typeIn('a-new-secret');
+      await save();
+      expect(screen.getByText(copy)).toBeTruthy();
+      expect(field().props.value).toBe('a-new-secret');
+      expect(screen.queryByText(SAVED)).toBeNull();
     }
+    expect(mockSignInWithPassword).not.toHaveBeenCalled();
+  });
+
+  test('success sets the normalized password without signing in, shows it in the note, and clears the field', async () => {
+    await renderSettings();
+    await typeIn(' ١٢٣٤-abcd\n');
+    await save();
+    expect(mockSignInWithPassword).not.toHaveBeenCalled();
+    expect(mockUpdateUser).toHaveBeenCalledTimes(1);
+    expect(mockUpdateUser).toHaveBeenCalledWith({ password: '1234-abcd' });
+    expect(screen.getByText(SAVED)).toBeTruthy();
+    const shown = screen.getByTestId('password-saved-value');
+    expect(shown).toHaveTextContent('⁦1234-abcd⁩');
+    expect(StyleSheet.flatten(shown.props.style)).toMatchObject({ writingDirection: 'ltr' });
+    expect(screen.getByText(KEEP)).toBeTruthy();
+    expect(field().props.value).toBe('');
+    expect(screen.getByTestId('password-saved').props.accessibilityLiveRegion).toBe('polite');
+  });
+
+  test('the note stays until the student types again', async () => {
+    await renderSettings();
+    await typeIn('a-new-secret');
+    await save();
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 50));
+    });
+    expect(screen.getByText(SAVED)).toBeTruthy();
+    await typeIn('a');
+    expect(screen.queryByText(SAVED)).toBeNull();
+    expect(screen.queryByTestId('password-saved-value')).toBeNull();
+  });
+
+  test('the note goes when the student leaves the screen', async () => {
+    await renderSettings();
+    await typeIn('a-new-secret');
+    await save();
+    expect(screen.getByTestId('password-saved-value')).toBeTruthy();
+    await act(async () => {
+      const leave = mockFocusCb?.();
+      if (typeof leave === 'function') leave();
+    });
+    expect(screen.queryByText(SAVED)).toBeNull();
+    expect(screen.queryByTestId('password-saved-value')).toBeNull();
   });
 
   test('the save button is disabled while the change is pending, and a second press does nothing', async () => {
     let release: (v: unknown) => void = () => {};
     mockUpdateUser.mockReturnValue(new Promise((resolve) => (release = resolve)));
     await renderSettings();
-    await fill('rk47-mz29', 'a-new-secret', 'a-new-secret');
-    await fireEvent.press(screen.getByRole('button', { name: ar.settings.password.save }));
+    await typeIn('a-new-secret');
+    await fireEvent.press(screen.getByRole('button', { name: SAVE }));
     await act(async () => {});
-    const busy = screen.getByRole('button', { name: ar.settings.password.save });
+    const busy = screen.getByRole('button', { name: SAVE });
     expect(busy.props.accessibilityState?.disabled ?? busy.props['aria-disabled']).toBeTruthy();
     await fireEvent.press(busy);
     await act(async () => {});
     expect(mockUpdateUser).toHaveBeenCalledTimes(1);
     await act(async () => release({ data: {}, error: null }));
-    expect(screen.getByText(ar.settings.password.saved)).toBeTruthy();
+    expect(screen.getByText(SAVED)).toBeTruthy();
   });
 
-  test('editing a field clears the error message', async () => {
+  test('typing again clears the error message', async () => {
     await renderSettings();
-    await fill('rk47-mz29', 'a-new-secret', 'different-one');
+    await typeIn('short');
     await save();
-    expect(screen.getByText(ar.settings.password.errors.MISMATCH)).toBeTruthy();
-    await fireEvent.changeText(screen.getByLabelText(ar.settings.password.confirm), 'a-new-secret');
-    expect(screen.queryByText(ar.settings.password.errors.MISMATCH)).toBeNull();
+    expect(screen.getByText(ERRORS.TOO_SHORT)).toBeTruthy();
+    await typeIn('short-but-longer');
+    expect(screen.queryByText(ERRORS.TOO_SHORT)).toBeNull();
+    expect(screen.getByText(HELPER)).toBeTruthy();
   });
 });

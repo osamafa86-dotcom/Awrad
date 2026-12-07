@@ -1,4 +1,4 @@
-import { ActivityIndicator, Pressable, Text } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, Text, type PressableProps } from 'react-native';
 
 import { useTheme } from '../lib/theme';
 
@@ -17,11 +17,21 @@ export interface ButtonProps {
   accessibilityLabel?: string;
   /** `link` for buttons that leave the app (opens a URL). */
   role?: 'button' | 'link';
+  /** A toggle button's state (e.g. a password shown): aria-pressed on web, checked on iOS and Android. */
+  pressed?: boolean;
   testID?: string;
 }
 
 const HEIGHT = { sm: 36, md: 44, lg: 52 } as const;
 const MIN_TOUCH = 44;
+
+/** React Native has no pressed state: native reads a toggle as checked; react-native-web renders aria-pressed. */
+function toggleState(pressed: boolean | undefined): PressableProps {
+  if (pressed === undefined) return {};
+  // why: React Native's types lack aria-pressed, which react-native-web passes to the DOM (aria-checked is not
+  // allowed on a button there).
+  return Platform.OS === 'web' ? ({ 'aria-pressed': pressed } as PressableProps) : { 'aria-checked': pressed };
+}
 
 /** DESIGN.md §6 Button: primary · primary-disabled · secondary · quiet · danger, three sizes. */
 export function Button({
@@ -34,6 +44,7 @@ export function Button({
   fullWidth = size !== 'sm',
   accessibilityLabel,
   role = 'button',
+  pressed,
   testID,
 }: ButtonProps) {
   const { colors, radius, space, type } = useTheme();
@@ -76,6 +87,7 @@ export function Button({
       accessibilityLabel={accessibilityLabel ?? label}
       aria-disabled={inactive}
       aria-busy={loading}
+      {...toggleState(pressed)}
       disabled={inactive}
       onPress={onPress}
       hitSlop={slop}

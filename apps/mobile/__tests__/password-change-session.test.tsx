@@ -1,3 +1,4 @@
+import { usernameToEmail } from '@awrad/domain';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import { SessionGate } from '../src/components/SessionGate';
@@ -6,11 +7,13 @@ import { SessionProvider, useAppSession } from '../src/hooks/SessionProvider';
 import { resetSettingsCache } from '../src/hooks/useSettings';
 import { ar } from '../src/messages/ar';
 import { fakeDb, resetFakeDb } from './helpers/today-fixture';
-import { PREVIEW_PASSWORD, seedPreviewDb } from '../src/preview/fixtures';
+import { fakeSupabase } from '../src/preview/fakeSupabase';
+import { PREVIEW_PASSWORD, PREVIEW_USERNAME, seedPreviewDb } from '../src/preview/fixtures';
 
-// Review fix: a password change makes supabase-js emit USER_UPDATED and SIGNED_IN for the same user. Settings must
-// stay mounted (no splash) so its «saved» note is seen. The preview fake emits those events like supabase-js does.
-jest.mock('expo-router', () => ({ router: { navigate: jest.fn() }, Redirect: () => null }));
+// Review fix: a password change makes supabase-js emit USER_UPDATED for the same user (and SIGNED_IN, when a sign-in
+// shares the session). Settings must stay mounted (no splash) so its note with the new password is seen. The preview
+// fake emits those events like supabase-js does.
+jest.mock('expo-router', () => ({ router: { navigate: jest.fn() }, Redirect: () => null, useFocusEffect: () => {} }));
 jest.mock('../src/lib/supabase', () => ({ supabase: jest.requireActual('../src/preview/fakeSupabase').fakeSupabase }));
 jest.mock('expo-constants', () => ({ __esModule: true, default: { expoConfig: { version: '1.0.0' } } }));
 jest.mock('expo-notifications', () => ({
@@ -45,7 +48,7 @@ beforeEach(() => {
   mounts = 0;
 });
 
-test('USER_UPDATED then SIGNED_IN for the same user keep Settings mounted and «saved» visible', async () => {
+test('USER_UPDATED then SIGNED_IN for the same user keep Settings mounted and the new-password note visible', async () => {
   await render(
     <SessionProvider>
       <Tree />
@@ -55,15 +58,21 @@ test('USER_UPDATED then SIGNED_IN for the same user keep Settings mounted and «
   await act(async () => {});
   expect(mounts).toBe(1);
 
-  await fireEvent.changeText(screen.getByLabelText(ar.settings.password.current), PREVIEW_PASSWORD);
+  // One field: the new password. The fake emits USER_UPDATED (update) on the next tick.
   await fireEvent.changeText(screen.getByLabelText(ar.settings.password.next), 'a-new-secret');
-  await fireEvent.changeText(screen.getByLabelText(ar.settings.password.confirm), 'a-new-secret');
   await fireEvent.press(screen.getByRole('button', { name: ar.settings.password.save }));
-  // The fake emits SIGNED_IN (re-check) and USER_UPDATED (update) on the next ticks.
   await act(async () => {
     await new Promise((r) => setTimeout(r, 20));
   });
+  expect(screen.queryByRole('progressbar')).toBeNull();
+  expect(screen.getByText(ar.settings.password.saved)).toBeTruthy();
+  expect(screen.getByTestId('password-saved-value')).toHaveTextContent(/a-new-secret/);
 
+  // A sign-in on the same session (another tab, a refresh) announces SIGNED_IN for the same user: still mounted.
+  await act(async () => {
+    await fakeSupabase.auth.signInWithPassword({ email: usernameToEmail(PREVIEW_USERNAME), password: PREVIEW_PASSWORD });
+    await new Promise((r) => setTimeout(r, 20));
+  });
   expect(screen.queryByRole('progressbar')).toBeNull();
   expect(screen.getByText(ar.settings.password.saved)).toBeTruthy();
   expect(mounts).toBe(1);

@@ -1,35 +1,27 @@
+import { normalizePassword } from '@awrad/domain';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
-import { classifyAuthError } from './signIn';
-
-export type ChangePasswordError = 'WRONG_CURRENT' | 'RATE_LIMITED' | 'SAME_PASSWORD' | 'TOO_SHORT' | 'MISMATCH' | 'SPACES' | 'FAILED';
+export type ChangePasswordError = 'TOO_SHORT' | 'SAME_PASSWORD' | 'RATE_LIMITED' | 'FAILED';
 
 /**
- * A student changes their own password. The local checks run first, in this order and without a request: whitespace
- * at either end of the new password (it would never match what is typed at sign-in), the minimum length, the
- * confirmation. Then the current password is proved by signing in again (that refreshes the session, which is fine);
- * it is classified as at sign-in (any 4xx but 429 is a wrong password, 429 is rate limiting, the rest a failure). A 422
- * from the update means the same or a weak password. Nothing here ever logs or returns a password.
+ * A signed-in student sets a new password: one field, no current password (many have lost the first one) and no
+ * confirmation. The typed value is normalized as at sign-in (trimmed, Arabic-Indic digits as ASCII), then its length
+ * is checked in characters without a request. A 422 from the update means the same password, 429 rate limiting, the
+ * rest a failure. On success the password that was set is returned for the success note, and only for it; nothing
+ * here ever logs a password.
  */
 export async function changePassword(
-  auth: Pick<SupabaseClient['auth'], 'signInWithPassword' | 'updateUser'>,
-  email: string,
-  input: { current: string; next: string; confirm: string },
+  auth: Pick<SupabaseClient['auth'], 'updateUser'>,
+  next: string,
   minLength: number,
-): Promise<{ ok: true } | { ok: false; error: ChangePasswordError }> {
-  const { current, next, confirm } = input;
-  if (next !== next.trim()) return { ok: false, error: 'SPACES' };
-  if ([...next].length < minLength) return { ok: false, error: 'TOO_SHORT' };
-  if (next !== confirm) return { ok: false, error: 'MISMATCH' };
+): Promise<{ ok: true; password: string } | { ok: false; error: ChangePasswordError }> {
+  const password = normalizePassword(next);
+  if ([...password].length < minLength) return { ok: false, error: 'TOO_SHORT' };
   try {
-    const check = await auth.signInWithPassword({ email, password: current.trim() });
-    if (check.error) {
-      const kind = classifyAuthError(check.error as { name?: string; status?: number });
-      return { ok: false, error: kind === 'INVALID' ? 'WRONG_CURRENT' : kind === 'RATE_LIMITED' ? 'RATE_LIMITED' : 'FAILED' };
-    }
-    const { error } = await auth.updateUser({ password: next });
-    if (!error) return { ok: true };
-    return { ok: false, error: (error as { status?: number }).status === 422 ? 'SAME_PASSWORD' : 'FAILED' };
+    const { error } = await auth.updateUser({ password });
+    if (!error) return { ok: true, password };
+    const { status } = error as { status?: number };
+    return { ok: false, error: status === 422 ? 'SAME_PASSWORD' : status === 429 ? 'RATE_LIMITED' : 'FAILED' };
   } catch {
     return { ok: false, error: 'FAILED' };
   }

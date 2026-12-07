@@ -13,6 +13,7 @@ export interface TextFieldProps
     | 'autoCapitalize'
     | 'autoComplete'
     | 'autoCorrect'
+    | 'spellCheck'
     | 'textContentType'
     | 'returnKeyType'
     | 'onSubmitEditing'

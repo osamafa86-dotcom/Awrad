@@ -3,7 +3,7 @@ import { requestAccountDeletion } from '@awrad/supabase-client';
 import DateTimePicker from '@react-native-community/datetimepicker';
 import Constants from 'expo-constants';
 import * as Linking from 'expo-linking';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Platform, ScrollView, Text, View, type TextStyle } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -123,94 +123,107 @@ function AccountHeader({ name, group, username }: { name: string; group: string 
 }
 
 /**
- * The student's own password change. Errors use the login screen's pattern (TextField's polite alert under the last
- * field); the success note is a polite live region. The three fields clear on success only.
+ * The student's own new password (brief 2026-12-07): one field, visible by default, with no current password (many
+ * have lost the first one) and no confirmation. iOS offers no generated password (autoComplete off, textContentType
+ * none), so what is saved is what the student typed and saw. An error uses the login screen's pattern (TextField's
+ * polite alert under the field). A success shows the password that was set, large and left to right, until the
+ * student types again or leaves Settings: it lives in this component's state only and is never logged.
  */
-function PasswordSection({ email }: { email: string | null }) {
+function PasswordSection() {
   const { colors, space, type } = useTheme();
-  const [current, setCurrent] = useState('');
+  const t = ar.settings.password;
+  const min = MIN_PASSWORD_LENGTH.student;
   const [next, setNext] = useState('');
-  const [confirm, setConfirm] = useState('');
+  const [visible, setVisible] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState(false);
+  const [saved, setSaved] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
-  const edit = (set: (v: string) => void) => (text: string) => {
-    set(text);
-    setError(null);
-    setDone(false);
-  };
+  // Tabs stay mounted, so leaving Settings is a blur: the new password leaves the screen with it.
+  useFocusEffect(useCallback(() => () => setSaved(null), []));
 
   const submit = async () => {
-    if (pending || !email) return;
+    if (pending) return;
     setError(null);
-    setDone(false);
+    setSaved(null);
     setPending(true);
     try {
-      const result = await changePassword(supabase.auth, email, { current, next, confirm }, MIN_PASSWORD_LENGTH.student);
+      const result = await changePassword(supabase.auth, next, min);
       if (result.ok) {
-        setCurrent('');
         setNext('');
-        setConfirm('');
-        setDone(true);
+        setSaved(result.password);
       } else {
-        const copy = ar.settings.password.errors[result.error];
-        setError(typeof copy === 'function' ? copy(MIN_PASSWORD_LENGTH.student) : copy);
+        const copy = t.errors[result.error];
+        setError(typeof copy === 'function' ? copy(min) : copy);
       }
     } finally {
       setPending(false);
     }
   };
 
-  const secret = {
-    ltr: true,
-    secureTextEntry: true,
-    autoCapitalize: 'none',
-    autoCorrect: false,
-    returnKeyType: 'next',
-  } as const;
   return (
-    <Section title={ar.settings.password.title}>
-      <View style={{ gap: space.s16, padding: space.s16 }}>
-        <TextField
-          label={ar.settings.password.current}
-          value={current}
-          onChangeText={edit(setCurrent)}
-          autoComplete="current-password"
-          textContentType="password"
-          {...secret}
-        />
-        <TextField
-          label={ar.settings.password.next}
-          value={next}
-          onChangeText={edit(setNext)}
-          autoComplete="new-password"
-          textContentType="newPassword"
-          {...secret}
-        />
-        <TextField
-          label={ar.settings.password.confirm}
-          value={confirm}
-          onChangeText={edit(setConfirm)}
-          error={error ?? undefined}
-          autoComplete="new-password"
-          textContentType="newPassword"
-          {...secret}
-          returnKeyType="go"
-          onSubmitEditing={() => void submit()}
-        />
-        <Text
-          testID="password-saved"
-          accessibilityLiveRegion="polite"
-          style={[type.caption, { color: colors.textLink, minHeight: type.caption.lineHeight }]}
-        >
-          {done ? ar.settings.password.saved : ''}
-        </Text>
+    <Section title={t.title}>
+      <View testID="password-section" style={{ gap: space.s16, padding: space.s16 }}>
+        <View style={{ gap: space.s4 }}>
+          <TextField
+            label={t.next}
+            helper={t.helper(min)}
+            error={error ?? undefined}
+            value={next}
+            onChangeText={(text) => {
+              setNext(text);
+              setError(null);
+              setSaved(null);
+            }}
+            ltr
+            secureTextEntry={!visible}
+            autoComplete="off"
+            textContentType="none"
+            autoCapitalize="none"
+            autoCorrect={false}
+            spellCheck={false}
+            returnKeyType="go"
+            onSubmitEditing={() => void submit()}
+          />
+          <View style={{ alignItems: 'flex-start' }}>
+            <Button
+              variant="quiet"
+              size="sm"
+              fullWidth={false}
+              label={visible ? t.hide : t.show}
+              accessibilityLabel={visible ? t.hideLabel : t.showLabel}
+              pressed={visible}
+              onPress={() => setVisible((shown) => !shown)}
+            />
+          </View>
+        </View>
+        <View testID="password-saved" accessibilityLiveRegion="polite" style={{ gap: space.s4 }}>
+          {saved !== null ? (
+            <>
+              <Text style={[type.bodyMd, { color: colors.textLink }]}>{t.saved}</Text>
+              {/* Isolated left to right, at the start edge like the lines around it; a long one wraps anywhere. */}
+              <View style={{ alignItems: 'flex-start' }}>
+                <Text
+                  testID="password-saved-value"
+                  selectable
+                  style={[
+                    type.titleLg,
+                    { color: colors.textPrimary, writingDirection: 'ltr', maxWidth: '100%' },
+                    breakAnywhereOnWeb(),
+                  ]}
+                >
+                  {`\u2066${saved}\u2069`}
+                </Text>
+              </View>
+              <Text style={[type.bodySm, { color: colors.textSecondary }]}>{t.keepIt}</Text>
+            </>
+          ) : null}
+        </View>
         <Button
-          label={pending ? ar.settings.password.saving : ar.settings.password.save}
-          accessibilityLabel={ar.settings.password.save}
+          label={pending ? t.saving : t.save}
+          accessibilityLabel={t.save}
           loading={pending}
-          disabled={pending || !email}
+          disabled={pending}
           onPress={() => void submit()}
         />
       </View>
@@ -565,9 +578,7 @@ export function SettingsView() {
           />
         </Section>
 
-        <PasswordSection
-          email={session?.user.email ?? null}
-        />
+        <PasswordSection />
 
         <Section>
           <ListRow

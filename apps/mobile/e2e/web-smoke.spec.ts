@@ -5,7 +5,7 @@ import path from 'node:path';
 
 import { formatDayMonth } from '../src/lib/format';
 import { ar } from '../src/messages/ar';
-import { PREVIEW_PASSWORD, PREVIEW_SUPPORT_OPEN, PREVIEW_USERNAME, PREVIEW_WEEK_REVIEW, previewGroup, previewProfile } from '../src/preview/fixtures';
+import { PREVIEW_SUPPORT_OPEN, PREVIEW_USERNAME, PREVIEW_WEEK_REVIEW, previewGroup, previewProfile } from '../src/preview/fixtures';
 
 // Task 2.8 web smoke test, against the preview export (PREVIEW-2: fake data client, fixed "today"
 // 2026-11-26, student «أحمد محمد» with a 12-day streak). Screenshots go to e2e/screenshots (git-ignored,
@@ -455,22 +455,44 @@ test.describe('settings account header (OQ-4)', () => {
     expect(errors).toEqual([]);
   });
 
-  test('the password section has three secret fields of at least 16 px, and a short new password is refused', async ({ page }) => {
+  test('the password section has one visible field of at least 16 px with autocomplete off; it refuses a short one and shows the saved one', async ({ page }) => {
     const errors = trackErrors(page);
     await page.goto('/__preview/settings');
-    const labels = [ar.settings.password.current, ar.settings.password.next, ar.settings.password.confirm];
-    for (const label of labels) {
-      const field = page.getByLabel(label, { exact: true }).filter({ visible: true });
-      await field.scrollIntoViewIfNeeded();
-      await expect(field).toHaveAttribute('type', 'password');
-      expect(parseFloat(await field.evaluate((el) => getComputedStyle(el).fontSize)), `${label} font size`).toBeGreaterThanOrEqual(16);
-    }
+    const t = ar.settings.password;
+    const section = visibleTestId(page, 'password-section');
+    await section.scrollIntoViewIfNeeded();
+    // One input only: no current password, no confirmation.
+    await expect(section.locator('input')).toHaveCount(1);
+    await expect(page.getByLabel('كلمة المرور الحالية', { exact: true })).toHaveCount(0);
+    await expect(page.getByLabel('تأكيد كلمة المرور الجديدة', { exact: true })).toHaveCount(0);
+    const field = section.getByLabel(t.next, { exact: true });
+    await expect(field).toHaveAttribute('type', 'text');
+    await expect(field).toHaveAttribute('autocomplete', 'off');
+    expect(await field.evaluate((el) => getComputedStyle(el).direction), 'new password direction').toBe('ltr');
+    expect(parseFloat(await field.evaluate((el) => getComputedStyle(el).fontSize)), 'new password font size').toBeGreaterThanOrEqual(16);
     expect(await smallTextFields(page), 'text fields under 16 px').toEqual([]);
-    await page.getByLabel(labels[0]!, { exact: true }).filter({ visible: true }).fill(PREVIEW_PASSWORD);
-    await page.getByLabel(labels[1]!, { exact: true }).filter({ visible: true }).fill('short');
-    await page.getByLabel(labels[2]!, { exact: true }).filter({ visible: true }).fill('short');
-    await page.getByRole('button', { name: ar.settings.password.save }).filter({ visible: true }).click();
-    await expect(page.getByText(ar.settings.password.errors.TOO_SHORT(8)).filter({ visible: true })).toBeVisible();
+    await expect(section.getByText(t.helper(8), { exact: true })).toBeVisible();
+
+    // The toggle hides and shows it, as a toggle button.
+    const hide = section.getByRole('button', { name: t.hideLabel });
+    await expect(hide).toHaveAttribute('aria-pressed', 'true');
+    await hide.click();
+    await expect(field).toHaveAttribute('type', 'password');
+    await expect(section.getByRole('button', { name: t.showLabel })).toHaveAttribute('aria-pressed', 'false');
+    await section.getByRole('button', { name: t.showLabel }).click();
+    await expect(field).toHaveAttribute('type', 'text');
+
+    await field.fill('short');
+    await section.getByRole('button', { name: t.save }).click();
+    await expect(section.getByText(t.errors.TOO_SHORT(8), { exact: true })).toBeVisible();
+
+    // Arabic-Indic digits and the spaces around them: the note shows what was set.
+    await field.fill(' ١٢٣٤-abcd ');
+    await section.getByRole('button', { name: t.save }).click();
+    await expect(section.getByText(t.saved, { exact: true })).toBeVisible();
+    await expect(visibleTestId(page, 'password-saved-value')).toHaveText('\u20661234-abcd\u2069');
+    await expect(section.getByText(t.keepIt, { exact: true })).toBeVisible();
+    await expect(field).toHaveValue('');
     await expectNoHorizontalOverflow(page);
     expect(errors).toEqual([]);
   });
