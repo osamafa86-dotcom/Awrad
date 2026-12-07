@@ -466,7 +466,8 @@ test.describe('settings account header (OQ-4)', () => {
     await expect(page.getByLabel('كلمة المرور الحالية', { exact: true })).toHaveCount(0);
     await expect(page.getByLabel('تأكيد كلمة المرور الجديدة', { exact: true })).toHaveCount(0);
     const field = section.getByLabel(t.next, { exact: true });
-    await expect(field).toHaveAttribute('type', 'text');
+    // Visible by default (RN-web leaves out `type` for a plain text input).
+    await expect(field).not.toHaveAttribute('type', 'password');
     await expect(field).toHaveAttribute('autocomplete', 'off');
     expect(await field.evaluate((el) => getComputedStyle(el).direction), 'new password direction').toBe('ltr');
     expect(parseFloat(await field.evaluate((el) => getComputedStyle(el).fontSize)), 'new password font size').toBeGreaterThanOrEqual(16);
@@ -480,7 +481,7 @@ test.describe('settings account header (OQ-4)', () => {
     await expect(field).toHaveAttribute('type', 'password');
     await expect(section.getByRole('button', { name: t.showLabel })).toHaveAttribute('aria-pressed', 'false');
     await section.getByRole('button', { name: t.showLabel }).click();
-    await expect(field).toHaveAttribute('type', 'text');
+    await expect(field).not.toHaveAttribute('type', 'password');
 
     await field.fill('short');
     await section.getByRole('button', { name: t.save }).click();
