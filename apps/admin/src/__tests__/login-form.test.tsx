@@ -34,16 +34,20 @@ describe('LoginForm', () => {
     expect(screen.queryByText(/البريد/)).toBeNull();
   });
 
-  it('shows and hides the password with a labelled toggle', async () => {
+  it('shows and hides the password with a toggle: one accessible name, and the pressed state says it shows', async () => {
     render(<LoginForm next={null} />);
     const password = screen.getByLabelText('كلمة المرور');
-    const toggle = screen.getByRole('button', { name: 'إظهار كلمة المرور' });
-    expect(toggle).toHaveAttribute('aria-pressed', 'false');
-    await userEvent.click(toggle);
+    const toggle = () => screen.getByRole('button', { name: 'إظهار كلمة المرور' });
+    expect(toggle()).toHaveAttribute('aria-pressed', 'false');
+    expect(toggle()).toHaveTextContent('إظهار كلمة المرور');
+    await userEvent.click(toggle());
     expect(password).toHaveAttribute('type', 'text');
-    expect(screen.getByRole('button', { name: 'إخفاء كلمة المرور' })).toHaveAttribute('aria-pressed', 'true');
-    await userEvent.click(screen.getByRole('button', { name: 'إخفاء كلمة المرور' }));
+    expect(toggle()).toHaveAttribute('aria-pressed', 'true');
+    expect(toggle()).toHaveTextContent('إخفاء كلمة المرور');
+    expect(screen.queryByRole('button', { name: 'إخفاء كلمة المرور' })).toBeNull();
+    await userEvent.click(toggle());
     expect(password).toHaveAttribute('type', 'password');
+    expect(toggle()).toHaveAttribute('aria-pressed', 'false');
   });
 
   it('sends the typed fields and next, shows the exact INVALID copy, and keeps what was typed', async () => {

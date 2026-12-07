@@ -45,9 +45,13 @@ test.describe('signed out', () => {
     await expect(password).toHaveAttribute('type', 'password');
     await expect(password).toHaveAttribute('autocomplete', 'current-password');
     await password.fill('secret-pass');
-    await page.getByRole('button', { name: 'إظهار كلمة المرور' }).click();
+    // One accessible name; aria-pressed says whether the password shows.
+    const toggle = page.getByRole('button', { name: 'إظهار كلمة المرور' });
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    await toggle.click();
     await expect(password).toHaveAttribute('type', 'text');
-    await page.getByRole('button', { name: 'إخفاء كلمة المرور' }).click();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    await toggle.click();
     await expect(password).toHaveAttribute('type', 'password');
     await expect(page.getByRole('button', { name: 'دخول', exact: true })).toBeVisible();
     await expect(main.getByText('نسيت كلمة المرور؟ اطلب من مدير اللوحة إعادة تعيينها.')).toBeVisible();

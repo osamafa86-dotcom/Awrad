@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 
 import Login from '../app/(auth)/login';
 import { ar } from '../src/messages/ar';
@@ -58,10 +58,17 @@ describe('login screen', () => {
     expect(field().props.autoComplete).toBe('current-password');
     expect(field().props.textContentType).toBe('password');
     expect(JSON.stringify(field().props.style)).toContain('"writingDirection":"ltr"');
-    await fireEvent.press(screen.getByRole('button', { name: ar.auth.showPassword }));
+    // One accessible name throughout; the state says whether the password shows. The visible text names the action.
+    const toggle = () => screen.getByRole('button', { name: ar.auth.showPassword });
+    expect(toggle().props.accessibilityState).toMatchObject({ checked: false });
+    expect(within(toggle()).getByText(ar.auth.showPassword)).toBeTruthy();
+    await fireEvent.press(toggle());
     expect(field().props.secureTextEntry).toBe(false);
-    await fireEvent.press(screen.getByRole('button', { name: ar.auth.hidePassword }));
+    expect(toggle().props.accessibilityState).toMatchObject({ checked: true });
+    expect(within(toggle()).getByText(ar.auth.hidePassword)).toBeTruthy();
+    await fireEvent.press(toggle());
     expect(field().props.secureTextEntry).toBe(true);
+    expect(toggle().props.accessibilityState).toMatchObject({ checked: false });
   });
 
   it('signs in with the typed username and password and leaves navigation to the session guard', async () => {

@@ -78,6 +78,8 @@ export function LoginForm({ next }: { next: string | null }) {
               size="md"
               className="px-8"
               aria-controls="password"
+              // One accessible name; aria-pressed says whether the password shows (the visible text names the action).
+              aria-label={ar.auth.showPassword}
               aria-pressed={reveal}
               onClick={() => setReveal((shown) => !shown)}
             >

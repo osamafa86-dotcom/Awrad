@@ -80,6 +80,9 @@ export default function Login() {
             size="sm"
             fullWidth={false}
             label={reveal ? ar.auth.hidePassword : ar.auth.showPassword}
+            // One accessible name; the pressed state says whether the password shows (the visible text names the action).
+            accessibilityLabel={ar.auth.showPassword}
+            pressed={reveal}
             onPress={() => setReveal((v) => !v)}
           />
         </View>

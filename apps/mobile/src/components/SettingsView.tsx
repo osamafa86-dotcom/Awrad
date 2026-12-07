@@ -196,7 +196,8 @@ function PasswordSection() {
               size="sm"
               fullWidth={false}
               label={visible ? t.hide : t.show}
-              accessibilityLabel={visible ? t.hideLabel : t.showLabel}
+              // One accessible name; the pressed state says the password shows (the visible word names the action).
+              accessibilityLabel={t.showLabel}
               pressed={visible}
               onPress={() => setVisible((shown) => !shown)}
             />

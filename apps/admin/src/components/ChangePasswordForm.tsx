@@ -95,6 +95,8 @@ export function ChangePasswordForm({ username }: { username: string | null }) {
                     size="md"
                     className="px-8"
                     aria-controls="password-next"
+                    // One accessible name; aria-pressed says whether it shows (the visible text names the action).
+                    aria-label={ar.auth.showPassword}
                     aria-pressed={reveal}
                     onClick={() => setReveal((shown) => !shown)}
                   >

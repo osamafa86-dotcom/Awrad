@@ -313,11 +313,10 @@ export const ar = {
       title: 'كلمة المرور',
       next: 'كلمة المرور الجديدة',
       helper: (min: number) => `${charsOrDigits(min)} على الأقل. اختر كلمةً تتذكّرها.`,
-      /** The toggle beside the field: its visible word, and its accessible name. */
+      /** The toggle under the field: its visible word (the action), and its one accessible name (with a pressed state). */
       show: 'إظهار',
       hide: 'إخفاء',
       showLabel: 'إظهار كلمة المرور',
-      hideLabel: 'إخفاء كلمة المرور',
       save: 'حفظ كلمة المرور',
       saving: 'جارٍ الحفظ…',
       /** Followed by the new password, then `keepIt`. */

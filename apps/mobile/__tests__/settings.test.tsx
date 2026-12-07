@@ -634,20 +634,20 @@ describe('settings — change password', () => {
     expect(screen.getAllByLabelText(NEXT)).toHaveLength(1);
   });
 
-  test('the quiet toggle hides and shows the password, naming its action and carrying its state', async () => {
+  test('the quiet toggle keeps one accessible name and carries the state; its visible word names the action', async () => {
     await renderSettings();
     // Native has no pressed state: the toggle reads as checked while the password shows (aria-pressed on web).
-    const hide = screen.getByRole('button', { name: HIDE });
-    expect(within(hide).getByText('إخفاء')).toBeTruthy();
-    expect(hide.props.accessibilityState).toMatchObject({ checked: true });
-    await fireEvent.press(hide);
+    const toggle = () => screen.getByRole('button', { name: SHOW });
+    expect(screen.queryByRole('button', { name: HIDE })).toBeNull();
+    expect(toggle().props.accessibilityState).toMatchObject({ checked: true });
+    expect(within(toggle()).getByText('إخفاء')).toBeTruthy();
+    await fireEvent.press(toggle());
     expect(field().props.secureTextEntry).toBe(true);
-    const show = screen.getByRole('button', { name: SHOW });
-    expect(within(show).getByText('إظهار')).toBeTruthy();
-    expect(show.props.accessibilityState).toMatchObject({ checked: false });
-    await fireEvent.press(show);
+    expect(toggle().props.accessibilityState).toMatchObject({ checked: false });
+    expect(within(toggle()).getByText('إظهار')).toBeTruthy();
+    await fireEvent.press(toggle());
     expect(field().props.secureTextEntry).toBe(false);
-    expect(screen.getByRole('button', { name: HIDE }).props.accessibilityState).toMatchObject({ checked: true });
+    expect(toggle().props.accessibilityState).toMatchObject({ checked: true });
   });
 
   test('empty, or short once trimmed, shows the exact TOO_SHORT copy and makes no request', async () => {

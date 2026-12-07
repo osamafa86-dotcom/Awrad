@@ -129,8 +129,11 @@ test.describe('login', () => {
     const password = page.getByLabel(ar.auth.passwordLabel, { exact: true }).filter({ visible: true });
     await expect(username).toBeVisible();
     await expect(password).toHaveAttribute('type', 'password');
-    await page.getByRole('button', { name: ar.auth.showPassword }).filter({ visible: true }).click();
+    const toggle = page.getByRole('button', { name: ar.auth.showPassword }).filter({ visible: true });
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    await toggle.click();
     await expect(password).not.toHaveAttribute('type', 'password');
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
     await username.fill(PREVIEW_USERNAME);
     await password.fill('not-the-password');
     await page.getByRole('button', { name: ar.auth.signIn }).filter({ visible: true }).click();
@@ -480,13 +483,15 @@ test.describe('settings account header (OQ-4)', () => {
     expect(await smallTextFields(page), 'text fields under 16 px').toEqual([]);
     await expect(section.getByText(t.helper(8), { exact: true })).toBeVisible();
 
-    // The toggle hides and shows it, as a toggle button.
-    const hide = section.getByRole('button', { name: t.hideLabel });
-    await expect(hide).toHaveAttribute('aria-pressed', 'true');
-    await hide.click();
+    // The toggle hides and shows it: one accessible name, aria-pressed says the password shows.
+    const toggle = section.getByRole('button', { name: t.showLabel });
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    await expect(toggle).toHaveText(t.hide);
+    await toggle.click();
     await expect(field).toHaveAttribute('type', 'password');
-    await expect(section.getByRole('button', { name: t.showLabel })).toHaveAttribute('aria-pressed', 'false');
-    await section.getByRole('button', { name: t.showLabel }).click();
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    await expect(toggle).toHaveText(t.show);
+    await toggle.click();
     await expect(field).not.toHaveAttribute('type', 'password');
 
     await field.fill('short');

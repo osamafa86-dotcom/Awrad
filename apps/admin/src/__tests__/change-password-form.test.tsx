@@ -38,17 +38,18 @@ describe('ChangePasswordForm', () => {
     expect(screen.getAllByRole('button').at(-1)).toHaveAccessibleName(SAVE);
   });
 
-  it('a toggle shows and hides the new password, with its state', async () => {
+  it('a toggle shows and hides the new password: one accessible name, and the pressed state says it shows', async () => {
     render(<ChangePasswordForm username="sup1" />);
-    const show = screen.getByRole('button', { name: 'إظهار كلمة المرور' });
-    expect(show).toHaveAttribute('aria-pressed', 'false');
-    expect(show).toHaveAttribute('aria-controls', 'password-next');
-    await userEvent.click(show);
+    const toggle = () => screen.getByRole('button', { name: 'إظهار كلمة المرور' });
+    expect(toggle()).toHaveAttribute('aria-pressed', 'false');
+    expect(toggle()).toHaveAttribute('aria-controls', 'password-next');
+    await userEvent.click(toggle());
     expect(screen.getByLabelText(NEXT)).toHaveAttribute('type', 'text');
     expect(screen.getByLabelText(CONFIRM)).toHaveAttribute('type', 'password');
-    const hide = screen.getByRole('button', { name: 'إخفاء كلمة المرور' });
-    expect(hide).toHaveAttribute('aria-pressed', 'true');
-    await userEvent.click(hide);
+    expect(toggle()).toHaveAttribute('aria-pressed', 'true');
+    expect(toggle()).toHaveTextContent('إخفاء كلمة المرور');
+    expect(screen.queryByRole('button', { name: 'إخفاء كلمة المرور' })).toBeNull();
+    await userEvent.click(toggle());
     expect(screen.getByLabelText(NEXT)).toHaveAttribute('type', 'password');
   });
 
