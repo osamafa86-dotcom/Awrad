@@ -1,5 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 
+import { StyleSheet } from 'react-native';
+
 import Login from '../app/(auth)/login';
 import { ar } from '../src/messages/ar';
 
@@ -58,17 +60,23 @@ describe('login screen', () => {
     expect(field().props.autoComplete).toBe('current-password');
     expect(field().props.textContentType).toBe('password');
     expect(JSON.stringify(field().props.style)).toContain('"writingDirection":"ltr"');
-    // One accessible name throughout; the state says whether the password shows. The visible text names the action.
-    const toggle = () => screen.getByRole('button', { name: ar.auth.showPassword });
+    // A toggle button: a constant label «إظهار» inside the constant name «إظهار كلمة المرور» (WCAG 2.5.3); the
+    // checked state, also drawn as a tint, says the password shows.
+    const toggle = () => screen.getByRole('button', { name: 'إظهار كلمة المرور' });
+    const tint = () => StyleSheet.flatten(toggle().props.style).backgroundColor;
     expect(toggle().props.accessibilityState).toMatchObject({ checked: false });
-    expect(within(toggle()).getByText(ar.auth.showPassword)).toBeTruthy();
+    expect(within(toggle()).getByText('إظهار')).toBeTruthy();
+    expect(tint()).toBe('transparent');
     await fireEvent.press(toggle());
     expect(field().props.secureTextEntry).toBe(false);
     expect(toggle().props.accessibilityState).toMatchObject({ checked: true });
-    expect(within(toggle()).getByText(ar.auth.hidePassword)).toBeTruthy();
+    expect(within(toggle()).getByText('إظهار')).toBeTruthy();
+    expect(tint()).not.toBe('transparent');
+    expect(screen.queryByText(/إخفاء/)).toBeNull();
     await fireEvent.press(toggle());
     expect(field().props.secureTextEntry).toBe(true);
     expect(toggle().props.accessibilityState).toMatchObject({ checked: false });
+    expect(tint()).toBe('transparent');
   });
 
   it('signs in with the typed username and password and leaves navigation to the session guard', async () => {

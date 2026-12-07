@@ -38,13 +38,16 @@ describe('LoginForm', () => {
     render(<LoginForm next={null} />);
     const password = screen.getByLabelText('كلمة المرور');
     const toggle = () => screen.getByRole('button', { name: 'إظهار كلمة المرور' });
+    // A toggle button: the constant label «إظهار» sits inside the constant name (WCAG 2.5.3); aria-pressed (drawn as a
+    // tint) says the password shows.
     expect(toggle()).toHaveAttribute('aria-pressed', 'false');
-    expect(toggle()).toHaveTextContent('إظهار كلمة المرور');
+    expect(toggle()).toHaveTextContent(/^إظهار$/);
+    expect(toggle().className).toContain('aria-pressed:bg-action-tint');
     await userEvent.click(toggle());
     expect(password).toHaveAttribute('type', 'text');
     expect(toggle()).toHaveAttribute('aria-pressed', 'true');
-    expect(toggle()).toHaveTextContent('إخفاء كلمة المرور');
-    expect(screen.queryByRole('button', { name: 'إخفاء كلمة المرور' })).toBeNull();
+    expect(toggle()).toHaveTextContent(/^إظهار$/);
+    expect(screen.queryByText(/إخفاء/)).toBeNull();
     await userEvent.click(toggle());
     expect(password).toHaveAttribute('type', 'password');
     expect(toggle()).toHaveAttribute('aria-pressed', 'false');

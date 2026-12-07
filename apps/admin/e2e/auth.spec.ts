@@ -45,12 +45,14 @@ test.describe('signed out', () => {
     await expect(password).toHaveAttribute('type', 'password');
     await expect(password).toHaveAttribute('autocomplete', 'current-password');
     await password.fill('secret-pass');
-    // One accessible name; aria-pressed says whether the password shows.
+    // A toggle button: constant label «إظهار», constant name; aria-pressed says whether the password shows.
     const toggle = page.getByRole('button', { name: 'إظهار كلمة المرور' });
     await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    await expect(toggle).toHaveText('إظهار');
     await toggle.click();
     await expect(password).toHaveAttribute('type', 'text');
     await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    await expect(toggle).toHaveText('إظهار');
     await toggle.click();
     await expect(password).toHaveAttribute('type', 'password');
     await expect(page.getByRole('button', { name: 'دخول', exact: true })).toBeVisible();

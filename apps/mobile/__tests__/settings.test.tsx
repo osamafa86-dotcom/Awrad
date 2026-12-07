@@ -634,17 +634,21 @@ describe('settings — change password', () => {
     expect(screen.getAllByLabelText(NEXT)).toHaveLength(1);
   });
 
-  test('the quiet toggle keeps one accessible name and carries the state; its visible word names the action', async () => {
+  test('the quiet toggle: a constant label «إظهار» in a constant name, the state checked (and tinted) while it shows', async () => {
     await renderSettings();
     // Native has no pressed state: the toggle reads as checked while the password shows (aria-pressed on web).
     const toggle = () => screen.getByRole('button', { name: SHOW });
+    const tint = () => StyleSheet.flatten(toggle().props.style).backgroundColor;
     expect(screen.queryByRole('button', { name: HIDE })).toBeNull();
     expect(toggle().props.accessibilityState).toMatchObject({ checked: true });
-    expect(within(toggle()).getByText('إخفاء')).toBeTruthy();
+    expect(within(toggle()).getByText('إظهار')).toBeTruthy();
+    expect(tint()).not.toBe('transparent');
     await fireEvent.press(toggle());
     expect(field().props.secureTextEntry).toBe(true);
     expect(toggle().props.accessibilityState).toMatchObject({ checked: false });
     expect(within(toggle()).getByText('إظهار')).toBeTruthy();
+    expect(tint()).toBe('transparent');
+    expect(within(screen.getByTestId('password-section')).queryByText('إخفاء')).toBeNull();
     await fireEvent.press(toggle());
     expect(field().props.secureTextEntry).toBe(false);
     expect(toggle().props.accessibilityState).toMatchObject({ checked: true });

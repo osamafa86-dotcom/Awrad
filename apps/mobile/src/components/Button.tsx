@@ -53,28 +53,33 @@ export function Button({
   // Small buttons are visually 36 tall; hitSlop brings the touch target to 44.
   const slop = Math.max(0, (MIN_TOUCH - height) / 2);
 
-  const palette = (pressed: boolean) => {
+  const palette = (touched: boolean) => {
     if (inactive && variant === 'primary') {
       return { bg: colors.bgSunken, fg: colors.textTertiary, border: colors.bgSunken };
     }
     switch (variant) {
       case 'primary':
         return {
-          bg: pressed ? colors.actionPrimaryPressed : colors.actionPrimary,
+          bg: touched ? colors.actionPrimaryPressed : colors.actionPrimary,
           fg: colors.textOnPrimary,
-          border: pressed ? colors.actionPrimaryPressed : colors.actionPrimary,
+          border: touched ? colors.actionPrimaryPressed : colors.actionPrimary,
         };
       case 'secondary':
         return {
-          bg: pressed ? colors.actionPrimaryTint : colors.bgSurface,
+          bg: touched ? colors.actionPrimaryTint : colors.bgSurface,
           fg: colors.textLink,
           border: colors.borderInput,
         };
       case 'quiet':
-        return { bg: pressed ? colors.actionPrimaryTint : 'transparent', fg: colors.textLink, border: 'transparent' };
+        // A toggle that is on keeps the tint it takes on touch, so its state shows without changing its label.
+        return {
+          bg: touched || pressed === true ? colors.actionPrimaryTint : 'transparent',
+          fg: colors.textLink,
+          border: 'transparent',
+        };
       case 'danger':
         return {
-          bg: pressed ? colors.statusNotdoneTint : colors.bgSurface,
+          bg: touched ? colors.statusNotdoneTint : colors.bgSurface,
           fg: colors.statusNotdone,
           border: colors.statusNotdone,
         };

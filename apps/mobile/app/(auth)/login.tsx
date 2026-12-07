@@ -79,8 +79,8 @@ export default function Login() {
             variant="quiet"
             size="sm"
             fullWidth={false}
-            label={reveal ? ar.auth.hidePassword : ar.auth.showPassword}
-            // One accessible name; the pressed state says whether the password shows (the visible text names the action).
+            // A toggle button: a constant label inside a constant name (WCAG 2.5.3); the pressed state says it shows.
+            label={ar.auth.show}
             accessibilityLabel={ar.auth.showPassword}
             pressed={reveal}
             onPress={() => setReveal((v) => !v)}

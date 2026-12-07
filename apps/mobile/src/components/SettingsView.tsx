@@ -195,8 +195,8 @@ function PasswordSection() {
               variant="quiet"
               size="sm"
               fullWidth={false}
-              label={visible ? t.hide : t.show}
-              // One accessible name; the pressed state says the password shows (the visible word names the action).
+              // A toggle button: a constant label inside a constant name (WCAG 2.5.3); the pressed state says it shows.
+              label={t.show}
               accessibilityLabel={t.showLabel}
               pressed={visible}
               onPress={() => setVisible((shown) => !shown)}

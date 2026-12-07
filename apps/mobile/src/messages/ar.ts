@@ -95,8 +95,9 @@ export const ar = {
     loginSubtitle: 'اكتب اسم المستخدم وكلمة المرور اللذين أعطاك إياهما مشرفك.',
     usernameLabel: 'اسم المستخدم',
     passwordLabel: 'كلمة المرور',
+    /** The password toggle: its constant name, and its constant visible label (a pressed state says it shows). */
     showPassword: 'إظهار كلمة المرور',
-    hidePassword: 'إخفاء كلمة المرور',
+    show: 'إظهار',
     signIn: 'تسجيل الدخول',
     signingIn: 'جارٍ الدخول…',
     forgot: 'نسيت كلمة المرور؟ تواصل مع مشرفك',
@@ -313,9 +314,8 @@ export const ar = {
       title: 'كلمة المرور',
       next: 'كلمة المرور الجديدة',
       helper: (min: number) => `${charsOrDigits(min)} على الأقل. اختر كلمةً تتذكّرها.`,
-      /** The toggle under the field: its visible word (the action), and its one accessible name (with a pressed state). */
+      /** The toggle under the field: its constant visible label, inside its constant name (a pressed state says it shows). */
       show: 'إظهار',
-      hide: 'إخفاء',
       showLabel: 'إظهار كلمة المرور',
       save: 'حفظ كلمة المرور',
       saving: 'جارٍ الحفظ…',

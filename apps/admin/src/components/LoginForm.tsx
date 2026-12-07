@@ -76,14 +76,14 @@ export function LoginForm({ next }: { next: string | null }) {
               type="button"
               variant="quiet"
               size="md"
-              className="px-8"
+              className="px-8 aria-pressed:bg-action-tint"
               aria-controls="password"
-              // One accessible name; aria-pressed says whether the password shows (the visible text names the action).
+              // A toggle button: a constant label inside a constant name (WCAG 2.5.3); aria-pressed (tinted) says it shows.
               aria-label={ar.auth.showPassword}
               aria-pressed={reveal}
               onClick={() => setReveal((shown) => !shown)}
             >
-              {reveal ? ar.auth.hidePassword : ar.auth.showPassword}
+              {ar.auth.show}
             </Button>
           </div>
           {error ? (

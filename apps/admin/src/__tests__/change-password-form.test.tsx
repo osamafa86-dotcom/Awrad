@@ -43,12 +43,14 @@ describe('ChangePasswordForm', () => {
     const toggle = () => screen.getByRole('button', { name: 'إظهار كلمة المرور' });
     expect(toggle()).toHaveAttribute('aria-pressed', 'false');
     expect(toggle()).toHaveAttribute('aria-controls', 'password-next');
+    expect(toggle()).toHaveTextContent(/^إظهار$/);
+    expect(toggle().className).toContain('aria-pressed:bg-action-tint');
     await userEvent.click(toggle());
     expect(screen.getByLabelText(NEXT)).toHaveAttribute('type', 'text');
     expect(screen.getByLabelText(CONFIRM)).toHaveAttribute('type', 'password');
     expect(toggle()).toHaveAttribute('aria-pressed', 'true');
-    expect(toggle()).toHaveTextContent('إخفاء كلمة المرور');
-    expect(screen.queryByRole('button', { name: 'إخفاء كلمة المرور' })).toBeNull();
+    expect(toggle()).toHaveTextContent(/^إظهار$/);
+    expect(screen.queryByText(/إخفاء/)).toBeNull();
     await userEvent.click(toggle());
     expect(screen.getByLabelText(NEXT)).toHaveAttribute('type', 'password');
   });

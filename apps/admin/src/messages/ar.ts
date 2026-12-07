@@ -77,8 +77,9 @@ export const ar = {
     loginSubtitle: 'اكتب اسم المستخدم وكلمة المرور اللذين أعطاك إياهما مشرفك.',
     usernameLabel: 'اسم المستخدم',
     passwordLabel: 'كلمة المرور',
+    /** The password toggle: its constant name, and its constant visible label (aria-pressed says it shows). */
     showPassword: 'إظهار كلمة المرور',
-    hidePassword: 'إخفاء كلمة المرور',
+    show: 'إظهار',
     /** The sign-in button (spec §7.4). */
     signIn: 'دخول',
     signingIn: 'جارٍ الدخول…',
