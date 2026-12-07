@@ -3,6 +3,7 @@ import {
   accountKind,
   generatePassword,
   isValidUsername,
+  normalizePassword,
   normalizeUsername,
   suggestUsername,
   usernameToEmail,
@@ -17,6 +18,21 @@ describe('normalizeUsername', () => {
     ['ａｎａｓ１２', 'anas12'],
   ])('normalizeUsername(%j) = %j', (input, expected) => {
     expect(normalizeUsername(input)).toBe(expected);
+  });
+});
+
+describe('normalizePassword', () => {
+  test.each([
+    ['  ab١٢٣cd ', 'ab123cd'],
+    ['۱۲۳۴', '1234'],
+    ['Ab-C', 'Ab-C'],
+    ['', ''],
+  ])('normalizePassword(%j) = %j', (input, expected) => {
+    expect(normalizePassword(input)).toBe(expected);
+  });
+
+  test('changes nothing else: no NFKC, no case folding, inner spaces kept', () => {
+    expect(normalizePassword('Ａb c')).toBe('Ａb c');
   });
 });
 

@@ -53,6 +53,15 @@ export function normalizeUsername(input: string): string {
   return asciiDigits(input.trim().normalize('NFKC').toLowerCase());
 }
 
+/**
+ * What is sent as a password: trimmed, with Arabic-Indic digits as ASCII, so a password typed on the Arabic keyboard
+ * (١٢٣) matches the same one typed on the Latin keyboard (123). Nothing else changes: no NFKC, no case folding
+ * (passwords are case-sensitive).
+ */
+export function normalizePassword(input: string): string {
+  return asciiDigits(input.trim());
+}
+
 /** On an already-normalized value. */
 export function isValidUsername(username: string): boolean {
   return USERNAME_PATTERN.test(username);
