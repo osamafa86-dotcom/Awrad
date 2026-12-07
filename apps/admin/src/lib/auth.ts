@@ -32,10 +32,10 @@ export function classifyAuthError(error: AuthFailure): AuthErrorCode {
 
 /**
  * The password grant for a typed password, at sign-in and for the current password on /account. It sends the password
- * normalized (trimmed, Arabic-Indic digits as ASCII). A password saved with Arabic digits before passwords were
- * normalized only matches as typed: when the normalized one is refused as INVALID and the typed one had Arabic digits,
- * it is tried once more, trimmed only. Otherwise there is one request. Accepted cost: a wrong password with Arabic
- * digits counts twice toward the 10-attempt lock.
+ * normalized (invisible formatting characters dropped, trimmed, Arabic-Indic digits as ASCII). A password saved with
+ * Arabic digits (or a pasted invisible character) before passwords were normalized only matches as typed: when the
+ * normalized one is refused as INVALID and normalizing changed more than the trim, it is tried once more, trimmed only.
+ * Otherwise there is one request. Accepted cost: such a wrong password counts twice toward the 10-attempt lock.
  */
 export async function passwordGrant(
   auth: Pick<SupabaseClient['auth'], 'signInWithPassword'>,

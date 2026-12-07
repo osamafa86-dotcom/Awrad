@@ -7,13 +7,13 @@ type Failure = { name?: string; status?: number };
 
 /**
  * Username + password sign-in through GoTrue's password grant. The typed username is normalized and mapped to the
- * account's internal address; the password is normalized (trimmed — a paste from a chat adds whitespace — with
- * Arabic-Indic digits as ASCII). Every 4xx but 429 reads as a wrong password: a hook rejection for a locked account
- * must look the same, whatever status GoTrue gives it.
+ * account's internal address; the password is normalized (invisible formatting characters dropped, trimmed — a paste
+ * from a chat adds whitespace — with Arabic-Indic digits as ASCII). Every 4xx but 429 reads as a wrong password: a hook
+ * rejection for a locked account must look the same, whatever status GoTrue gives it.
  *
- * A password saved with Arabic digits before passwords were normalized only matches as typed: when the normalized one
- * is refused as INVALID and the typed one had Arabic digits, it is tried once more, trimmed only. Accepted cost: a wrong
- * password with Arabic digits counts twice toward the 10-attempt lock.
+ * A password saved with Arabic digits (or a pasted invisible character) before passwords were normalized only matches
+ * as typed: when the normalized one is refused as INVALID and normalizing changed more than the trim, it is tried once
+ * more, trimmed only. Accepted cost: such a wrong password counts twice toward the 10-attempt lock.
  */
 export async function signIn(
   client: Pick<SupabaseClient['auth'], 'signInWithPassword'>,

@@ -104,6 +104,12 @@ describe('signIn', () => {
       expect(signInWithPassword).toHaveBeenCalledTimes(1);
     });
 
+    it('drops the invisible isolates a copied password carries', async () => {
+      const { client, signInWithPassword } = sequence({ data: {}, error: null });
+      await expect(signIn(client, '\u2066anas.t\u2069', '\u2066rk47-mz29\u2069')).resolves.toEqual({ ok: true });
+      expect(signInWithPassword).toHaveBeenCalledWith({ email: 'anas.t@users.awrad.local', password: 'rk47-mz29' });
+    });
+
     it('429 on the first request is RATE_LIMITED, with no retry', async () => {
       const { client, signInWithPassword } = sequence(failure(429), { data: {}, error: null });
       await expect(signIn(client, 'anas.t', typed)).resolves.toEqual({ ok: false, error: 'RATE_LIMITED' });

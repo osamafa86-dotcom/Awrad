@@ -48,18 +48,29 @@ function asciiDigits(input: string): string {
   });
 }
 
-/** Trim, NFKC, lowercase, then map Arabic digits to ASCII. Does not validate. */
+/**
+ * Invisible formatting characters: zero-width and directional marks (U+200B–U+200F), embeddings and overrides
+ * (U+202A–U+202E), word joiner, invisible operators and isolates (U+2060–U+2069), and the BOM (U+FEFF). Nobody types
+ * them on purpose; a copy from a chat or a screen often carries them.
+ */
+const INVISIBLE = /[\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufeff]/g;
+
+function dropInvisible(input: string): string {
+  return input.replace(INVISIBLE, '');
+}
+
+/** Drop invisible formatting characters, trim, NFKC, lowercase, then map Arabic digits to ASCII. Does not validate. */
 export function normalizeUsername(input: string): string {
-  return asciiDigits(input.trim().normalize('NFKC').toLowerCase());
+  return asciiDigits(dropInvisible(input).trim().normalize('NFKC').toLowerCase());
 }
 
 /**
- * What is sent as a password: trimmed, with Arabic-Indic digits as ASCII, so a password typed on the Arabic keyboard
- * (١٢٣) matches the same one typed on the Latin keyboard (123). Nothing else changes: no NFKC, no case folding
- * (passwords are case-sensitive).
+ * What is sent as a password: without invisible formatting characters (a pasted copy carries them), trimmed, with
+ * Arabic-Indic digits as ASCII, so a password typed on the Arabic keyboard (١٢٣) matches the same one typed on the
+ * Latin keyboard (123). Nothing else changes: no NFKC, no case folding (passwords are case-sensitive).
  */
 export function normalizePassword(input: string): string {
-  return asciiDigits(input.trim());
+  return asciiDigits(dropInvisible(input).trim());
 }
 
 /** On an already-normalized value. */

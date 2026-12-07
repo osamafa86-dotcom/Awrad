@@ -16,6 +16,7 @@ describe('normalizeUsername', () => {
     ['ANAS۳', 'anas3'],
     ['Ａnas', 'anas'],
     ['ａｎａｓ１２', 'anas12'],
+    ['\u2066anas.t\u2069', 'anas.t'],
   ])('normalizeUsername(%j) = %j', (input, expected) => {
     expect(normalizeUsername(input)).toBe(expected);
   });
@@ -27,12 +28,26 @@ describe('normalizePassword', () => {
     ['۱۲۳۴', '1234'],
     ['Ab-C', 'Ab-C'],
     ['', ''],
+    ['\u20661234-abcd\u2069', '1234-abcd'],
+    ['\u200fab12\u200e', 'ab12'],
   ])('normalizePassword(%j) = %j', (input, expected) => {
     expect(normalizePassword(input)).toBe(expected);
   });
 
   test('changes nothing else: no NFKC, no case folding, inner spaces kept', () => {
     expect(normalizePassword('Ａb c')).toBe('Ａb c');
+  });
+
+  test('drops every invisible formatting character a copy can carry, wherever it sits', () => {
+    const invisible = ['\u200b', '\u200c', '\u200d', '\u200e', '\u200f', '\u202a', '\u202b', '\u202c', '\u202d',
+      '\u202e', '\u2060', '\u2061', '\u2062', '\u2063', '\u2064', '\u2065', '\u2066', '\u2067', '\u2068', '\u2069',
+      '\ufeff'];
+    for (const c of invisible) {
+      expect(normalizePassword(`${c} rk47${c}-mz29 ${c}`)).toBe('rk47-mz29');
+      expect(normalizeUsername(`${c}Anas${c}.t ${c}`)).toBe('anas.t');
+    }
+    // Neighbours of those ranges are kept: U+200A (hair space, inner), U+2070 (superscript zero).
+    expect(normalizePassword('a\u200ab\u2070')).toBe('a\u200ab\u2070');
   });
 });
 
