@@ -23,7 +23,7 @@
 | `check-env.sh` | فحصٌ بلا Docker (يشغّله CI): يملأ compose بملفّي بيئة (التجريبية ونموذج إنتاج) ويقيس الأسماء البديلة والمسارات والروابط، ويفشل باسم المتغيّر إن غاب اسم نطاق. `--render <compose> <env>` يطبع الملف مملوءًا |
 | `Dockerfile.admin` | ثلاث مراحل: `workspace` (المستودع وتبعيّاته — فيه يجري تصدير Expo)، `build` (`next build` بـ `output: 'standalone'`)، `admin` (الخادم وحده، مستخدم `node`) |
 | `migrate.sh` | `supabase/migrations/*.sql` بالترتيب ثمّ `supabase/seed.sql` مرّة، كـ `postgres`، مع التتبّع في `ops.schema_migrations`، ثمّ `NOTIFY pgrst` |
-| `web-build.sh` | `expo export -p web` (بالمسار الفرعي `/app` من `apps/mobile/app.json` وحده، ويرفض تصديرًا لا يحمّل `/app/_expo/static`) ثمّ نسخٌ إلى `releases/<id>` وتبديل الرابط `current` ذرّيًّا |
+| `web-build.sh` | `expo export -p web` (بالمسار الفرعي `/app` من `apps/mobile/app.json` وحده، ويرفض تصديرًا لا يحمّل `/app/_expo/static` أو يسمّي `/_expo` على الجذر) ثمّ نسخٌ إلى `releases/<id>` وتبديل الرابط `current` ذرّيًّا؛ يُبقي الجديد والذي كان حيًّا قبله |
 | `functions-main/index.ts` | موجّه Edge Runtime: اسم الدالة من أوّل مقطع، والتحقّق من JWT قبل إنشاء العامل (إلا `send-reminders` في `NO_VERIFY_JWT`: تتحقّق بنفسها من `CRON_SECRET`)، وقائمة متغيّرات العامل المسموحة |
 | `db-init/roles.sql`, `db-init/jwt.sql`, `db-init/auth-grants.sql`, `db-init/extensions.sql` | تُنفَّذ مرّةً عند تهيئة الحجم: كلمات مرور الأدوار، وإعدادات JWT، وصلاحيات `postgres` على `auth.users` (TRIGGER وREFERENCES وDELETE) وعلى `auth.sessions` (SELECT وDELETE لـ `revoke_user_sessions` في 0025) التي تحتاجها الترحيلات — و`auth.sessions` ينشئه GoTrue عند أوّل تشغيل، فهو غائب عند التهيئة، وفحص الصلاحيات في مهمّة النشر يعيد تطبيق الملف بعد ذلك — و`pg_cron` و`pg_net` لمهمّة التذكيرات |
 | `auth-templates/magic-link.html` | قالب بريد الدخول القديم (برمز البريد) — **لم يعد مستعملًا** (الدخول باسم مستخدم وكلمة مرور)؛ يبقى حتى تُزال Mailpit وبقيّة إعداد البريد. كان يُنسخ إلى `/srv/sites/www/$SITE-api/auth-templates/` (يُطلب من `https://$API_HOST/auth-templates/`) |
@@ -147,6 +147,12 @@ WEB_BUILD_MEM=2048m WEB_BUILD_HEAP=1536 dc --profile build run --rm web-build   
    ```bash
    # §٤، قبل web-build: الإصدار الحاليّ (هدفٌ نسبيّ releases/<id> كما يكتبه web-build.sh، وفارغ في أوّل نشر)
    prev=$(readlink "$WWW_APP/current")
+   # ثمّ ما هو أحدث منه (إصدارٌ تركته جولةٌ أعادها web_back)، ولا شيء إن لم يكن current على صورة releases/<أربعة عشر رقمًا>
+   if [[ $prev =~ ^releases/[0-9]{14}$ ]] && [ -d "$WWW_APP/$prev" ]; then
+     find "$WWW_APP/releases" -mindepth 1 -maxdepth 1 -type d ! -name '*.tmp' -printf '%f\n' \
+       | awk -v p="${prev#releases/}" 'length($0) == 14 && $0 !~ /[^0-9]/ && ($0 "") > (p "")' \
+       | while read -r r; do asroot "$WWW_APP/releases/$r" rm -rf "$WWW_APP/releases/$r"; done
+   fi
    web_back() {  # current/ إلى ما قبل بناء هذه الجولة، بالتبديل الذرّي نفسه في web-build.sh
      [ -n "$prev" ] && [ -d "$WWW_APP/$prev" ] && [ "$(readlink "$WWW_APP/current")" != "$prev" ] || return 0
      asroot "$WWW_APP/x" ln -sfn "$prev" "$WWW_APP/.current.new" \
@@ -161,7 +167,13 @@ WEB_BUILD_MEM=2048m WEB_BUILD_HEAP=1536 dc --profile build run --rm web-build   
    web_back
    ```
    `trap restore EXIT` في §٧ يحلّ محلّ `trap web_back EXIT` و`restore` تستدعيها، و`trap - EXIT TERM INT HUP` بعد نجاح reload
-   يُبطلهما معًا. web-build يُبقي الإصدارين الأحدث، فـ`prev` على القرص بعد بناءٍ واحد. **نافذةٌ مقبولة:** بين تبديل `current` في
+   يُبطلهما معًا. **web-build يُبقي الإصدار الجديد والإصدار الذي كان حيًّا قبله** (`readlink current` قبل التبديل) ويحذف ما سواهما،
+   لا «الأحدثَين بالاسم»: بعد جولةٍ أعادها web_back يكون الأحدثان الإصدارَ المتروك والجديد، فكان `prev` يُحذف ولا تجد الجولة التالية
+   ما تعود إليه. فـ`prev` على القرص بعد البناء دائمًا، وحذفُ الجولة لما هو أحدث منه قبل البناء (أعلاه) لا يمسّه ولا يمسّ الجديد
+   الذي لم يُبنَ بعد: الحمايتان متوافقتان، والثانية احتياطٌ لـ web-build.sh أقدم. ويرفض web-build قبل النسخ والتبديل تصديرًا ليس لـ
+   `/app` (فحصا CI نفساهما: الفهرس يحمّل `/app/_expo/static`، ولا مسار `/_expo` على الجذر)، فلا يشير `current` بعده إلى تصديرٍ
+   على الجذر؛ ويبقى حارس §٧ لجولةٍ لم يُشغَّل فيها web-build. `check-env.sh` يشغّل كتلة الإصدارات في web-build.sh على مجلّدٍ
+   مؤقّت (بناءٌ، فتراجعٌ، فبناء). **نافذةٌ مقبولة:** بين تبديل `current` في
    §٤ وreload في §٧ (دقائق) يخدم الإعداد القديم التصدير الجديد، فويب الطالب على العنوان القديم مكسورٌ فيها؛ على التجريبية وحدها
    ومرّةً واحدة، في جولة التحويل — بعدها التصدير والقالب كلاهما لـ `/app`. `check-env.sh` يتحقّق أنّ هذا القسم يحمل الحارسين.
 

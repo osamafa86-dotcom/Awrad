@@ -245,6 +245,34 @@ if [ "$base" = /app ] && ! printf '%s\n' "$wb" | grep -qiE '(^|[^[:alpha:]])base
   && printf '%s\n' "$wb" | grep -qF "grep -q 'src=\"/app/_expo/static/js/web/entry-'"; then
   ok "the student web is exported for /app (app.json baseUrl; web-build.sh overrides none and checks /app/_expo/static)"
 else ko "base path: app.json experiments.baseUrl «$base» (expected /app), or web-build.sh overrides it or lacks the /app/_expo/static check"; fi
+# Final fix wave B5: both halves of CI's guard (ci.yml, mobile-web), before the copy and the swap — the index loads
+# /app/_expo/static, and no page or bundle names a root /_expo path (the dashboard's).
+guards=$(printf '%s\n' "$wb" | grep -nE "grep -q 'src=\"/app/_expo/static/js/web/entry-'|grep -rlE '\"/_expo/static/'" | cut -d: -f1 | tr '\n' ' ')
+copy=$(printf '%s\n' "$wb" | grep -n 'cp -a apps/mobile/dist' | cut -d: -f1)
+g1='' g2='' g3=''
+read -r g1 g2 g3 <<< "$guards" || true
+if [ -n "$g2" ] && [ -z "$g3" ] && [ -n "$copy" ] && [ "$g1" -lt "$copy" ] && [ "$g2" -lt "$copy" ]; then
+  ok "web-build.sh refuses an export not built for /app, as CI does (both checks), before the copy and the swap"
+else ko "web-build.sh: CI's two /app export checks (index loads /app/_expo/static; no root /_expo path) are not both before the copy (lines: ${guards:-none}; copy ${copy:-none})"; fi
+# Final fix wave B5: web-build.sh keeps the release it built and the one live before it (readlink current before the
+# swap), not «the two newest by name»: after a round that rolled current back (README «الموقع الواحد» step 7, web_back),
+# the newest but one is the release that round abandoned, and pruning by name deleted the one current points to — the
+# next round's prev, gone before its own rollback could need it. Runs the block between the @release markers, as
+# web-build.sh does (sh -eu), on a scratch $OUT: a first build, a second, current rolled back, a third, a fourth.
+release=$(awk '/^# @release begin/ {f=1; next} /^# @release end/ {f=0} f' "$DIR/web-build.sh")
+W=$T/web-build
+mkdir -p "$W/apps/mobile/dist"
+printf '<html lang="ar"></html>\n' > "$W/apps/mobile/dist/index.html"
+wb_release() { (cd "$W" && OUT="$W/out" id="$1" sh -euc "$release") > "$T/wb.txt" 2>&1; }
+wb_state() { printf '%s |%s' "$(readlink "$W/out/current")" "$(find "$W/out/releases" -mindepth 1 -maxdepth 1 -printf ' %f' | tr ' ' '\n' | sort | tr '\n' ' ')"; }
+r1=20261201000001 r2=20261202000002 r3=20261203000003 r4=20261204000004
+want1="releases/$r1 | $r1 " want3="releases/$r3 | $r1 $r3 " want4="releases/$r4 | $r3 $r4 "
+if [ -z "$release" ]; then ko "web-build.sh has no @release begin/end block"
+elif wb_release $r1 && got1=$(wb_state) && wb_release $r2 && ln -sfn "releases/$r1" "$W/out/current" \
+  && mkdir "$W/out/releases/$r2.tmp" && wb_release $r3 && got3=$(wb_state) && wb_release $r4 && got4=$(wb_state) \
+  && [ "$got1" = "$want1" ] && [ "$got3" = "$want3" ] && [ "$got4" = "$want4" ]; then
+  ok "web-build.sh keeps the new release and the one live before it, after a rolled-back round too (never current)"
+else ko "web-build.sh releases: first «${got1:-}» (want «$want1»); after a rollback to $r1 «${got3:-}» (want «$want3»); next «${got4:-}» (want «$want4») $(tail -1 "$T/wb.txt")"; fi
 # Review r1 I1: this template and an /app export go live together or not at all. The README's port instructions for
 # the ops task (mahfazapay) carry the two guards: no Caddy change unless current/ is an /app export, and a rollback of
 # current/ to the release before the build when the task stops before Caddy reloads.

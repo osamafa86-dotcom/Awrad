@@ -5,7 +5,7 @@
 # with the /app base path (apps/mobile/app.json experiments.baseUrl), so it is served at /app/ on the dashboard's host
 # and every URL it writes (pages, /app/_expo/static, /app/sw.js) carries the prefix; the files inside the export do not.
 # Atomic: the export is copied to /out/releases/<id>, then the relative symlink /out/current is swapped in one
-# rename (mv -T); only the two newest releases are kept. Prints counts only.
+# rename (mv -T); only the new release and the one live before it are kept. Prints counts only.
 set -eu
 : "${EXPO_PUBLIC_SUPABASE_URL:?web-build: EXPO_PUBLIC_SUPABASE_URL غائب — يضبطه docker-compose.yml من API_HOST}"
 : "${EXPO_PUBLIC_SUPABASE_ANON_KEY:?web-build: EXPO_PUBLIC_SUPABASE_ANON_KEY غائب — يضبطه docker-compose.yml من ANON_KEY}"
@@ -39,9 +39,11 @@ if ! pnpm --filter mobile exec expo export -p web --max-workers 2 >/tmp/export.l
 fi
 tail -3 /tmp/export.log
 test -f apps/mobile/dist/index.html || { echo "web-build: dist/index.html missing"; exit 1; }
-# Built for /app: its pages load the build from /app/_expo/static (a root path would be the dashboard's).
+# Built for /app, as CI checks it (ci.yml, mobile-web), before anything is copied or swapped: its pages load the build
+# from /app/_expo/static, and no page or bundle names a root /_expo path (that would be the dashboard's).
 grep -q 'src="/app/_expo/static/js/web/entry-' apps/mobile/dist/index.html \
   || { echo "web-build: dist/index.html does not load /app/_expo/static (base path missing from app.json?)"; exit 1; }
+if grep -rlE '"/_expo/static/' apps/mobile/dist/ >/dev/null; then echo "web-build: the export names a root /_expo path"; exit 1; fi
 # The installable web app (PWA brief 2026-11-30): Expo copies apps/mobile/public/ to the export root — the worker, the
 # offline page and its icon (precached). The manifest is the site's one, at the root, served by the dashboard. A past
 # day or week is one exported page with placeholder params (QA-15), which Caddy serves for /app/log/<period>/<date>.
@@ -56,16 +58,25 @@ if grep -q "^var VERSION = 'unstamped';" apps/mobile/dist/sw.js; then echo "web-
 if grep -rlw "fakeSupabase\|__preview" apps/mobile/dist/ >/dev/null; then echo "web-build: preview code in the export"; exit 1; fi
 
 id=$(date -u +%Y%m%d%H%M%S)
-mkdir -p /out/releases
+OUT=/out
+# @release begin — the copy, the swap and the pruning; check-env.sh runs this block on a scratch $OUT.
+# The release live before this build (releases/<id> as written below; empty on the first build). It is kept, not
+# «the two newest by name»: after a round that rolled current back (README «الموقع الواحد» step 7, web_back), the
+# newest but one is the release that round abandoned, and the one current points to would go.
+prev=$(readlink "$OUT/current" 2>/dev/null || true)
+prev=${prev##*/}
+mkdir -p "$OUT/releases"
 # Leftovers of an interrupted copy are never live: remove them.
-find /out/releases -mindepth 1 -maxdepth 1 -type d -name '*.tmp' -exec rm -rf {} +
-rm -rf "/out/releases/$id.tmp"
-cp -a apps/mobile/dist "/out/releases/$id.tmp"
-chmod -R a+rX "/out/releases/$id.tmp"
-mv "/out/releases/$id.tmp" "/out/releases/$id"
-ln -sfn "releases/$id" /out/.current.new
-mv -T /out/.current.new /out/current
-# Keep the live release and the one before it.
-find /out/releases -mindepth 1 -maxdepth 1 -type d ! -name '*.tmp' -printf '%f\n' | sort -r | tail -n +3 \
-  | while read -r old; do rm -rf "/out/releases/$old"; done
-echo "web-build: release $id · files $(find /out/current/ -type f | wc -l) · html $(find /out/current/ -name '*.html' | wc -l) · lang=ar $(grep -c 'lang="ar"' /out/current/index.html)"
+find "$OUT/releases" -mindepth 1 -maxdepth 1 -type d -name '*.tmp' -exec rm -rf {} +
+rm -rf "$OUT/releases/$id.tmp"
+cp -a apps/mobile/dist "$OUT/releases/$id.tmp"
+chmod -R a+rX "$OUT/releases/$id.tmp"
+mv "$OUT/releases/$id.tmp" "$OUT/releases/$id"
+ln -sfn "releases/$id" "$OUT/.current.new"
+mv -T "$OUT/.current.new" "$OUT/current"
+# Keep the live release and the one live before it; never either of them. A deploy round may also remove releases
+# newer than current before building (README step 7) — it never touches current either, so the two agree.
+find "$OUT/releases" -mindepth 1 -maxdepth 1 -type d ! -name '*.tmp' -printf '%f\n' \
+  | while read -r old; do [ "$old" = "$id" ] || [ "$old" = "$prev" ] || rm -rf "$OUT/releases/$old"; done
+# @release end
+echo "web-build: release $id · files $(find "$OUT/current/" -type f | wc -l) · html $(find "$OUT/current/" -name '*.html' | wc -l) · lang=ar $(grep -c 'lang="ar"' "$OUT/current/index.html")"
