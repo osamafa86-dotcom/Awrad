@@ -158,11 +158,7 @@ describe('signIn', () => {
 
   it('applies the role guard itself (a Server Action redirect bypasses proxy.ts)', async () => {
     auth.signInWithPassword.mockResolvedValue(granted);
-    fetchProfile.mockResolvedValue({ role: 'student', isActive: true });
-    await expect(signIn(null, form({ username: 'student1', password: 'secret-pass' }))).rejects.toThrow(
-      /^REDIRECT \/unauthorized$/,
-    );
-    fetchProfile.mockResolvedValue({ role: 'admin', isActive: false });
+    fetchProfile.mockResolvedValue({ role: 'admin', isActive: false, isTracked: false });
     await expect(signIn(null, form({ username: 'admin', password: 'secret-pass' }))).rejects.toThrow(
       /^REDIRECT \/unauthorized$/,
     );
@@ -170,10 +166,69 @@ describe('signIn', () => {
     await expect(signIn(null, form({ username: 'admin', password: 'secret-pass' }))).rejects.toThrow(
       /^REDIRECT \/unauthorized$/,
     );
-    fetchProfile.mockResolvedValue({ role: 'supervisor', isActive: true });
+    fetchProfile.mockResolvedValue({ role: 'supervisor', isActive: true, isTracked: false });
     await expect(signIn(null, form({ username: 'sup1', password: 'secret-pass', next: '/habits' }))).rejects.toThrow(
       /^REDIRECT \/$/,
     );
+  });
+
+  // Spec §7.3: one sign-in page; the role decides where it lands.
+  describe('where the role lands', () => {
+    const signInAs = (profile: unknown, next?: string) => {
+      auth.signInWithPassword.mockResolvedValue(granted);
+      fetchProfile.mockResolvedValue(profile);
+      return signIn(null, form({ username: 'someone', password: 'secret-pass', ...(next === undefined ? {} : { next }) }));
+    };
+    const student = { role: 'student', isActive: true, isTracked: true };
+    const pausedStudent = { role: 'student', isActive: true, isTracked: false };
+    const admin = { role: 'admin', isActive: true, isTracked: false };
+    const trackedSupervisor = { role: 'supervisor', isActive: true, isTracked: true };
+    const untrackedSupervisor = { role: 'supervisor', isActive: true, isTracked: false };
+
+    it('a student lands on /app/today', async () => {
+      await expect(signInAs(student)).rejects.toThrow(/^REDIRECT \/app\/today$/);
+    });
+
+    it('a student whose tracking is paused lands on /app/today too (the notice is there)', async () => {
+      await expect(signInAs(pausedStudent)).rejects.toThrow(/^REDIRECT \/app\/today$/);
+    });
+
+    it('a student headed for a dashboard page (next=/students) lands on /app/today, never on the dashboard', async () => {
+      await expect(signInAs(student, '/students')).rejects.toThrow(/^REDIRECT \/app\/today$/);
+      await expect(signInAs(student, '/')).rejects.toThrow(/^REDIRECT \/app\/today$/);
+      await expect(signInAs(student, '/unauthorized')).rejects.toThrow(/^REDIRECT \/app\/today$/);
+    });
+
+    it('a student headed for a page of the student app goes there', async () => {
+      await expect(signInAs(student, '/app/weekly')).rejects.toThrow(/^REDIRECT \/app\/weekly$/);
+      await expect(signInAs(student, '/app/log/daily/2026-12-01?from=link')).rejects.toThrow(
+        /^REDIRECT \/app\/log\/daily\/2026-12-01\?from=link$/,
+      );
+    });
+
+    it('a student never follows an off-site next: it lands on /app/today', async () => {
+      await expect(signInAs(student, '//evil.example/app/today')).rejects.toThrow(/^REDIRECT \/app\/today$/);
+      await expect(signInAs(student, 'https://evil.example/app/today')).rejects.toThrow(/^REDIRECT \/app\/today$/);
+    });
+
+    it('staff land on the overview', async () => {
+      await expect(signInAs(admin)).rejects.toThrow(/^REDIRECT \/$/);
+      await expect(signInAs(trackedSupervisor)).rejects.toThrow(/^REDIRECT \/$/);
+    });
+
+    it('tracked staff headed for the student app go there', async () => {
+      await expect(signInAs(trackedSupervisor, '/app/today')).rejects.toThrow(/^REDIRECT \/app\/today$/);
+    });
+
+    it('untracked staff headed for the student app land on the overview instead', async () => {
+      await expect(signInAs(untrackedSupervisor, '/app/today')).rejects.toThrow(/^REDIRECT \/$/);
+      await expect(signInAs(admin, '/app/settings')).rejects.toThrow(/^REDIRECT \/$/);
+    });
+
+    it('an inactive or unreadable account stays on the dashboard (/unauthorized), even when headed for the student app', async () => {
+      await expect(signInAs({ ...student, isActive: false }, '/app/today')).rejects.toThrow(/^REDIRECT \/unauthorized$/);
+      await expect(signInAs(null, '/app/today')).rejects.toThrow(/^REDIRECT \/unauthorized$/);
+    });
   });
 });
 

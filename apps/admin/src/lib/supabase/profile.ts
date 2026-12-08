@@ -7,6 +7,8 @@ export interface CurrentProfile {
   fullName: string;
   role: Role;
   isActive: boolean;
+  /** Records their own awrad: staff see «أورادي» and may use the student app (spec §7.3/§7.4). */
+  isTracked: boolean;
   groupId: string | null;
 }
 
@@ -14,7 +16,7 @@ export interface CurrentProfile {
 export async function fetchProfile(client: TypedClient, userId: string): Promise<CurrentProfile | null> {
   const { data, error } = await client
     .from('profiles')
-    .select('id, full_name, role, is_active, group_id')
+    .select('id, full_name, role, is_active, is_tracked, group_id')
     .eq('id', userId)
     .maybeSingle();
   if (error || !data) return null;
@@ -23,6 +25,7 @@ export async function fetchProfile(client: TypedClient, userId: string): Promise
     fullName: data.full_name,
     role: data.role,
     isActive: data.is_active,
+    isTracked: data.is_tracked,
     groupId: data.group_id,
   };
 }

@@ -1,14 +1,19 @@
 import type { Session } from '@supabase/supabase-js';
-import { fireEvent, screen } from '@testing-library/react-native';
+import { fireEvent, render, screen } from '@testing-library/react-native';
 import { renderRouter } from 'expo-router/testing-library';
 import { Slot } from 'expo-router';
-import { Linking, Text } from 'react-native';
+import { Linking, Platform, Text } from 'react-native';
 
-import { AuthRouteGuard, SessionGate, type GateProfile } from '../src/components/SessionGate';
+import { AuthRouteGuard, SessionGate, StaffOnWebScreen, type GateProfile } from '../src/components/SessionGate';
 import { ar } from '../src/messages/ar';
 
 const session = { user: { id: 'u1' } } as unknown as Session;
-const profile = (over: Partial<GateProfile> = {}): GateProfile => ({ is_active: true, is_tracked: true, ...over });
+const profile = (over: Partial<GateProfile> = {}): GateProfile => ({
+  role: 'student',
+  is_active: true,
+  is_tracked: true,
+  ...over,
+});
 
 type GateProps = Omit<React.ComponentProps<typeof SessionGate>, 'children'>;
 
@@ -131,5 +136,133 @@ describe('SessionGate', () => {
     expect(onRetry).toHaveBeenCalledTimes(1);
     await fireEvent.press(screen.getByRole('button', { name: ar.auth.signOut }));
     expect(onSignOut).toHaveBeenCalledTimes(1);
+  });
+});
+
+/**
+ * The one site (spec §7.3): on web the student app is /app on the dashboard's host, so the gate crosses to the dashboard
+ * with a full navigation (window.location.assign) where native shows its own screens. Never while the role is unknown.
+ */
+describe('SessionGate on the one-site web', () => {
+  type Win = { location?: unknown };
+  const win = (globalThis as unknown as { window: Win }).window;
+  const savedLocation = Object.getOwnPropertyDescriptor(win, 'location');
+  const savedPreview = process.env.EXPO_PUBLIC_PREVIEW;
+  let assign: jest.Mock;
+
+  function at(pathname: string, search = '') {
+    Object.defineProperty(win, 'location', { configurable: true, value: { pathname, search, assign } });
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    delete process.env.EXPO_PUBLIC_PREVIEW;
+    jest.replaceProperty(Platform, 'OS', 'web');
+    jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
+    assign = jest.fn();
+    at('/app/today');
+  });
+  afterEach(() => {
+    jest.restoreAllMocks();
+    if (savedLocation) Object.defineProperty(win, 'location', savedLocation);
+    else delete win.location;
+    if (savedPreview === undefined) delete process.env.EXPO_PUBLIC_PREVIEW;
+    else process.env.EXPO_PUBLIC_PREVIEW = savedPreview;
+  });
+
+  async function renderWebGate(props: Omit<React.ComponentProps<typeof SessionGate>, 'children'>) {
+    const onSignOut = jest.fn();
+    await render(
+      <SessionGate onSignOut={onSignOut} {...props}>
+        <Text>APP</Text>
+      </SessionGate>,
+    );
+    return { onSignOut };
+  }
+
+  it('signed out: goes to the one sign-in page with this page as next, showing only the spinner', async () => {
+    at('/app/log/daily/2026-12-01', '?from=link');
+    await renderWebGate({ session: null, profile: null, loading: false });
+    expect(assign).toHaveBeenCalledTimes(1);
+    expect(assign).toHaveBeenCalledWith('/login?next=%2Fapp%2Flog%2Fdaily%2F2026-12-01%3Ffrom%3Dlink');
+    expect(screen.getByRole('progressbar')).toBeTruthy();
+    expect(screen.queryByText('APP')).toBeNull();
+  });
+
+  it.each(['supervisor', 'admin'] as const)('an untracked %s goes to the dashboard', async (role) => {
+    await renderWebGate({ session, profile: profile({ role, is_tracked: false }), loading: false });
+    expect(assign).toHaveBeenCalledWith('/');
+    expect(screen.getByRole('progressbar')).toBeTruthy();
+    expect(screen.queryByText('APP')).toBeNull();
+    expect(screen.queryByText(ar.auth.staffTitle)).toBeNull();
+  });
+
+  it.each(['supervisor', 'admin'] as const)('a tracked %s uses the student app', async (role) => {
+    await renderWebGate({ session, profile: profile({ role }), loading: false });
+    expect(screen.getByText('APP')).toBeTruthy();
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it('a tracked student uses the student app', async () => {
+    await renderWebGate({ session, profile: profile(), loading: false });
+    expect(screen.getByText('APP')).toBeTruthy();
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it('a student whose tracking is paused sees the notice with sign-out, and is not redirected', async () => {
+    expect(ar.auth.trackingPaused).toBe('متابعتك متوقّفة الآن؛ تواصل مع مشرفك.');
+    const { onSignOut } = await renderWebGate({ session, profile: profile({ is_tracked: false }), loading: false });
+    expect(screen.getByText(ar.auth.trackingPaused)).toBeTruthy();
+    expect(screen.queryByText('APP')).toBeNull();
+    expect(screen.queryByText(ar.auth.staffTitle)).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: ar.auth.signOut }));
+    expect(onSignOut).toHaveBeenCalledTimes(1);
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it('while loading: the spinner, and no navigation', async () => {
+    await renderWebGate({ session: null, profile: null, loading: true });
+    expect(screen.getByRole('progressbar')).toBeTruthy();
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it('the static render (`expo export`, no window): the spinner, and no decision', async () => {
+    jest.replaceProperty(globalThis as unknown as { window: unknown }, 'window', undefined);
+    await renderWebGate({ session: null, profile: null, loading: true });
+    expect(screen.getByRole('progressbar')).toBeTruthy();
+  });
+
+  it('a profile that failed to load: retry and sign-out in place, and no navigation', async () => {
+    await renderWebGate({ session, profile: null, loading: false, error: new Error('offline') });
+    expect(screen.getByText(ar.auth.profileLoadFailed)).toBeTruthy();
+    expect(screen.getByRole('button', { name: ar.auth.retry })).toBeTruthy();
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it('an inactive account (an untracked admin even): the inactive screen in place, and no navigation', async () => {
+    await renderWebGate({ session, profile: profile({ role: 'admin', is_active: false, is_tracked: false }), loading: false });
+    expect(screen.getByText(ar.auth.inactiveTitle)).toBeTruthy();
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it('preview mode keeps its in-app screens: no navigation (there is no dashboard beside it)', async () => {
+    process.env.EXPO_PUBLIC_PREVIEW = '1';
+    await renderWebGate({ session, profile: profile({ role: 'admin', is_tracked: false }), loading: false });
+    expect(screen.getByText(ar.auth.staffTitle)).toBeTruthy();
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it('«افتح اللوحة» on web is the relative dashboard root, not the configured absolute URL', async () => {
+    const savedUrl = process.env.EXPO_PUBLIC_ADMIN_URL;
+    process.env.EXPO_PUBLIC_ADMIN_URL = 'https://awrad.example';
+    try {
+      await render(<StaffOnWebScreen onSignOut={jest.fn()} />);
+      await fireEvent.press(screen.getByRole('link', { name: ar.auth.openDashboard }));
+      expect(assign).toHaveBeenCalledWith('/');
+      expect(Linking.openURL).not.toHaveBeenCalled();
+    } finally {
+      if (savedUrl === undefined) delete process.env.EXPO_PUBLIC_ADMIN_URL;
+      else process.env.EXPO_PUBLIC_ADMIN_URL = savedUrl;
+    }
   });
 });

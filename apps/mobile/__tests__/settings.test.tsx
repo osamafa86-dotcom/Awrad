@@ -429,7 +429,7 @@ describe('settings — about', () => {
     expect(mockOpenURL).toHaveBeenCalledWith('http://127.0.0.1:3000/privacy');
   });
 
-  test('QA-34: on web the privacy page opens in a new tab, leaving the app in place', async () => {
+  test('QA-34: on web the privacy page opens in a new tab, leaving the app in place; one site: it is the relative /privacy', async () => {
     jest.replaceProperty(Platform, 'OS', 'web');
     const open = jest.fn();
     const g = globalThis as unknown as { window?: { open?: unknown } };
@@ -438,10 +438,21 @@ describe('settings — about', () => {
     try {
       await renderSettings();
       await fireEvent.press(screen.getByRole('button', { name: new RegExp(ar.settings.privacy) }));
-      expect(open).toHaveBeenCalledWith('http://127.0.0.1:3000/privacy', '_blank', 'noopener');
+      expect(open).toHaveBeenCalledWith('/privacy', '_blank', 'noopener');
       expect(mockOpenURL).not.toHaveBeenCalled();
     } finally {
       if (g.window) g.window.open = savedOpen;
+      jest.restoreAllMocks();
+    }
+  });
+
+  test('on web the privacy row is there without the admin URL (same site)', async () => {
+    jest.replaceProperty(Platform, 'OS', 'web');
+    delete process.env.EXPO_PUBLIC_ADMIN_URL;
+    try {
+      await renderSettings();
+      expect(screen.getByRole('button', { name: new RegExp(ar.settings.privacy) })).toBeTruthy();
+    } finally {
       jest.restoreAllMocks();
     }
   });
@@ -454,10 +465,48 @@ describe('settings — about', () => {
     expect(mockNavigate).toHaveBeenCalledWith('/(tabs)/weekly');
   });
 
-  test('privacy row is hidden when the admin URL is unset', async () => {
+  test('native: the privacy row is hidden when the admin URL is unset', async () => {
     delete process.env.EXPO_PUBLIC_ADMIN_URL;
     await renderSettings();
     expect(screen.queryByText(ar.settings.privacy)).toBeNull();
+  });
+});
+
+// Spec §7.4: on web, staff who also record their own awrad switch back to the dashboard from Settings.
+describe('settings — «لوحة الإشراف»', () => {
+  type Win = { location?: unknown };
+  const win = (globalThis as unknown as { window: Win }).window;
+  const savedLocation = Object.getOwnPropertyDescriptor(win, 'location');
+  let assign: jest.Mock;
+  beforeEach(() => {
+    assign = jest.fn();
+    Object.defineProperty(win, 'location', { configurable: true, value: { pathname: '/app/settings', search: '', assign } });
+  });
+  afterEach(() => {
+    jest.restoreAllMocks();
+    if (savedLocation) Object.defineProperty(win, 'location', savedLocation);
+    else delete win.location;
+  });
+
+  test.each(['supervisor', 'admin'])('on web a %s gets a link to the dashboard root, a full navigation', async (role) => {
+    expect(ar.settings.dashboard).toBe('لوحة الإشراف');
+    jest.replaceProperty(Platform, 'OS', 'web');
+    mockDb.profile.role = role;
+    await renderSettings();
+    await fireEvent.press(screen.getByRole('link', { name: ar.settings.dashboard }));
+    expect(assign).toHaveBeenCalledWith('/');
+  });
+
+  test('on web a student gets no dashboard link', async () => {
+    jest.replaceProperty(Platform, 'OS', 'web');
+    await renderSettings();
+    expect(screen.queryByText(ar.settings.dashboard)).toBeNull();
+  });
+
+  test('native: no dashboard link, even for staff (the store apps are unchanged)', async () => {
+    mockDb.profile.role = 'supervisor';
+    await renderSettings();
+    expect(screen.queryByText(ar.settings.dashboard)).toBeNull();
   });
 });
 

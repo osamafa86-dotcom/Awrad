@@ -110,6 +110,8 @@ export const ar = {
     staffTitle: 'لوحتك على الويب',
     staffBody: 'حسابك للإشراف، وأدواته متاحة في لوحة الإدارة على الويب.',
     openDashboard: 'افتح اللوحة',
+    /** The one-site web (spec §7.3): a student whose tracking is paused stays here, told why, with sign-out. */
+    trackingPaused: 'متابعتك متوقّفة الآن؛ تواصل مع مشرفك.',
     signOut: 'تسجيل الخروج',
     profileLoadFailed: 'تعذّر تحميل حسابك.',
     retry: 'إعادة المحاولة',
@@ -373,6 +375,8 @@ export const ar = {
     about: 'عن التطبيق',
     version: 'الإصدار',
     privacy: 'سياسة الخصوصية',
+    /** Web, staff who record their own awrad (spec §7.4): back to the dashboard on the same site. */
+    dashboard: 'لوحة الإشراف',
     support: 'الدعم: تواصل مع المشرف',
     /** QA-10: the in-app channel is the weekly review's support field. */
     supportHint: 'اكتب طلبك في المراجعة الأسبوعية',

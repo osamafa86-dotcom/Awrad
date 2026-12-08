@@ -5,6 +5,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { clearDrafts } from '../lib/drafts';
 import { unregisterThisDevice } from '../lib/notifications';
 import { supabase } from '../lib/supabase';
+import { isOneSiteWeb } from '../lib/web';
+import { DASHBOARD_LOGIN } from '../lib/webGate';
 
 export type Profile = Database['public']['Tables']['profiles']['Row'];
 
@@ -28,6 +30,8 @@ export function useSession(): UseSession {
   const [state, setState] = useState<SessionState>(INITIAL);
   const userId = useRef<string | null>(null);
   const mounted = useRef(true);
+  /** One-site web: this page signed out and is leaving for the dashboard's /login (see signOut). */
+  const leaving = useRef(false);
 
   const loadProfile = useCallback(async (uid: string) => {
     let data: Profile | null = null;
@@ -46,6 +50,9 @@ export function useSession(): UseSession {
     mounted.current = true;
     const { data } = supabase.auth.onAuthStateChange((_event, next) => {
       if (!next) {
+        // This page's own sign-out on the one-site web: it is leaving for /login, so the gate is not told — it would
+        // leave first, for /login?next=<this page>. Any other end of the session (another tab) reaches the gate.
+        if (leaving.current) return;
         userId.current = null;
         setState({ session: null, profile: null, loading: false, error: null });
         return;
@@ -79,6 +86,7 @@ export function useSession(): UseSession {
    * Final review mobile I1 + I3 (a shared family phone): before the session goes, this device stops receiving the
    * student's reminders (its own push_tokens row, deletable under RLS only while signed in) and their unsaved drafts
    * leave with them. Both are best effort: a failure (offline) never keeps the student signed in.
+   * One-site web (spec §7.4): signing out clears the shared cookies, then lands on the dashboard's /login.
    */
   const signOut = useCallback(async () => {
     const uid = userId.current;
@@ -88,7 +96,13 @@ export function useSession(): UseSession {
       // The row stays until Expo reports the token dead; signing out still goes ahead.
     }
     await clearDrafts(uid);
-    await supabase.auth.signOut();
+    const toLogin = isOneSiteWeb();
+    leaving.current = toLogin;
+    try {
+      await supabase.auth.signOut();
+    } finally {
+      if (toLogin) window.location.assign(DASHBOARD_LOGIN);
+    }
   }, []);
 
   return { ...state, signOut, refreshProfile };

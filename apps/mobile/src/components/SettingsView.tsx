@@ -22,6 +22,7 @@ import { supabase } from '../lib/supabase';
 import { useTheme } from '../lib/theme';
 import { zoneName } from '../lib/timezones';
 import { contentColumn, headingLevel } from '../lib/web';
+import { DASHBOARD_HOME } from '../lib/webGate';
 import { ar } from '../messages/ar';
 import { Button } from './Button';
 import { ConfirmDeleteSheet } from './ConfirmDeleteSheet';
@@ -378,7 +379,11 @@ export function SettingsView() {
   const showDenied = !isWeb && push === 'denied' && (wantsReminders || pushAttempted);
   const showNeedPush = !isWeb && push === 'not-registered' && wantsReminders;
   const showUnavailable = !isWeb && push === 'unavailable' && (wantsReminders || pushAttempted);
-  const privacyBase = process.env.EXPO_PUBLIC_ADMIN_URL; // read literally so Expo inlines it
+  // One site (spec §7.6): on web the privacy page is this site's own; native opens the configured dashboard site.
+  const adminUrl = process.env.EXPO_PUBLIC_ADMIN_URL; // read literally so Expo inlines it
+  const privacyUrl = isWeb ? '/privacy' : adminUrl ? `${adminUrl}/privacy` : null;
+  // Spec §7.4: staff who record their own awrad use the student web too; from here they go back to the dashboard.
+  const staffOnWeb = isWeb && (profile?.role === 'supervisor' || profile?.role === 'admin');
   const effectiveZone = app.timezone;
   const [h, m] = (prefs.reminderTime ?? app.defaultReminderTime).split(':').map(Number);
   const commitTime = (d: Date) => {
@@ -421,6 +426,16 @@ export function SettingsView() {
             name={profile.full_name}
             group={profile.group_id ? app.groupName : null}
             username={profile.username ?? null}
+          />
+        ) : null}
+
+        {staffOnWeb ? (
+          // A full navigation: the dashboard is the other app on this site, signed in by the same cookie.
+          <Button
+            role="link"
+            variant="secondary"
+            label={ar.settings.dashboard}
+            onPress={() => window.location.assign(DASHBOARD_HOME)}
           />
         ) : null}
 
@@ -569,12 +584,8 @@ export function SettingsView() {
 
         <Section title={ar.settings.about}>
           <ListRow kind="value" title={ar.settings.version} value={Constants.expoConfig?.version ?? ar.common.dash} />
-          {privacyBase ? (
-            <ListRow
-              kind="chevron"
-              title={ar.settings.privacy}
-              onPress={() => openExternal(`${privacyBase}/privacy`)}
-            />
+          {privacyUrl ? (
+            <ListRow kind="chevron" title={ar.settings.privacy} onPress={() => openExternal(privacyUrl)} />
           ) : null}
           {/* QA-10: the in-app channel to the supervisor is the weekly review's support field. */}
           <ListRow

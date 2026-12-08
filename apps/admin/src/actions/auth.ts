@@ -33,8 +33,10 @@ export async function signIn(_previous: AuthResult | null, form: FormData): Prom
   } catch (thrown) {
     return fail(thrown instanceof TypeError ? 'NETWORK' : 'FAILED');
   }
-  // why: a Server Action's redirect renders its target in the same request, without proxy.ts, so the
-  // guard is applied here too: a student or an inactive account lands on /unauthorized, not on "/".
+  // why: a Server Action's redirect renders its target in the same request, without proxy.ts, so the guard is applied
+  // here too, and the role decides where the one sign-in page lands (spec §7.3): a student in the student app (`next`
+  // when it is a page of it, else /app/today — never a dashboard page); staff on `next` or the overview, and on a page
+  // of the student app only when they record their own awrad; an inactive or unreadable account on /unauthorized.
   const target = safeNext(field(form, 'next').trim());
   const access = resolveAccess({ pathname: target.split(/[?#]/)[0] ?? '/', signedIn: true, profile });
   redirect(access.kind === 'redirect' ? access.to : target);

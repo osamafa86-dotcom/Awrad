@@ -15,25 +15,43 @@ import { studentWebHandler } from './student-web.mjs';
 // preview code, an unreachable Supabase URL: signed out), each stamped by scripts/stamp-sw.mjs, are served in turn from
 // one origin under /app, the way Caddy serves them on the one site (e2e/student-web.mjs: the prefix stripped,
 // the file, then .html, then index.html, then the export's /index.html; the /app/log rewrite). Three kinds of deploy:
-//   A → B  the entry bundle differs (an inlined value read by route code);
+//   A → B  route code differs, so the entry bundle that names its chunk differs too;
 //   A → C  only the shared bundle __common-*.js differs (review Important #1: same entry, same CSS, same route chunks);
 //   A → D  only the offline page differs.
-// C and D are made here from A, each as the export step would write it (see sharedOnlyDeploy), and stamped again.
-// C used to be a third export with another value read by shared code only, but Metro writes identical inputs in one of
-// two module orders (and ids), so about every other run every chunk of it, the entry too, had other bytes and another
-// name than A's: «same entry bundle» failed at random (final wave (c)).
-// Runs when the two exports are given (CI's mobile-web job builds them; see .github/workflows/ci.yml):
-//   PWA_UPDATE_A=<dir> PWA_UPDATE_B=<dir> pnpm --filter mobile exec playwright test pwa-update
+// B, C and D are made here from A, each as the export step would write it (see routeDeploy, sharedOnlyDeploy), and
+// stamped again. C used to be a third export with another value read by shared code only, but Metro writes identical
+// inputs in one of two module orders (and ids), so about every other run every chunk of it, the entry too, had other
+// bytes and another name than A's: «same entry bundle» failed at random (final wave (c)). B was a second export with
+// another EXPO_PUBLIC_ADMIN_URL, read by route code; on the one site the web build reads it nowhere (its links are
+// relative, spec §7.6), so the two exports had identical inputs and B's entry differed only every other run.
+// Signed out, every page of these exports hands the visitor over to the dashboard's /login (spec §7.3: the one sign-in
+// page; see caddyLike), so the app having booted shows as that request, not as a login form of its own.
+// Runs when the export is given (CI's mobile-web job builds it; see .github/workflows/ci.yml):
+//   PWA_UPDATE_A=<dir> pnpm --filter mobile exec playwright test pwa-update
 const A = process.env.PWA_UPDATE_A;
-const B = process.env.PWA_UPDATE_B;
-test.skip(!A || !B, 'needs two production exports: PWA_UPDATE_A and PWA_UPDATE_B');
+test.skip(!A, 'needs a production export: PWA_UPDATE_A');
 // One switchable server per worker: the tests of a file run one after the other.
 test.describe.configure({ mode: 'serial' });
 
-/** One server whose export can be swapped (a deploy), with Caddy's lookup order and no-cache HTML and sw.js. */
+/** The dashboard's sign-in page, outside /app; the student app sends a signed-out visitor there. */
+const DASHBOARD_LOGIN = '/login';
+
+/**
+ * One server whose export can be swapped (a deploy), with Caddy's lookup order and no-cache HTML and sw.js. The
+ * dashboard is not here: its /login answers 204 No Content, and a 204 does not navigate (the HTML spec aborts the
+ * navigation), so the browser stays on the /app page the worker controls and the checks below run on it. The request
+ * itself is what the tests read: the student app booted, found no session and handed over to the one sign-in page.
+ */
 function caddyLike() {
   const state = { root: '' };
-  const server = http.createServer(studentWebHandler(() => state.root));
+  const student = studentWebHandler(() => state.root);
+  const server = http.createServer((req, res) => {
+    if (new URL(req.url ?? '/', 'http://localhost').pathname === DASHBOARD_LOGIN) {
+      res.writeHead(204).end();
+      return;
+    }
+    student(req, res);
+  });
   return { state, server };
 }
 
@@ -61,6 +79,41 @@ const stamp = (dir: string) => execFileSync(process.execPath, [path.join(__dirna
 
 /** Set by C's shared bundle only: a page that has it ran C's shared code. */
 const SHARED_ONLY_MARK = '__awradSharedOnlyDeploy';
+/** Set by B's login route chunk only: a page that has it ran B's route code. */
+const ROUTE_MARK = '__awradRouteDeploy';
+
+/** `file` (an export path) with `code` as its bytes, under its content-hashed name (<name>-<md5 of the bytes>.js). */
+function rehash(dir: string, file: string, code: string): string {
+  const next = file.replace(/[0-9a-f]+\.js$/, `${createHash('md5').update(code).digest('hex')}.js`);
+  fs.rmSync(path.join(dir, file));
+  fs.writeFileSync(path.join(dir, next), code);
+  return next;
+}
+/** Every page of the export names `after` where it named `before`. */
+function renamePages(dir: string, before: string, after: string) {
+  for (const file of filesOf(dir).filter((f) => f.endsWith('.html'))) {
+    fs.writeFileSync(path.join(dir, file), read(dir, file).replaceAll(before, after));
+  }
+}
+
+/**
+ * B: `from` after a deploy that changes route code (the login route's), written as Metro and the export step write
+ * one: that route's chunk gets other bytes and so another name; the entry names every route chunk, so it gets other
+ * bytes and another name too; every page names the new entry (and the login pages the new chunk); the shared bundle,
+ * the other chunks, the stylesheet and the assets stay byte for byte; the worker is stamped again.
+ */
+function routeDeploy(from: string): string {
+  const to = fs.mkdtempSync(path.join(os.tmpdir(), 'awrad-pwa-B-'));
+  fs.cpSync(from, to, { recursive: true });
+  const entry = inExport(fileOf(from, 'entry'));
+  const chunk = /_expo\/static\/js\/web\/login-[0-9a-f]+\.js/.exec(read(from, entry))![0];
+  const newChunk = rehash(to, chunk, `${read(from, chunk)}\n;globalThis.${ROUTE_MARK} = true;\n`);
+  const newEntry = rehash(to, entry, read(from, entry).replaceAll(chunk, newChunk));
+  renamePages(to, `${STUDENT_BASE}/${chunk}`, `${STUDENT_BASE}/${newChunk}`);
+  renamePages(to, `${STUDENT_BASE}/${entry}`, `${STUDENT_BASE}/${newEntry}`);
+  stamp(to);
+  return to;
+}
 
 /**
  * C: `from` after a deploy that changes only shared code, written as Metro and the export step write one (compared on
@@ -71,14 +124,9 @@ const SHARED_ONLY_MARK = '__awradSharedOnlyDeploy';
 function sharedOnlyDeploy(from: string): string {
   const to = fs.mkdtempSync(path.join(os.tmpdir(), 'awrad-pwa-C-'));
   fs.cpSync(from, to, { recursive: true });
-  const before = fileOf(from, '__common');
-  const code = `${read(from, inExport(before))}\n;globalThis.${SHARED_ONLY_MARK} = true;\n`;
-  const after = before.replace(/[0-9a-f]+\.js$/, `${createHash('md5').update(code).digest('hex')}.js`);
-  fs.rmSync(path.join(to, inExport(before)));
-  fs.writeFileSync(path.join(to, inExport(after)), code);
-  for (const file of filesOf(to).filter((f) => f.endsWith('.html'))) {
-    fs.writeFileSync(path.join(to, file), read(to, file).replaceAll(before, after));
-  }
+  const before = inExport(fileOf(from, '__common'));
+  const after = rehash(to, before, `${read(from, before)}\n;globalThis.${SHARED_ONLY_MARK} = true;\n`);
+  renamePages(to, `${STUDENT_BASE}/${before}`, `${STUDENT_BASE}/${after}`);
   stamp(to);
   return to;
 }
@@ -91,7 +139,9 @@ test.beforeAll(async () => {
 });
 test.afterAll(() => new Promise<void>((resolve) => server.close(() => resolve())));
 
-const loginHeading = (page: Page) => page.getByRole('heading', { name: ar.auth.loginTitle });
+/** Resolves with the URL the page hands over to the dashboard's /login with (set it up before the load). */
+const handOver = (page: Page) =>
+  page.waitForRequest((request) => new URL(request.url()).pathname === DASHBOARD_LOGIN).then((r) => new URL(r.url()));
 const scriptsOf = (page: Page) => page.evaluate(() => Array.from(document.scripts, (s) => new URL(s.src || location.href).pathname));
 
 /**
@@ -102,8 +152,9 @@ const scriptsOf = (page: Page) => page.evaluate(() => Array.from(document.script
 async function deploy(page: Page, from: string, to: string) {
   expect(versionOf(to), 'the exports are different builds').not.toBe(versionOf(from));
   state.root = from;
+  const booted = handOver(page);
   await page.goto(`${origin}/app/login`);
-  await expect(loginHeading(page)).toBeVisible();
+  await booted;
   await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller?.scriptURL ?? '')).toBe(`${origin}/app/sw.js`);
   await expect.poll(() => page.evaluate(() => caches.keys())).toEqual([`awrad-${versionOf(from)}`]);
 
@@ -113,8 +164,9 @@ async function deploy(page: Page, from: string, to: string) {
     navigator.serviceWorker?.addEventListener('controllerchange', () => (w.controllerChanges += 1));
   });
   state.root = to; // web-build swaps the root at once
+  const rebooted = handOver(page);
   await page.reload();
-  await expect(loginHeading(page)).toBeVisible();
+  await rebooted;
   expect(await scriptsOf(page)).toEqual(expect.arrayContaining([fileOf(to, 'entry'), fileOf(to, '__common')]));
   await expect
     .poll(() => page.evaluate(() => (window as unknown as { controllerChanges: number }).controllerChanges), { timeout: 15_000 })
@@ -122,21 +174,33 @@ async function deploy(page: Page, from: string, to: string) {
   await expect.poll(() => page.evaluate(() => caches.keys())).toEqual([`awrad-${versionOf(to)}`]);
 }
 
-test('the installed app opens on /app/today and, signed out, lands on the login screen', async ({ page }) => {
+test('the installed app opens on /app/today and, signed out, hands over to the one sign-in page with /app/today as next', async ({ page }) => {
   state.root = A!;
+  const login = handOver(page);
   await page.goto(`${origin}/app/today`);
-  await expect(loginHeading(page)).toBeVisible();
-  await expect(page).toHaveURL(/\/app\/login$/);
+  const to = await login;
+  expect(`${to.pathname}${to.search}`).toBe('/login?next=%2Fapp%2Ftoday');
 });
 
-test('a deploy that changes the entry bundle takes over at the next load', async ({ page }) => {
-  expect(fileOf(B!, 'entry')).not.toBe(fileOf(A!, 'entry'));
-  await deploy(page, A!, B!);
+test('a deploy that changes route code, and so the entry bundle, takes over at the next load', async ({ page }) => {
+  const B = routeDeploy(A!);
+  expect(fileOf(B, 'entry'), 'another entry bundle').not.toBe(fileOf(A!, 'entry'));
+  expect(fileOf(B, '__common'), 'same shared bundle').toBe(fileOf(A!, '__common'));
+  // Of all the worker caches, only the entry and the login route's chunk changed.
+  const [cachedA, cachedB] = [cachedOf(A!), cachedOf(B)];
+  expect(cachedA.filter((f) => !cachedB.includes(f)).map((f) => f.replace(/-[0-9a-f]+\.js$/, ''))).toEqual([
+    '_expo/static/js/web/entry',
+    '_expo/static/js/web/login',
+  ]);
+  expect(cachedB.length).toBe(cachedA.length);
+  await deploy(page, A!, B);
+  expect(await page.evaluate((mark) => (globalThis as Record<string, unknown>)[mark], ROUTE_MARK)).toBe(true);
   // Nothing of A is served any more, even to a fresh tab.
   const fresh = await page.context().newPage();
+  const booted = handOver(fresh);
   await fresh.goto(`${origin}/app/login`);
-  await expect(loginHeading(fresh)).toBeVisible();
-  expect(await scriptsOf(fresh)).toContain(fileOf(B!, 'entry'));
+  await booted;
+  expect(await scriptsOf(fresh)).toContain(fileOf(B, 'entry'));
 });
 
 test('a deploy that changes only shared code (same entry, same CSS) is a new worker too, and the old cache goes', async ({ page }) => {

@@ -7,7 +7,7 @@ export const hasStack = Boolean(process.env.E2E_SUPABASE_URL && process.env.E2E_
 
 /**
  * Signs in through the real login form (username + password). It only submits: the caller asserts where it lands
- * (the overview, /unauthorized, or the error under the form).
+ * (the overview, the student app, or the error under the form).
  */
 export async function signIn(page: Page, username: string, password: string) {
   await page.goto('/login');

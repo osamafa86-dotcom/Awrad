@@ -8,8 +8,8 @@ import { Sidebar } from '@/components/Sidebar';
 
 const ALL = ['نظرة عامة', 'الطلاب', 'الحضور', 'طلبات الدعم', 'العادات', 'التقارير', 'الإعدادات'];
 
-function renderSidebar(role: 'admin' | 'supervisor') {
-  render(<Sidebar role={role} fullName="عبد الله المدير" signOut={vi.fn()} />);
+function renderSidebar(role: 'admin' | 'supervisor', isTracked = false) {
+  render(<Sidebar role={role} isTracked={isTracked} fullName="عبد الله المدير" signOut={vi.fn()} />);
   return within(screen.getByRole('navigation'));
 }
 
@@ -87,8 +87,38 @@ describe('Sidebar', () => {
 
   it('closes the phone drawer when «حسابي» is followed', async () => {
     const onNavigate = vi.fn();
-    render(<Sidebar role="admin" fullName="عبد الله المدير" signOut={vi.fn()} onNavigate={onNavigate} />);
+    render(<Sidebar role="admin" isTracked={false} fullName="عبد الله المدير" signOut={vi.fn()} onNavigate={onNavigate} />);
     screen.getByRole('link', { name: 'حسابي' }).click();
     expect(onNavigate).toHaveBeenCalledTimes(1);
+  });
+
+  // Spec §7.4: staff who record their own awrad switch to the student app from here, without signing in again.
+  it.each(['admin', 'supervisor'] as const)('links «أورادي» to /app/today for a tracked %s, beside the name, not among the sections', (role) => {
+    const nav = renderSidebar(role, true);
+    const mine = screen.getByRole('link', { name: 'أورادي' });
+    expect(mine).toHaveAttribute('href', '/app/today');
+    expect(nav.queryByRole('link', { name: 'أورادي' })).toBeNull();
+  });
+
+  it.each(['admin', 'supervisor'] as const)('shows no «أورادي» to an untracked %s', (role) => {
+    renderSidebar(role, false);
+    expect(screen.queryByRole('link', { name: 'أورادي' })).toBeNull();
+  });
+
+  it('«أورادي» is a full navigation (the student app is not a page of this app): the click is left to the browser', () => {
+    renderSidebar('supervisor', true);
+    let prevented: boolean | null = null;
+    // Runs after React's handlers: records whether anything took the click over, then stops jsdom's own navigation.
+    const probe = (event: Event) => {
+      prevented = event.defaultPrevented;
+      event.preventDefault();
+    };
+    document.addEventListener('click', probe);
+    try {
+      screen.getByRole('link', { name: 'أورادي' }).click();
+    } finally {
+      document.removeEventListener('click', probe);
+    }
+    expect(prevented).toBe(false);
   });
 });

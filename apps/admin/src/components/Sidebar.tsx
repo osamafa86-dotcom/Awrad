@@ -1,9 +1,10 @@
 'use client';
 
-import { LogOut, UserRound } from 'lucide-react';
+import { BookOpenCheck, LogOut, UserRound } from 'lucide-react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 
+import { STUDENT_HOME } from '@/lib/access';
 import { isCurrent, sectionsFor } from '@/lib/nav';
 import { cn } from '@/lib/utils';
 import { ar } from '@/messages/ar';
@@ -15,6 +16,8 @@ const ACCOUNT_PATH = '/account';
 
 export interface SidebarProps {
   role: 'admin' | 'supervisor';
+  /** Records their own awrad (`is_tracked`): «أورادي» opens the student app (spec §7.4). */
+  isTracked: boolean;
   fullName: string;
   /** Server Action that ends the session. */
   signOut: () => Promise<void>;
@@ -22,8 +25,11 @@ export interface SidebarProps {
   onNavigate?: () => void;
 }
 
-/** DESIGN.md §6 `Sidebar`: brand, the sections the role may open, the user with «حسابي» and sign-out (a01). */
-export function Sidebar({ role, fullName, signOut, onNavigate }: SidebarProps) {
+/**
+ * DESIGN.md §6 `Sidebar`: brand, the sections the role may open, the user with «حسابي», «أورادي» for staff who record
+ * their own awrad, and sign-out (a01).
+ */
+export function Sidebar({ role, isTracked, fullName, signOut, onNavigate }: SidebarProps) {
   const pathname = usePathname();
   const onAccount = isCurrent(ACCOUNT_PATH, pathname);
   return (
@@ -76,6 +82,20 @@ export function Sidebar({ role, fullName, signOut, onNavigate }: SidebarProps) {
           <UserRound aria-hidden="true" className="size-20 shrink-0" />
           <span>{ar.nav.account}</span>
         </Link>
+        {isTracked ? (
+          // A plain link, a full navigation: the student app is the static export Caddy serves at /app, not a page of
+          // this app; the shared session cookie signs it in (spec §7.2).
+          <a
+            href={STUDENT_HOME}
+            className={cn(
+              'flex min-h-44 items-center gap-8 rounded-md px-4 t-label-sm outline-none',
+              'hover:bg-brand-raised focus-visible:ring-2 focus-visible:ring-on-brand',
+            )}
+          >
+            <BookOpenCheck aria-hidden="true" className="size-20 shrink-0" />
+            <span>{ar.nav.myAwrad}</span>
+          </a>
+        ) : null}
         <form action={signOut}>
           <button
             type="submit"

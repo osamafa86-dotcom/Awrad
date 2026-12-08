@@ -91,4 +91,15 @@ describe('role guard (proxy.ts)', () => {
   it('still guards every page', () => {
     for (const page of ['/', '/students', '/login', '/privacy', '/api/export']) expect(guarded(page)).toBe(true);
   });
+
+  // Spec §7.1/§7.3: Caddy serves the student app at /app; the student app's own gate routes there.
+  it('never sees the student app under /app', () => {
+    for (const path of ['/app', '/app/', '/app/today', '/app/log/daily/2026-12-01', '/app/sw.js', '/app/_expo/static/js/web/entry-1.js']) {
+      expect(guarded(path), path).toBe(false);
+    }
+  });
+
+  it('still guards a dashboard path that only starts with "app"', () => {
+    for (const page of ['/apps', '/application', '/apple-touch']) expect(guarded(page), page).toBe(true);
+  });
 });

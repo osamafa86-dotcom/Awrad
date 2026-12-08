@@ -10,7 +10,7 @@ import { DEVICE_TOKEN_KEY } from '../src/lib/notifications';
 // device (delete this device's push_tokens row, by its own token, while the session can still do it under RLS) and
 // take their unsaved drafts with them — before the session is cleared.
 type AuthCb = (event: string, session: Session | null) => void;
-let authCb: AuthCb | undefined;
+let mockAuthCb: AuthCb | undefined;
 const order: string[] = [];
 const mockDeletes: Array<Record<string, unknown>> = [];
 
@@ -26,11 +26,13 @@ jest.mock('../src/lib/supabase', () => ({
   supabase: {
     auth: {
       onAuthStateChange: (cb: AuthCb) => {
-        authCb = cb;
+        mockAuthCb = cb;
         return { data: { subscription: { unsubscribe: jest.fn() } } };
       },
       signOut: async () => {
         order.push('auth.signOut');
+        // As supabase-js does: the session is removed and the listeners hear SIGNED_OUT before signOut resolves.
+        mockAuthCb?.('SIGNED_OUT', null);
         return { error: null };
       },
       getSession: async () => ({ data: { session: { user: { id: 'u1' } } } }),
@@ -63,7 +65,7 @@ const session = { user: { id: 'u1' } } as unknown as Session;
 
 async function signedIn() {
   const hook = await renderHook(() => useSession());
-  await act(() => authCb!('INITIAL_SESSION', session));
+  await act(() => mockAuthCb!('INITIAL_SESSION', session));
   await waitFor(() => expect(hook.result.current.profile).not.toBeNull());
   return hook;
 }
@@ -115,5 +117,54 @@ describe('signOut', () => {
     } finally {
       supabase.from = original;
     }
+  });
+});
+
+/**
+ * The one site (spec §7.4): signing out of the student web clears the shared cookies and lands on the dashboard's
+ * /login — not on /login?next=<this page>, which the gate would choose on its own on seeing the session go.
+ */
+describe('signOut on the one-site web', () => {
+  type Win = { location?: unknown };
+  const win = (globalThis as unknown as { window: Win }).window;
+  const savedLocation = Object.getOwnPropertyDescriptor(win, 'location');
+  const savedPreview = process.env.EXPO_PUBLIC_PREVIEW;
+  let assign: jest.Mock;
+
+  beforeEach(() => {
+    delete process.env.EXPO_PUBLIC_PREVIEW;
+    jest.replaceProperty(Platform, 'OS', 'web');
+    assign = jest.fn((to: string) => order.push(`assign ${to}`));
+    Object.defineProperty(win, 'location', { configurable: true, value: { pathname: '/app/settings', search: '', assign } });
+  });
+  afterEach(() => {
+    if (savedLocation) Object.defineProperty(win, 'location', savedLocation);
+    else delete win.location;
+    if (savedPreview === undefined) delete process.env.EXPO_PUBLIC_PREVIEW;
+    else process.env.EXPO_PUBLIC_PREVIEW = savedPreview;
+  });
+
+  test('goes to /login once the session is gone, and the gate is not told first (no detour via next)', async () => {
+    const { result } = await signedIn();
+    await act(() => result.current.signOut());
+    expect(order).toEqual(['auth.signOut', 'assign /login']);
+    expect(assign).toHaveBeenCalledTimes(1);
+    // The page is leaving: the signed-in screen stays until it does, rather than the gate reacting to the sign-out.
+    expect(result.current.session).not.toBeNull();
+  });
+
+  test('a session ended elsewhere (another tab) still reaches the gate', async () => {
+    const { result } = await signedIn();
+    await act(() => mockAuthCb!('SIGNED_OUT', null));
+    expect(result.current.session).toBeNull();
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  test('preview mode signs out in place, as before', async () => {
+    process.env.EXPO_PUBLIC_PREVIEW = '1';
+    const { result } = await signedIn();
+    await act(() => result.current.signOut());
+    expect(assign).not.toHaveBeenCalled();
+    expect(result.current.session).toBeNull();
   });
 });

@@ -1,19 +1,18 @@
 import type { Session } from '@supabase/supabase-js';
 import * as Linking from 'expo-linking';
 import { Redirect } from 'expo-router';
-import type { ReactNode } from 'react';
-import { ActivityIndicator, View } from 'react-native';
+import { useEffect, type ReactNode } from 'react';
+import { ActivityIndicator, Platform, View } from 'react-native';
 
 import { useTheme } from '../lib/theme';
+import { isOneSiteWeb } from '../lib/web';
+import { DASHBOARD_HOME, webGateTarget, type WebGateProfile, type WebGateTarget } from '../lib/webGate';
 import { ar } from '../messages/ar';
 import { AuthScreen } from './AuthScreen';
 import { Button } from './Button';
 
 /** The profile fields the guard decides on. */
-export interface GateProfile {
-  is_active: boolean;
-  is_tracked: boolean;
-}
+export type GateProfile = WebGateProfile;
 
 export interface SessionGateProps {
   session: Session | null;
@@ -34,14 +33,28 @@ export function AccountInactiveScreen({ onSignOut }: { onSignOut: () => void }) 
   );
 }
 
+/** The dashboard for an untracked account: native opens the configured site; on web it is this site's root (spec §7.6). */
 export function StaffOnWebScreen({ onSignOut }: { onSignOut: () => void }) {
   // Read literally so Expo inlines it at build time.
   const adminUrl = process.env.EXPO_PUBLIC_ADMIN_URL;
+  const openDashboard =
+    Platform.OS === 'web'
+      ? () => window.location.assign(DASHBOARD_HOME)
+      : adminUrl
+        ? () => void Linking.openURL(adminUrl)
+        : null;
   return (
     <AuthScreen brand={false} title={ar.auth.staffTitle} subtitle={ar.auth.staffBody}>
-      {adminUrl ? (
-        <Button role="link" label={ar.auth.openDashboard} onPress={() => void Linking.openURL(adminUrl)} />
-      ) : null}
+      {openDashboard ? <Button role="link" label={ar.auth.openDashboard} onPress={openDashboard} /> : null}
+      <Button variant="secondary" label={ar.auth.signOut} onPress={onSignOut} />
+    </AuthScreen>
+  );
+}
+
+/** Spec §7.3: a student whose tracking is paused stays in the student app, told why, with sign-out (one-site web). */
+export function TrackingPausedScreen({ onSignOut }: { onSignOut: () => void }) {
+  return (
+    <AuthScreen brand={false} title={ar.auth.trackingPaused}>
       <Button variant="secondary" label={ar.auth.signOut} onPress={onSignOut} />
     </AuthScreen>
   );
@@ -67,7 +80,29 @@ export function Splash() {
 
 const noop = () => {};
 
-/** Wraps the `(auth)` routes: a signed-in visitor has no business on the login screens (loop-free: tabs bounce to login only when `!session`). */
+/**
+ * The one-site web's decision for this page (spec §7.3), or null on native and in preview, which keep their in-app
+ * screens. A `navigate` target is followed with a full navigation (the dashboard is another app on the same host);
+ * meanwhile the gate shows the splash. The browser path is read here, so the decision itself stays pure. `expo export`
+ * renders each route in Node, without a window: there the session is still loading, so no decision is due (null).
+ */
+function useWebGate(props: Pick<SessionGateProps, 'session' | 'profile' | 'loading' | 'error'>): WebGateTarget | null {
+  const target =
+    isOneSiteWeb() && typeof window !== 'undefined'
+      ? webGateTarget({ ...props, pathname: window.location.pathname, search: window.location.search })
+      : null;
+  const leaveFor = target?.kind === 'navigate' ? target.to : null;
+  useEffect(() => {
+    if (leaveFor) window.location.assign(leaveFor);
+  }, [leaveFor]);
+  return target;
+}
+
+/**
+ * Wraps the `(auth)` routes: a signed-in visitor has no business on the login screens (loop-free: tabs bounce to login
+ * only when `!session`). On the one-site web the login route itself hands over to the dashboard's /login (login.tsx),
+ * and a signed-in visitor goes on to the tabs, where SessionGate decides by role.
+ */
 export function AuthRouteGuard({
   session,
   loading,
@@ -83,9 +118,14 @@ export function AuthRouteGuard({
  * Guards the signed-in app (`(tabs)`); mount it inside a navigator so its Redirect can fire.
  * Decides what a signed-in/out visitor may see. Nothing from the app renders until the profile is
  * known: signed in without a profile (and no error) is still "loading", so tabs never flash.
+ * On the one-site web the role decides first (useWebGate): signed out → the dashboard's /login, untracked staff → the
+ * dashboard, a paused student → the notice; loading, a failed profile and an inactive account stay in place as below.
  */
 export function SessionGate({ session, profile, loading, error, onRetry, onSignOut, children }: SessionGateProps) {
   const signOut = onSignOut ?? noop;
+  const web = useWebGate({ session, profile, loading, error });
+  if (web?.kind === 'navigate') return <Splash />;
+  if (web?.kind === 'notice') return <TrackingPausedScreen onSignOut={signOut} />;
   if (loading) return <Splash />;
   if (!session) return <Redirect href="/(auth)/login" />;
   if (!profile) {

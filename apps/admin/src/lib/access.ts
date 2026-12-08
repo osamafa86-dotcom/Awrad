@@ -1,11 +1,15 @@
 // GUARD-1: who may open which route of the dashboard. Pure so it is unit-tested and shared by proxy.ts.
 // RLS remains the security boundary; this only keeps people out of screens that would be empty for them.
+// One site (spec §7.3): the role decides where each person lands — staff on the dashboard, students in the student
+// app under /app (Caddy serves it; the proxy never sees it, but the sign-in action asks about a `next` there).
 
 export type Role = 'student' | 'supervisor' | 'admin';
 
 export interface AccessProfile {
   role: Role;
   isActive: boolean;
+  /** Records their own awrad (`profiles.is_tracked`): staff may then use the student app too. */
+  isTracked: boolean;
 }
 
 export type Access = { kind: 'allow' } | { kind: 'redirect'; to: string };
@@ -21,6 +25,10 @@ export interface AccessInput {
 
 export const LOGIN_PATH = '/login';
 export const UNAUTHORIZED_PATH = '/unauthorized';
+/** The student app's base path on the one site (apps/mobile app.json `experiments.baseUrl`). */
+export const STUDENT_APP_PATH = '/app';
+/** Where a student lands: the student app's «اليوم». */
+export const STUDENT_HOME = '/app/today';
 /** The sign-in page (username + password); signed-in staff never see it. */
 const AUTH_PATHS = [LOGIN_PATH];
 /** Public pages anyone may open, signed in or not, whatever the role: the privacy policy (F-80) the mobile app links to. */
@@ -50,14 +58,23 @@ export function resolveAccess({ pathname, search = '', signedIn, profile }: Acce
   if (PUBLIC_PATHS.includes(pathname)) return allow;
 
   const onAuthPage = AUTH_PATHS.some((path) => inSection(pathname, path));
+  const inStudentApp = inSection(pathname, STUDENT_APP_PATH);
 
   if (!signedIn) {
     return onAuthPage ? allow : redirect(`${LOGIN_PATH}?next=${encodeURIComponent(pathname + search)}`);
   }
 
-  if (!isStaff(profile)) {
+  // No cross redirect unless the role is known (spec §7.3, the no-loop rule): a missing or unreadable profile, or an
+  // inactive account, is shown in place on /unauthorized, whichever side it was headed for.
+  if (profile === null || !profile.isActive) {
     return pathname === UNAUTHORIZED_PATH ? allow : redirect(UNAUTHORIZED_PATH);
   }
+
+  // A student's place is the student app: any dashboard page (the login and refusal pages too) sends them there.
+  if (profile.role === 'student') return inStudentApp ? allow : redirect(STUDENT_HOME);
+
+  // Staff use the student app only when they record their own awrad; otherwise its pages send them to the overview.
+  if (inStudentApp) return profile.isTracked ? allow : redirect('/');
 
   if (onAuthPage || pathname === UNAUTHORIZED_PATH) return redirect('/');
 
@@ -71,7 +88,8 @@ export function resolveAccess({ pathname, search = '', signedIn, profile }: Acce
 const PROBE_ORIGIN = 'http://awrad.invalid';
 
 /**
- * Where to go after signing in: a same-origin dashboard path from `?next=`, else the overview.
+ * Where to go after signing in: a same-origin path from `?next=` — a dashboard page or one of the student app under
+ * /app (resolveAccess then decides whether the role may land there) — else the overview.
  * The value is resolved the way the browser will resolve it (the URL parser drops tabs and newlines
  * and treats `\` as `/`), and only a result on our own origin is kept, so `//evil`, `/\evil` and
  * `/<tab>/evil` cannot become open redirects. The sign-in pages themselves are not a destination.

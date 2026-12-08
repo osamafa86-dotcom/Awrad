@@ -148,12 +148,12 @@ test.describe('signed in', () => {
     await expect(page).toHaveURL(OVERVIEW);
   });
 
-  test('a student is turned away to /unauthorized', async ({ page }) => {
+  test('a student lands on the student app, and a dashboard page sends them back there (spec §7.3)', async ({ page }) => {
+    // Only the URL is checked: on the one site Caddy serves /app; here nothing under /app reaches a page (proxy.ts).
     await signIn(page, TEST_USERS.p1.username, E2E_PASSWORD);
-    await expect(page).toHaveURL(/\/unauthorized$/);
-    // A heading, not bare text: after the client navigation Next's route announcer repeats the title.
-    await expect(page.getByRole('heading', { name: ar.unauthorized.staffOnlyTitle })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'تسجيل الخروج' })).toBeVisible();
+    await expect(page).toHaveURL(/\/app\/today$/);
+    await page.goto('/students');
+    await expect(page).toHaveURL(/\/app\/today$/);
   });
 
   test('an admin sees the sidebar with the seven sections', async ({ page }) => {

@@ -639,7 +639,7 @@ const PHONE_SCREENS: ReadonlyArray<{ name: string; tabs: boolean; open(p: Page):
     open: async (p) => {
       await p.goto('/app/settings');
       await expect(visibleTestId(p, 'account-header')).toBeVisible();
-      // The privacy link (EXPO_PUBLIC_ADMIN_URL is set for the smoke export).
+      // The privacy link: on web it is the site's own /privacy (spec §7.6), with or without EXPO_PUBLIC_ADMIN_URL.
       await expect(p.getByText(ar.settings.privacy, { exact: true }).filter({ visible: true })).toBeVisible();
     },
   },

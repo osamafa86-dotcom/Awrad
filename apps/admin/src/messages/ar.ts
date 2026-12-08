@@ -69,6 +69,8 @@ export const ar = {
     settings: 'الإعدادات',
     /** The signed-in user's own page (/account), beside their name. */
     account: 'حسابي',
+    /** Staff who record their own awrad: the student app (/app/today), beside their name (spec §7.4). */
+    myAwrad: 'أورادي',
     openMenu: 'فتح القائمة',
     closeMenu: 'إغلاق القائمة',
   },
@@ -800,7 +802,7 @@ export const ar = {
     retry: 'أعد المحاولة',
   },
   unauthorized: {
-    /** a30: a student (or an account without a profile) opened the dashboard. */
+    /** a30: a signed-in account whose profile could not be read (a student goes to the student app instead). */
     staffOnlyTitle: 'هذه اللوحة للمشرفين',
     staffOnlyBody: 'إن كنت طالبًا فسجّل أورادك من تطبيق أوراد على جوالك.',
     /** a30: a deactivated staff or student account. */
