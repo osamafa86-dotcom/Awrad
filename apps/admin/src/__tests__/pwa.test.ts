@@ -1,6 +1,6 @@
 // @vitest-environment node
-// PWA brief §B.1: the dashboard installs to a phone's home screen as «لوحة أوراد» — a manifest, the viewport and the
-// iOS tags — with no zoom lock and no service worker.
+// One site for everyone: the dashboard's manifest is the single installed app, «أوراد», opening on the student's today
+// (the session gate sends staff on to the dashboard) — a manifest, the viewport and the iOS tags, no zoom lock.
 import { darkColors, lightColors } from '@awrad/design-tokens';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -26,17 +26,24 @@ function png(src: string) {
 describe('dashboard manifest', () => {
   const m = manifest();
 
-  it('installs «لوحة أوراد» in Arabic (RTL), standalone, opening on the overview', () => {
+  it('installs «أوراد» in Arabic (RTL), standalone, opening on the student\'s today across the whole site', () => {
     expect(m).toMatchObject({
-      name: ar.app.title,
-      short_name: ar.app.shortName,
+      id: '/',
+      name: 'أوراد — مفاتيح العلوم',
+      short_name: 'أوراد',
       description: ar.app.tagline,
       lang: 'ar',
       dir: 'rtl',
-      start_url: '/',
+      start_url: '/app/today',
       scope: '/',
       display: 'standalone',
     });
+  });
+
+  it('keeps the installed names apart from the dashboard page title', () => {
+    expect(ar.app.installName).toBe('أوراد — مفاتيح العلوم');
+    expect(ar.app.installShortName).toBe('أوراد');
+    expect(ar.app.title).toBe('أوراد — لوحة الإشراف');
   });
 
   it('takes its splash and theme colour from the brand token', () => {
@@ -71,7 +78,7 @@ describe('root layout', async () => {
   });
 
   it('names the home-screen app and gives iOS its icon and status bar', () => {
-    expect(metadata.appleWebApp).toEqual({ capable: true, title: ar.app.shortName, statusBarStyle: 'default' });
+    expect(metadata.appleWebApp).toEqual({ capable: true, title: 'أوراد', statusBarStyle: 'default' });
     expect(metadata.other).toEqual({ 'apple-mobile-web-app-capable': 'yes' });
     expect(metadata.icons).toMatchObject({ apple: [{ url: '/icons/apple-touch-icon.png', sizes: '180x180' }] });
     expect(png('/icons/apple-touch-icon.png')).toEqual({ width: 180, height: 180, colorType: 2 });
@@ -86,6 +93,12 @@ describe('role guard (proxy.ts)', () => {
     expect(guarded('/manifest.webmanifest')).toBe(false);
     expect(guarded('/icons/icon-192.png')).toBe(false);
     expect(guarded('/icons/apple-touch-icon.png')).toBe(false);
+    expect(guarded('/icons/maskable-512.png')).toBe(false);
+  });
+
+  it('lets every icon the manifest lists through signed out', () => {
+    for (const icon of manifest().icons ?? []) expect(guarded(icon.src), icon.src).toBe(false);
+    expect(guarded(manifest().start_url ?? '')).toBe(false);
   });
 
   it('still guards every page', () => {

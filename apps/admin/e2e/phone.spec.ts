@@ -8,7 +8,7 @@ import { TEST_USERS } from './users';
 
 // PWA brief §B: the dashboard on a phone — nothing pans sideways (tables scroll in their own box), no field makes iOS
 // zoom in, nothing double-tap zooms, nothing bounces, controls clear the notch and the home indicator; and it installs
-// to the home screen («لوحة أوراد») without a service worker. Viewports are set here, so it runs in the mobile project.
+// to the home screen as the one app «أوراد» (opening on the student's today) without a dashboard service worker. Viewports are set here, so it runs in the mobile project.
 
 test.beforeEach(({}, testInfo) => {
   test.skip(testInfo.project.name !== 'mobile', 'phone checks: once, in the mobile project');
@@ -138,17 +138,19 @@ test.describe('signed out, installed (safe areas)', () => {
 });
 
 test.describe('installable (PWA §B.1)', () => {
-  test('the manifest is served signed out: names, RTL Arabic, standalone from /, token colours, icons', async ({ request }) => {
+  test('the manifest is served signed out: names, RTL Arabic, standalone from /app/today, token colours, icons', async ({ request }) => {
     const res = await request.get('/manifest.webmanifest', { maxRedirects: 0 });
     expect(res.status()).toBe(200);
     expect(res.headers()['content-type']).toContain('application/manifest+json');
     const manifest = (await res.json()) as Record<string, unknown> & { icons: Array<{ src: string; sizes: string; purpose?: string }> };
     expect(manifest).toMatchObject({
-      name: ar.app.title,
-      short_name: ar.app.shortName,
+      id: '/',
+      name: 'أوراد — مفاتيح العلوم',
+      short_name: 'أوراد',
       lang: 'ar',
       dir: 'rtl',
-      start_url: '/',
+      start_url: '/app/today',
+      scope: '/',
       display: 'standalone',
       background_color: tokens.color['bg/brand'].light.hex,
       theme_color: tokens.color['bg/brand'].light.hex,
@@ -188,7 +190,7 @@ test.describe('installable (PWA §B.1)', () => {
     ]);
     expect(head.capable).toEqual(['yes']);
     expect(head.appleCapable).toEqual(['yes']);
-    expect(head.title).toEqual([ar.app.shortName]);
+    expect(head.title).toEqual(['أوراد']);
     expect(head.statusBar).toEqual(['default']);
     expect(head.manifest).toEqual(['/manifest.webmanifest']);
     expect(head.touchIcon).toEqual(['/icons/apple-touch-icon.png']);

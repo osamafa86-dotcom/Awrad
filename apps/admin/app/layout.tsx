@@ -29,7 +29,7 @@ export const metadata: Metadata = {
   description: ar.app.tagline,
   // Home-screen install on iOS (PWA brief §B.1); the manifest (app/manifest.ts) serves Android. `default`: an opaque
   // status bar with the page laid out below it (`black-translucent` would draw white text over the light pages).
-  appleWebApp: { capable: true, title: ar.app.shortName, statusBarStyle: 'default' },
+  appleWebApp: { capable: true, title: ar.app.installShortName, statusBarStyle: 'default' },
   icons: { apple: [{ url: '/icons/apple-touch-icon.png', sizes: '180x180' }] },
   // Next writes only mobile-web-app-capable; iOS before 16.4 (no manifest support) reads the Apple name.
   other: { 'apple-mobile-web-app-capable': 'yes' },
