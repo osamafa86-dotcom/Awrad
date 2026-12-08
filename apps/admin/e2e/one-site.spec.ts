@@ -27,21 +27,20 @@ const loginFor = (next: string) => at(`/login?next=${encodeURIComponent(next)}`)
 /**
  * Every document the tab requests from now on, redirect hops included (a server redirect is a request of its own, a
  * full navigation of the student app is one too), as a path for the one site and a full URL elsewhere. A loop between
- * the two apps would keep adding to it.
+ * the two apps would keep adding to it. Read from the browser's own network log (DevTools protocol): while a test has
+ * a route set, Playwright's request events leave out a redirect into the student worker's scope (/login → /app/today).
  */
-function trackDocuments(page: Page): string[] {
+async function trackDocuments(page: Page): Promise<string[]> {
   const loads: string[] = [];
-  page.on('request', (request) => {
-    let mainFrame = false;
-    try {
-      mainFrame = request.isNavigationRequest() && request.frame() === page.mainFrame();
-    } catch {
-      // A request without a frame (a service worker's own) is not a document of this tab.
-    }
-    if (!mainFrame) return;
-    const url = new URL(request.url());
+  const cdp = await page.context().newCDPSession(page);
+  const { frameTree } = await cdp.send('Page.getFrameTree');
+  const tab = frameTree.frame.id;
+  cdp.on('Network.requestWillBeSent', ({ type, frameId, request }) => {
+    if (type !== 'Document' || frameId !== tab) return;
+    const url = new URL(request.url);
     loads.push(url.origin === SITE ? `${url.pathname}${url.search}` : url.href);
   });
+  await cdp.send('Network.enable');
   return loads;
 }
 
@@ -61,10 +60,10 @@ function hopsOf(loads: string[], from = 0): string[] {
 async function expectSettled(
   page: Page,
   loads: string[],
-  { url, ready, max, from = 0 }: { url: string; ready: Locator; max: number; from?: number },
+  { url, ready, max, from = 0, timeout }: { url: string; ready: Locator; max: number; from?: number; timeout?: number },
 ) {
-  await expect(page).toHaveURL(url);
-  await expect(ready).toBeVisible();
+  await expect(page).toHaveURL(url, { timeout });
+  await expect(ready).toBeVisible({ timeout });
   const before = loads.length;
   await page.waitForTimeout(QUIET_MS);
   expect(loads.slice(before), `documents after ${url} showed`).toEqual([]);
@@ -178,7 +177,7 @@ test.describe('signed out', () => {
   test('a dashboard page sends to /login with the page as next, and /APP/… is the dashboard’s (row: signed out, dashboard page)', async ({
     page,
   }) => {
-    const loads = trackDocuments(page);
+    const loads = await trackDocuments(page);
     await page.goto('/students?q=1');
     await expectSettled(page, loads, { url: loginFor('/students?q=1'), ready: loginForm(page), max: 2 });
     // /app is matched case-sensitively, as Caddy's path_regexp does: /APP/today is a dashboard path, guarded by Next.
@@ -190,7 +189,7 @@ test.describe('signed out', () => {
   test('a page of the student app hands over to /login with that page as next, in one hop (row: signed out, /app page)', async ({
     page,
   }) => {
-    const loads = trackDocuments(page);
+    const loads = await trackDocuments(page);
     await page.goto('/app/weekly?from=link');
     await expectSettled(page, loads, { url: loginFor('/app/weekly?from=link'), ready: loginForm(page), max: 2 });
     // A bare /app is not the app (it sits outside the worker's scope): 308 to /app/, the app's index, kept as next.
@@ -215,7 +214,7 @@ test.describe('signed out', () => {
       expect(answer.headers().location, path).toBe(at(to));
     }
     // In the browser the old link reaches the student app's page, which asks for the one sign-in.
-    const loads = trackDocuments(page);
+    const loads = await trackDocuments(page);
     await page.goto(`${OLD}/log/daily/${day}`);
     const login = loginFor(`/app/log/daily/${day}`);
     await expectSettled(page, loads, { url: login, ready: loginForm(page), max: 3 });
@@ -250,7 +249,7 @@ test.describe('signed in', () => {
     const seeded = habits.data.map((habit) => habit.name as string).filter((name) => !TEST_HABIT_PREFIXES.some((p) => name.startsWith(p)));
     expect(seeded.length, 'the seed has daily habits').toBeGreaterThan(0);
 
-    const loads = trackDocuments(page);
+    const loads = await trackDocuments(page);
     await page.goto('/login');
     await signInAs(page, 'student');
     await expectSettled(page, loads, { url: at('/app/today'), ready: todayScreen(page), max: 2 });
@@ -264,7 +263,7 @@ test.describe('signed in', () => {
   test('a signed-in student who opens the dashboard — /, /students, /login, /unauthorized — is sent to /app/today, not /unauthorized (rows: student, / and any dashboard page)', async ({
     page,
   }) => {
-    const loads = trackDocuments(page);
+    const loads = await trackDocuments(page);
     await page.goto('/login');
     await signInAs(page, 'student');
     await expect(todayScreen(page)).toBeVisible();
@@ -279,7 +278,7 @@ test.describe('signed in', () => {
   test('staff who do not record their awrad land on the overview, and a page of the student app sends them back to it (rows: staff, /login; staff with is_tracked = false, /app)', async ({
     page,
   }) => {
-    const loads = trackDocuments(page);
+    const loads = await trackDocuments(page);
     await page.goto('/login');
     await signInAs(page, 'staff');
     await expectSettled(page, loads, { url: at('/'), ready: dashboard(page), max: 2 });
@@ -294,7 +293,7 @@ test.describe('signed in', () => {
   test('staff who record their awrad: one sign-in from /app/weekly lands there, then «لوحة الإشراف» and «أورادي» go back and forth with no sign-in (row: staff with is_tracked = true; focus 3)', async ({
     page,
   }) => {
-    const loads = trackDocuments(page);
+    const loads = await trackDocuments(page);
     await page.goto('/app/weekly');
     await expect(page).toHaveURL(loginFor('/app/weekly'));
     await signInAs(page, 'tracked');
@@ -322,7 +321,7 @@ test.describe('signed in', () => {
   test('a student whose tracking is paused sees the notice and sign-out in place, with no redirect (row: student with is_tracked = false)', async ({
     page,
   }) => {
-    const loads = trackDocuments(page);
+    const loads = await trackDocuments(page);
     await page.goto('/login');
     await signInAs(page, 'paused');
     const notice = visible(page.getByText(studentAr.auth.trackingPaused, { exact: true }));
@@ -334,7 +333,7 @@ test.describe('signed in', () => {
   test('a deactivated account is shown in place on each side: /unauthorized on the dashboard, the inactive screen in the student app (row: inactive account)', async ({
     page,
   }) => {
-    const loads = trackDocuments(page);
+    const loads = await trackDocuments(page);
     await page.goto('/login');
     await signInAs(page, 'inactive');
     const refused = page.getByRole('heading', { name: ar.unauthorized.inactiveTitle });
@@ -351,7 +350,7 @@ test.describe('signed in', () => {
   test('a profile the student app cannot load is shown in place with a retry, and nothing navigates (row: profile failed to load)', async ({
     page,
   }) => {
-    const loads = trackDocuments(page);
+    const loads = await trackDocuments(page);
     await page.goto('/login');
     await signInAs(page, 'student');
     await expect(todayScreen(page)).toBeVisible();
@@ -360,7 +359,8 @@ test.describe('signed in', () => {
     const from = loads.length;
     await page.reload();
     const failed = visible(page.getByText(studentAr.auth.profileLoadFailed, { exact: true }));
-    await expectSettled(page, loads, { url: at('/app/today'), ready: failed, max: 1, from });
+    // The splash stays while supabase-js tries the read three more times (1, 2 and 4 seconds apart).
+    await expectSettled(page, loads, { url: at('/app/today'), ready: failed, max: 1, from, timeout: 20_000 });
     await page.unroute(/\/rest\/v1\/profiles\b/);
     await visible(page.getByRole('button', { name: studentAr.auth.retry })).click();
     await expect(todayScreen(page)).toBeVisible();
@@ -371,7 +371,7 @@ test.describe('signed in', () => {
     page,
   }) => {
     const day = addDays(todayIn(TEST_TIMEZONE), -1);
-    const loads = trackDocuments(page);
+    const loads = await trackDocuments(page);
     await page.goto(`${OLD}/log/daily/${day}`);
     await expect(page).toHaveURL(loginFor(`/app/log/daily/${day}`));
     await signInAs(page, 'student');
@@ -435,7 +435,7 @@ test.describe('signed in', () => {
     page,
     context,
   }) => {
-    const loads = trackDocuments(page);
+    const loads = await trackDocuments(page);
     await page.goto('/login');
     await signInAs(page, 'student');
     await expect(todayScreen(page)).toBeVisible();
@@ -461,7 +461,7 @@ test.describe('signed in', () => {
     page,
     context,
   }) => {
-    const loads = trackDocuments(page);
+    const loads = await trackDocuments(page);
     await page.goto('/app/weekly');
     await signInAs(page, 'student');
     await expect(weekScreen(page)).toBeVisible();
@@ -482,7 +482,7 @@ test.describe('signed in', () => {
     page,
     context,
   }) => {
-    const loads = trackDocuments(page);
+    const loads = await trackDocuments(page);
     await page.goto('/app/weekly');
     await signInAs(page, 'student');
     await expect(weekScreen(page)).toBeVisible();
@@ -500,7 +500,7 @@ test.describe('signed in', () => {
     page,
     context,
   }) => {
-    const loads = trackDocuments(page);
+    const loads = await trackDocuments(page);
     await page.goto('/login');
     await signInAs(page, 'student');
     await expect(todayScreen(page)).toBeVisible();
@@ -527,7 +527,7 @@ test.describe('signed in', () => {
   }) => {
     // auth-js retries a refresh that cannot reach GoTrue for up to 30 seconds before it gives up.
     test.setTimeout(120_000);
-    const loads = trackDocuments(page);
+    const loads = await trackDocuments(page);
     await page.goto('/app/weekly');
     await signInAs(page, 'student');
     await expect(weekScreen(page)).toBeVisible();
