@@ -119,7 +119,7 @@ printf '%s\nSITE=awrad-prod\nADMIN_HOST=awrad.example.org\nAPP_HOST=app.awrad.ex
   "$secrets" > "$T/prod.env"
 { cat "$T/prod.env"; printf 'AWRAD_SECRETS=/srv/custom/secrets\nWEB_ROOT=/srv/custom/web\n'; } > "$T/prod-paths.env"
 
-# assert <label> <env file> <expected SITE> <ADMIN> <APP> <API> <MAIL> <secrets dir> <web root>
+# assert <label> <env file> <expected SITE> <ADMIN> <APP> <API> <MAIL> <secrets dir> <web root>   (APP "" = no old address)
 assert_env() {
   local label=$1 envf=$2
   if ! render "$COMPOSE" "$envf" > "$T/out.yml" 2> "$T/err.txt"; then
@@ -149,8 +149,9 @@ if aliases != want:
 keys = re.findall(r"^  ([A-Za-z0-9_.-]+):\s*$", text.split("\nvolumes:\n")[0].split("services:\n", 1)[-1], re.M)
 if any(k.startswith("awrad") for k in keys):
     problems.append("service names carry a site: %s" % keys)
+# APP_HOST is the old student address (spec §7.7): optional; where set, GoTrue still allows it as a redirect target.
 for f, n in (("API_EXTERNAL_URL: https://%s" % api, 1), ("GOTRUE_SITE_URL: https://%s" % admin, 1),
-             ("GOTRUE_URI_ALLOW_LIST: https://%s,https://%s" % (admin, app), 1),
+             ("GOTRUE_URI_ALLOW_LIST: https://%s%s" % (admin, ",https://" + app if app else ""), 1),
              ("GOTRUE_SMTP_HOST: %s-mail" % site, 1), ("GOTRUE_SMTP_ADMIN_EMAIL: noreply@%s" % admin, 1),
              ("GOTRUE_MAILER_TEMPLATES_MAGIC_LINK: https://%s/auth-templates/magic-link.html" % api, 1),
              ("@%s-db:5432/postgres" % site, 2), ("PGHOST: %s-db" % site, 2),
@@ -163,7 +164,8 @@ for f, n in (("API_EXTERNAL_URL: https://%s" % api, 1), ("GOTRUE_SITE_URL: https
              ("- /opt/sites/%s/import:/import" % site, 1),
              ("SUPABASE_URL: https://%s" % api, 2), ("NEXT_PUBLIC_SUPABASE_URL: https://%s" % api, 2),
              # Task 8: the credentials message links the student web; a build arg and the runtime env, like the above.
-             ("NEXT_PUBLIC_STUDENT_APP_URL: https://%s" % app, 2),
+             # One site (spec §7.6): that link is the dashboard's host; the student web's admin URL is the same root.
+             ("NEXT_PUBLIC_STUDENT_APP_URL: https://%s" % admin, 2),
              ("EXPO_PUBLIC_SUPABASE_URL: https://%s" % api, 1), ("EXPO_PUBLIC_ADMIN_URL: https://%s" % admin, 1),
              ("image: %s-admin:latest" % site, 1), ("image: %s-workspace:latest" % site, 2),
              ("- %s/mail-ui.htpasswd:/run/secrets/mail-ui.htpasswd:ro" % secrets, 1), ("- %s:/out" % web, 1),
@@ -179,8 +181,8 @@ for f in ("profiles: [tools]", "networks: [default]", "--counts-only", "PGHOST: 
 if "aliases" in block or "web" in block.split("networks:", 1)[-1].split("\n", 1)[0]:
     problems.append("import service joins deploy_default or has aliases")
 https = set(re.findall(r"https://([A-Za-z0-9.-]+)", text))
-if https != {admin, app, api, mail}:
-    problems.append("public URLs %s (expected the four hosts)" % sorted(https))
+if https != {admin, api, mail} | ({app} if app else set()):
+    problems.append("public URLs %s (expected the hosts given)" % sorted(https))
 if site != "awrad":
     for bad in (r"emdatra", r"/opt/sites/awrad/", r"/srv/sites/www/awrad-app", r"(?<![\w-])awrad-(auth|rest|functions|mail|admin|db|workspace|app|api)\b"):
         if re.search(bad, text):
@@ -234,6 +236,15 @@ if printf '%s\n' "$build_stage" | grep -qx 'ARG NEXT_PUBLIC_STUDENT_APP_URL' \
   && printf '%s\n' "$build_stage" | grep -q 'test -n "$NEXT_PUBLIC_STUDENT_APP_URL"'; then
   ok "Dockerfile.admin builds with NEXT_PUBLIC_STUDENT_APP_URL and refuses an empty one"
 else ko "Dockerfile.admin: the build stage lacks ARG NEXT_PUBLIC_STUDENT_APP_URL or its test -n"; fi
+# One site (spec §7.1, §7.7): the export is built for /app by apps/mobile/app.json (experiments.baseUrl) alone —
+# web-build.sh overrides no base URL — and web-build.sh refuses an export whose index does not load /app/_expo/static.
+base=$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["expo"].get("experiments", {}).get("baseUrl", ""))' \
+  "$DIR/../../apps/mobile/app.json" 2>/dev/null || true)
+wb=$(grep -v '^[[:space:]]*#' "$DIR/web-build.sh")
+if [ "$base" = /app ] && ! printf '%s\n' "$wb" | grep -qiE '(^|[^[:alpha:]])base[-_]?(url|path)' \
+  && printf '%s\n' "$wb" | grep -qF "grep -q 'src=\"/app/_expo/static/js/web/entry-'"; then
+  ok "the student web is exported for /app (app.json baseUrl; web-build.sh overrides none and checks /app/_expo/static)"
+else ko "base path: app.json experiments.baseUrl «$base» (expected /app), or web-build.sh overrides it or lacks the /app/_expo/static check"; fi
 for s in seed-demo.sh web-build.sh migrate.sh; do
   hit=$(grep -v '^[[:space:]]*#' "$DIR/$s" | grep -nE 'emdatra|-p awrad|awrad_default|awrad-(auth|db)\b' || true)
   if [ -z "$hit" ]; then ok "$s names no site or host of its own"
@@ -253,9 +264,9 @@ else ko "awrad.caddy.tmpl: __SITE__ ×$tn (expected $SITE_TOKENS), placeholders 
 
 # Final review ops I1 / Ruling FIN-3: GoTrue keys its per-client limits (/token) on the header compose names, and
 # the API block sets it from {client_ip} (header_up replaces any value a client sent). Ops M2: framing, sniffing and
-# referrer headers on the admin and app blocks (defaults with ?, so the dashboard's own headers win); none on the API
-# or the mailbox, which serve JSON and Mailpit's own UI.
-if msg=$(python3 -I - "$TMPL" "$COMPOSE" <<'PY'
+# referrer headers on the dashboard's host, which serves the student web too (defaults with ?, so the dashboard's own
+# headers win); none on the API or the mailbox, which serve JSON and Mailpit's own UI.
+if msg=$(python3 -I - "$TMPL" "$COMPOSE" "$DIR/legacy-sw.js" <<'PY'
 import re, sys
 tmpl = open(sys.argv[1], encoding="utf-8").read()
 compose = open(sys.argv[2], encoding="utf-8").read()
@@ -296,45 +307,176 @@ else:
             problems.append("the /auth/v1 block does not answer @%s with 404" % name)
         elif proxy < 0 or respond > proxy:
             problems.append("the /auth/v1 block answers @%s after reverse_proxy" % name)
-security =['?X-Frame-Options "DENY"', '?X-Content-Type-Options "nosniff"', '?Referrer-Policy "strict-origin-when-cross-origin"']
-for name in ("__ADMIN__", "__APP__"):
-    for line in security:
-        if line not in blocks.get(name, ""):
-            problems.append("%s lacks %s" % (name, line))
-if "frame-ancestors 'none'" not in blocks.get("__ADMIN__", ""):
-    problems.append("__ADMIN__ lacks frame-ancestors 'none'")
-for name in ("__API__", "__MAIL__"):
+def sub(body, opener):  # the body of the first block one tab deep that opens with `<opener> {`, or None
+    m = re.search(r"(?ms)^\t" + re.escape(opener) + r" \{\n(.*?)^\t\}$", body)
+    return m.group(1) if m else None
+def lines_of(body):
+    return [l.strip() for l in (body or "").splitlines()]
+def site_level(body):  # the directives of a site block outside its sub-blocks
+    out, depth = [], 0
+    for line in body.splitlines():
+        if depth == 0:
+            out.append(line.strip())
+        depth += line.count("{") - line.count("}")
+    return out
+security = ['?X-Frame-Options "DENY"', '?X-Content-Type-Options "nosniff"', '?Referrer-Policy "strict-origin-when-cross-origin"']
+html = "match header Content-Type text/html*"
+# One site (spec §7.1, §7.7): the dashboard's host serves everyone. Its site-level headers (noindex, no Server, the
+# security headers of ops M2: no framing, no sniffing, no full-URL referrers) cover the dashboard and the student web.
+admin = blocks.get("__ADMIN__", "")
+top = sub(admin, "header") or ""
+for line in ['X-Robots-Tag "noindex, nofollow"', "-Server", "?Content-Security-Policy \"frame-ancestors 'none'\""] + security:
+    if line not in lines_of(top):
+        problems.append("__ADMIN__'s site-level header lacks %s" % line)
+# /app is the student web (the Expo export, built with the /app base path; its files sit unprefixed in the web root),
+# exactly as apps/mobile/e2e/student-web.mjs serves it in the tests: a bare /app is 308 to /app/ with the query kept
+# (the worker's scope is /app/); /app/* is the export with the prefix stripped; a past day or week is its exported
+# placeholder page (QA-15); then the file, the file + .html, the directory's index.html, and the SPA's /index.html.
+# Matched case-sensitively (path_regexp, not Caddy's case-insensitive path/handle_path): /APP/… is not the student web
+# for Next's proxy matcher either, so it goes to Next, which guards it like any dashboard path.
+lv = site_level(admin)
+for want in ("@app_bare path_regexp ^/app$", "redir @app_bare /app/{?query} 308", "@app path_regexp ^/app/"):
+    if want not in lv:
+        problems.append("__ADMIN__ lacks %r at the site level" % want)
+for l in lv:
+    if l.startswith("@") and "/app" in l and not re.match(r"@\w+ path_regexp \^/app", l):
+        problems.append("__ADMIN__ matches /app other than case-sensitively: %r" % l)
+if re.search(r"(?m)^\s*(handle_path|handle /app|route /app)", admin) or "(?i)" in admin:
+    problems.append("__ADMIN__ routes /app with a case-insensitive matcher (handle_path, handle /app or (?i))")
+app = sub(admin, "handle @app")
+if app is None:
+    problems.append("__ADMIN__ has no `handle @app` block for the student web")
+else:
+    # Caddy runs rewrite before uri, so the log rewrite matches and targets the prefixed path; the strip follows.
+    for want in ("uri strip_prefix /app", "root * /srv/www/__SITE__-app/current",
+                 "@log path_regexp ^/app/log/(daily|weekly)/[^/]+$", 'rewrite @log "/app/log/[period]/[date].html"',
+                 "try_files {path} {path}.html {path}/index.html /index.html", "file_server",
+                 # PWA brief §A.3/§A.6: the student web's HTML and its worker are revalidated on every load (a deploy is
+                 # seen at the next load; the worker's network-first navigations never get a stale page). QA-01: HTML
+                 # is no-transform (Cloudflare injects no analytics beacon); the static export sets no value of its own.
+                 html, 'Cache-Control "no-cache, no-transform"', "@sw path /app/sw.js", 'header @sw Cache-Control "no-cache"'):
+        if want not in lines_of(app):
+            problems.append("__ADMIN__ handle @app lacks %r" % want)
+dash = sub(admin, "handle")
+if dash is None or "reverse_proxy __SITE__-admin:3000" not in lines_of(dash):
+    problems.append("__ADMIN__ has no catch-all `handle` proxying to __SITE__-admin:3000")
+elif html not in lines_of(dash) or 'Cache-Control "^(.+)$" "$1, no-transform"' not in lines_of(dash):
+    problems.append("__ADMIN__'s dashboard HTML lacks an appended Cache-Control no-transform")
+if admin.count("reverse_proxy ") != 1:
+    problems.append("__ADMIN__ has %d reverse_proxy lines (expected the dashboard's one)" % admin.count("reverse_proxy "))
+# The worker's scope is /app/ from its own path: no Service-Worker-Allowed. The one manifest and its icons are Next's
+# (spec §7.5): Caddy routes neither to /app.
+for bad in ("Service-Worker-Allowed", "manifest.webmanifest", "/icons"):
+    if bad in admin:
+        problems.append("__ADMIN__ names %s (the manifest and icons are Next's; the worker needs no header)" % bad)
+for name in ("__API__", "__MAIL__", "__APP__"):
     if "X-Frame-Options" in blocks.get(name, "") or "Content-Security-Policy" in blocks.get(name, ""):
         problems.append("%s must not set framing headers" % name)
-# QA-01: HTML on the admin and app hosts says Cache-Control no-transform (Cloudflare then injects no analytics
-# beacon), matched on the response type so assets keep their caching; the admin appends to Next's own value.
-html = "match header Content-Type text/html*"
-if html not in blocks.get("__ADMIN__", "") or '"^(.+)$" "$1, no-transform"' not in blocks.get("__ADMIN__", ""):
-    problems.append("__ADMIN__ HTML lacks an appended Cache-Control no-transform")
-# PWA brief §A.3/§A.6: the student web's HTML is also no-cache (always revalidated: a deploy is seen at the next load,
-# the service worker's network-first navigations never get a stale page), the worker script too, and the manifest
-# carries its registered type whatever Caddy's MIME table knows.
-app = blocks.get("__APP__", "")
-if html not in app or 'Cache-Control "no-cache, no-transform"' not in app:
-    problems.append("__APP__ HTML lacks Cache-Control no-cache, no-transform")
-for want in ("@sw path /sw.js", 'header @sw Cache-Control "no-cache"', "@manifest path /manifest.webmanifest",
-             'header @manifest Content-Type "application/manifest+json"'):
-    if want not in app:
-        problems.append("__APP__ lacks %r" % want)
-if "Service-Worker-Allowed" in app:
-    problems.append("__APP__ sets Service-Worker-Allowed (sw.js sits at the root; its scope is / already)")
-for name in ("__API__", "__MAIL__"):
     if "no-transform" in blocks.get(name, ""):
-        problems.append("%s must not touch Cache-Control" % name)
-# QA-15: a past day/week URL is served its own exported page, not the / route's index.html.
-if 'rewrite @log "/log/[period]/[date].html"' not in blocks.get("__APP__", ""):
-    problems.append("__APP__ does not serve /log/<period>/<date> from the exported page")
+        problems.append("%s must not touch Cache-Control no-transform" % name)
+# The old student address (spec §7.5, §7.7), rendered only where APP_HOST is set: 301 to the one site's /app with the
+# path and query, except /sw.js, which is the self-erasing worker of deploy/vps/legacy-sw.js, byte for byte (Task 6's
+# e2e serves that file for the old host). It serves nothing else and carries no noindex (it has no page).
+old = blocks.get("__APP__", "")
+redirect = sub(old, "handle")
+if redirect is None or lines_of(redirect) != ["redir https://__ADMIN_HOST__/app{uri} 301"]:
+    problems.append("__APP__ (old address) lacks a catch-all handle with only `redir https://__ADMIN_HOST__/app{uri} 301`")
+for want in ("__TLS__", "header -Server"):
+    if want not in lines_of(old):
+        problems.append("__APP__ (old address) lacks %r" % want)
+for bad in ("root ", "file_server", "reverse_proxy", "try_files", "X-Robots-Tag"):
+    if bad in old:
+        problems.append("__APP__ (old address) has %r: it only redirects and retires its worker" % bad)
+sw = sub(old, "handle /sw.js")
+if sw is None:
+    problems.append("__APP__ (old address) has no `handle /sw.js` block")
+else:
+    for want in ('header Content-Type "text/javascript"', 'header Cache-Control "no-cache"'):
+        if want not in lines_of(sw):
+            problems.append("__APP__ /sw.js lacks %r" % want)
+    m = re.search(r"(?ms)^(\t+)respond <<JS\n(.*?)^(\t+)JS 200$", sw)
+    if not m:
+        problems.append("__APP__ /sw.js does not `respond <<JS … JS 200` (a heredoc)")
+    else:
+        pad, body = m.group(3), m.group(2).split("\n")[:-1]
+        if any(l and not l.startswith(pad) for l in body):
+            problems.append("__APP__ /sw.js: a heredoc line is indented less than its closing JS")
+        # What Caddy serves (measured, v2.11.9): the lines without the closing JS's indentation, joined by newlines —
+        # the newline before the closing JS is not part of it, so an empty last line gives the file's final newline.
+        inline = "\n".join(l[len(pad):] for l in body)
+        try:
+            legacy_sw = open(sys.argv[3], encoding="utf-8").read()
+        except OSError:
+            legacy_sw = None
+        if legacy_sw is None:
+            problems.append("deploy/vps/legacy-sw.js is missing")
+        elif inline != legacy_sw:
+            problems.append("__APP__ /sw.js differs from deploy/vps/legacy-sw.js (copy the file into the heredoc, "
+                            "each line indented by the closing JS's tabs, then one empty line)")
+        else:
+            # What the worker does (spec §7.5): every cache deleted, itself unregistered, its windows reloaded.
+            for want in ("self.skipWaiting()", "caches.keys()", "caches.delete(key)", "self.registration.unregister()",
+                         "self.clients.matchAll({ type: 'window' })", "client.navigate(client.url)"):
+                if want not in legacy_sw:
+                    problems.append("legacy-sw.js lacks %s" % want)
+            # Caddy expands {placeholders} (and {$ENV} at parse time) inside a respond body and drops the \ of \{ or \}:
+            # every { of the script is followed by a space, a newline or }, and no brace is escaped. A line that is
+            # just JS would end the heredoc early, and a body that starts with / @ or * is read as a matcher (measured:
+            # caddy adapt v2.11.9 refuses `respond <<JS` whose first line is a // comment).
+            if re.search(r"\{[^\s}]", legacy_sw) or re.search(r"\\[{}]", legacy_sw) or "JS" in legacy_sw.split("\n") \
+                    or re.search(r"__[A-Z_]+__", legacy_sw) or not legacy_sw.isascii() or legacy_sw[:1] in "/@*":
+                problems.append("legacy-sw.js has a {placeholder}-like token, an escaped brace, a bare JS line, a "
+                                "__TOKEN__, a non-ASCII character or a first / @ * (Caddy would change what it serves)")
+# The renderer (mahfazapay render_caddy) keeps the lines between the two markers when APP_HOST is set and drops them,
+# markers and all, when it is empty (README «ما يغيّره المتحكّم»). legacy() is that rule; the counts below are the ones
+# the renderer checks, in both cases.
+BEGIN, END = "# @legacy-app-host begin", "# @legacy-app-host end"
+def legacy(text, keep):
+    lines = text.split("\n")
+    b = [i for i, l in enumerate(lines) if l.startswith(BEGIN)]
+    e = [i for i, l in enumerate(lines) if l.startswith(END)]
+    if len(b) != 1 or len(e) != 1 or b[0] > e[0]:
+        return None
+    return "\n".join(lines[:b[0]] + (lines[b[0] + 1:e[0]] if keep else []) + lines[e[0] + 1:])
+kept, dropped = legacy(tmpl, True), legacy(tmpl, False)
+if kept is None:
+    problems.append("the template lacks exactly one %r line before one %r line" % (BEGIN, END))
+else:
+    section = tmpl.split(BEGIN, 1)[1].split(END, 1)[0]
+    if re.findall(r"(?m)^(\S[^\n]*) \{$", section) != ["__APP__"]:
+        problems.append("the legacy section holds %s (expected the __APP__ block alone)" % re.findall(r"(?m)^(\S[^\n]*) \{$", section))
+    for k in ("__APP__", "__ADMIN_HOST__"):
+        if dropped.count(k):
+            problems.append("%s appears outside the legacy section" % k)
+    for label, text, want in (("APP_HOST set", kept, {"blocks": ["__ADMIN__", "__API__", "__APP__", "__MAIL__"],
+                                                      "__TLS__": 4, "__APP__": 1, "__ADMIN_HOST__": 1}),
+                              ("APP_HOST empty", dropped, {"blocks": ["__ADMIN__", "__API__", "__MAIL__"],
+                                                          "__TLS__": 3, "__APP__": 0, "__ADMIN_HOST__": 0})):
+        got = {"blocks": sorted(re.findall(r"(?m)^(__[A-Z]+__) \{$", text))}
+        for k in ("__TLS__", "__APP__", "__ADMIN_HOST__"):
+            got[k] = text.count(k)
+        common = {"__SITE__": 7, "__ADMIN__": 1, "__API__": 1, "__MAIL__": 1, "__MAIL_BASICAUTH__": 1,
+                  'X-Robots-Tag "noindex': 3, "reverse_proxy __SITE__-": 5}
+        for k in common:
+            got[k] = text.count(k)
+        want = dict(want, **common)
+        if got != want:
+            problems.append("%s: %s (expected %s)" % (label, {k: v for k, v in got.items() if want[k] != v},
+                                                      {k: v for k, v in want.items() if got[k] != v}))
+        depth = 0
+        for line in text.splitlines():
+            if not line.lstrip().startswith("#"):
+                depth += line.count("{") - line.count("}")
+                if depth < 0:
+                    break
+        if depth:
+            problems.append("%s: braces do not balance" % label)
 if sorted(blocks) != ["__ADMIN__", "__API__", "__APP__", "__MAIL__"]:
     problems.append("blocks %s (expected the four)" % sorted(blocks))
 print("; ".join(problems))
 sys.exit(1 if problems else 0)
 PY
-); then ok "awrad.caddy.tmpl: client IP to GoTrue's rate limit, email flows closed (404), security headers, HTML no-transform on admin/app, PWA headers on app"
+); then ok "awrad.caddy.tmpl: client IP to GoTrue's rate limit, email flows closed (404), one site (/app the student web, case-sensitive, its headers; the rest Next), the old address 301 + its self-erasing worker (= legacy-sw.js) only where APP_HOST is set"
 else ko "awrad.caddy.tmpl: $msg"; fi
 
 assert_env "staging (SITE=awrad, *.emdatra.org)" "$T/staging.env" \
@@ -346,6 +488,14 @@ assert_env "production sample (SITE=awrad-prod, *.example.org)" "$T/prod.env" \
 assert_env "explicit AWRAD_SECRETS and WEB_ROOT win over the defaults" "$T/prod-paths.env" \
   awrad-prod awrad.example.org app.awrad.example.org api.awrad.example.org mail.awrad.example.org \
   /srv/custom/secrets /srv/custom/web
+# One site (spec §7.7): a new environment has no old student address; APP_HOST empty or absent renders all the same.
+sed 's/^APP_HOST=.*/APP_HOST=/' "$T/prod.env" > "$T/no-app.env"
+grep -v '^APP_HOST=' "$T/prod.env" > "$T/no-app-key.env"
+for f in no-app no-app-key; do
+  assert_env "production without the old student address ($f: APP_HOST $( [ $f = no-app ] && echo empty || echo absent))" \
+    "$T/$f.env" awrad-prod awrad.example.org "" api.awrad.example.org mail.awrad.example.org \
+    /opt/sites/awrad-prod/secrets /srv/sites/www/awrad-prod-app
+done
 
 # Easy password: the rendered auth env keeps GoTrue's password policy open (above); and the check itself trips on
 # each setting it forbids, so a later edit cannot silence it.
@@ -376,7 +526,7 @@ if render "$COMPOSE" "$T/smtp.env" > "$T/smtp.yml" 2> "$T/err.txt"; then
   else ko "SMTP from .env:$miss"; fi
 else ko "the SMTP sample does not render ($(cat "$T/err.txt"))"; fi
 
-for v in SITE ADMIN_HOST APP_HOST API_HOST MAIL_HOST; do
+for v in SITE ADMIN_HOST API_HOST MAIL_HOST; do
   grep -v "^$v=" "$T/prod.env" > "$T/missing.env"
   if render "$COMPOSE" "$T/missing.env" > /dev/null 2> "$T/err.txt"; then
     ko "without $v the file still renders (it has no default)"

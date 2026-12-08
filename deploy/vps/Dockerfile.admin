@@ -24,7 +24,8 @@ RUN --mount=type=cache,id=awrad-pnpm,target=/pnpm/store pnpm install --frozen-lo
 FROM workspace AS build
 ARG NEXT_PUBLIC_SUPABASE_URL
 ARG NEXT_PUBLIC_SUPABASE_ANON_KEY
-# The student web's address (https://$APP_HOST) in the credentials message; inlined by next build.
+# The one link in the credentials message (https://$ADMIN_HOST: one site, the student web under /app); inlined by
+# next build.
 ARG NEXT_PUBLIC_STUDENT_APP_URL
 # The host is shared with other sites and BuildKit ignores compose memory limits: cap the Node heap here.
 ARG BUILD_HEAP_MB=1536

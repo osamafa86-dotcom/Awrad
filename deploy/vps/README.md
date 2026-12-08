@@ -9,8 +9,8 @@
 
 | الاسم | ما يخدمه |
 |---|---|
-| `awrad.emdatra.org` | لوحة الشيخ — حاوية Next.js (`awrad-admin:3000`) |
-| `awrad-app.emdatra.org` | ويب الطالب — تصدير Expo ساكن في `/srv/sites/www/awrad-app/current` يخدمه Caddy |
+| `awrad.emdatra.org` | **الموقع الواحد**: `/app/…` ويب الطالب — تصدير Expo ساكن في `/srv/sites/www/awrad-app/current` يخدمه Caddy؛ وكل ما عداه لوحة الشيخ — حاوية Next.js (`awrad-admin:3000`) |
+| `awrad-app.emdatra.org` | العنوان القديم لويب الطالب (`APP_HOST`، اختياري — في التجريبية وحدها): 301 إلى `https://awrad.emdatra.org/app<المسار>`، عدا `/sw.js` الذي يقدّم العامل الممسح ([«الموقع الواحد»](#الموقع-الواحد-app-والعنوان-القديم)) |
 | `awrad-api.emdatra.org` | `/auth/v1` ← GoTrue · `/rest/v1` ← PostgREST · `/functions/v1` ← Edge Runtime · `/auth-templates/` قوالب البريد (لم يعد الدخول يرسل بريدًا)؛ غير ذلك 404 |
 | `awrad-mail.emdatra.org` | صندوق Mailpit خلف `basic_auth` — باقٍ على التجريبية ولا يُستعمل للدخول (لا يُرسَل بريد) |
 
@@ -23,11 +23,12 @@
 | `check-env.sh` | فحصٌ بلا Docker (يشغّله CI): يملأ compose بملفّي بيئة (التجريبية ونموذج إنتاج) ويقيس الأسماء البديلة والمسارات والروابط، ويفشل باسم المتغيّر إن غاب اسم نطاق. `--render <compose> <env>` يطبع الملف مملوءًا |
 | `Dockerfile.admin` | ثلاث مراحل: `workspace` (المستودع وتبعيّاته — فيه يجري تصدير Expo)، `build` (`next build` بـ `output: 'standalone'`)، `admin` (الخادم وحده، مستخدم `node`) |
 | `migrate.sh` | `supabase/migrations/*.sql` بالترتيب ثمّ `supabase/seed.sql` مرّة، كـ `postgres`، مع التتبّع في `ops.schema_migrations`، ثمّ `NOTIFY pgrst` |
-| `web-build.sh` | `expo export -p web` ثمّ نسخٌ إلى `releases/<id>` وتبديل الرابط `current` ذرّيًّا |
+| `web-build.sh` | `expo export -p web` (بالمسار الفرعي `/app` من `apps/mobile/app.json` وحده، ويرفض تصديرًا لا يحمّل `/app/_expo/static`) ثمّ نسخٌ إلى `releases/<id>` وتبديل الرابط `current` ذرّيًّا |
 | `functions-main/index.ts` | موجّه Edge Runtime: اسم الدالة من أوّل مقطع، والتحقّق من JWT قبل إنشاء العامل (إلا `send-reminders` في `NO_VERIFY_JWT`: تتحقّق بنفسها من `CRON_SECRET`)، وقائمة متغيّرات العامل المسموحة |
 | `db-init/roles.sql`, `db-init/jwt.sql`, `db-init/auth-grants.sql`, `db-init/extensions.sql` | تُنفَّذ مرّةً عند تهيئة الحجم: كلمات مرور الأدوار، وإعدادات JWT، وصلاحيات `postgres` على `auth.users` (TRIGGER وREFERENCES وDELETE) وعلى `auth.sessions` (SELECT وDELETE لـ `revoke_user_sessions` في 0025) التي تحتاجها الترحيلات — و`auth.sessions` ينشئه GoTrue عند أوّل تشغيل، فهو غائب عند التهيئة، وفحص الصلاحيات في مهمّة النشر يعيد تطبيق الملف بعد ذلك — و`pg_cron` و`pg_net` لمهمّة التذكيرات |
 | `auth-templates/magic-link.html` | قالب بريد الدخول القديم (برمز البريد) — **لم يعد مستعملًا** (الدخول باسم مستخدم وكلمة مرور)؛ يبقى حتى تُزال Mailpit وبقيّة إعداد البريد. كان يُنسخ إلى `/srv/sites/www/$SITE-api/auth-templates/` (يُطلب من `https://$API_HOST/auth-templates/`) |
-| `awrad.caddy.tmpl` | الكتل الأربع؛ تملؤها المهمّة بحسب وضع Cloudflare، و`__SITE__` (7 مرّات) بالبيئة: الخوادم الخلفية `$SITE-admin` … والجذران `/srv/www/$SITE-app/current` و`/srv/www/$SITE-api` — Caddy الرئيس يركّب `/srv/sites/www` على `/srv/www`، فـ `WEB_ROOT` يبقى تحت `/srv/sites/www` |
+| `awrad.caddy.tmpl` | ثلاث كتل (اللوحة مع `/app`، الواجهة، البريد) وكتلة العنوان القديم بين سطرَي العلامة `# @legacy-app-host begin`/`end`؛ تملؤها المهمّة بحسب وضع Cloudflare، و`__SITE__` (7 مرّات) بالبيئة: الخوادم الخلفية `$SITE-admin` … والجذران `/srv/www/$SITE-app/current` و`/srv/www/$SITE-api` — Caddy الرئيس يركّب `/srv/sites/www` على `/srv/www`، فـ `WEB_ROOT` يبقى تحت `/srv/sites/www` |
+| `legacy-sw.js` | العامل الممسح للعنوان القديم: يحذف كل مخازن الأصل القديم، ويلغي تسجيل نفسه، ويعيد تحميل نوافذه (فتلقى الـ 301). القالب يحمله حرفًا بحرف في `respond <<JS`، و`check-env.sh` يقارن البايتات، واختبار e2e للعنوان القديم يقدّم هذا الملف نفسه |
 | `seed-demo.sh` | الحسابات التجريبية `admin` و`supervisor` و`student1` و`student2` بعناوين `…@users.awrad.local` **بلا كلمات مرور** (تضع جولة الخادم بصمات bcrypt بعدها)، وسجلّاتها (عبر `save_log` وحده) ومجلسٌ بحضور — مرّة |
 | `backup.sh` | نسخة القاعدة (`pg_dump -Fc` داخل الحاوية إلى ملف ثمّ نسخه والتحقّق منه بـ sha256) مع أعداد صفوف كل جدول وأسطر `alter database … set app.*`، في `/opt/sites/$SITE/backups` (700/600)، وحذف ما تجاوز `RETENTION_DAYS` (14). أعداد فقط في المخرجات |
 | `restore-rehearsal.sh` | تمرين استعادة: آخر نسخة في قاعدة مؤقّتة داخل حاوية القاعدة، ثمّ مقارنة أعداد الصفوف بما سُجّل وقت النسخ، ثمّ حذف المؤقّتة. الخروج 0 = كل جدول كما سُجّل |
@@ -72,7 +73,7 @@ WEB_BUILD_MEM=2048m WEB_BUILD_HEAP=1536 dc --profile build run --rm web-build   
 |---|---|---|---|
 | `SITE` | `awrad` | `awrad-prod` | يفشل `docker compose config` باسمه (لا قيمة افتراضية: إنتاجٌ بلا `SITE` كان سيأخذ أسماء التجريبية البديلة) |
 | `ADMIN_HOST` | `awrad.emdatra.org` | `awrad.example.org` | يفشل `docker compose config` باسمه |
-| `APP_HOST` | `awrad-app.emdatra.org` | `app.awrad.example.org` | يفشل باسمه |
+| `APP_HOST` | `awrad-app.emdatra.org` (العنوان القديم) | فارغ — بيئة جديدة لا عنوان قديم لها | لا كتلة قديمة في Caddy، وGoTrue يسمح بـ `https://$ADMIN_HOST` وحده |
 | `API_HOST` | `awrad-api.emdatra.org` | `api.awrad.example.org` | يفشل باسمه |
 | `MAIL_HOST` | `awrad-mail.emdatra.org` | `mail.awrad.example.org` | يفشل باسمه |
 | `AWRAD_SECRETS` | `/opt/sites/awrad/secrets` | `/opt/sites/awrad-prod/secrets` | `/opt/sites/$SITE/secrets` |
@@ -82,7 +83,7 @@ WEB_BUILD_MEM=2048m WEB_BUILD_HEAP=1536 dc --profile build run --rm web-build   
 المشروع، والصورتان `${SITE}-admin:latest` و`${SITE}-workspace:latest` (اللوحة تحمل `https://$API_HOST` مبنيًّا فيها، فلا
 تشترك البيئتان في صورة)، والأحجام `${SITE}_pgdata` و`${SITE}_dbconfig` (compose يسبقها باسم المشروع؛ لا `external` ولا
 `name:` ثابت)، وروابط GoTrue (`SITE_URL`، `API_EXTERNAL_URL`، `URI_ALLOW_LIST`، قالب البريد، مرسِله `noreply@$ADMIN_HOST`)،
-و`NEXT_PUBLIC_SUPABASE_URL` للوحة، و`EXPO_PUBLIC_*` لويب الطالب، و`NEXT_PUBLIC_STUDENT_APP_URL` للوحة (رابط تطبيق الطالب في رسالة بيانات الدخول، مضبوطٌ في `env.example`)، وحسابات البذرة `admin@users.awrad.local` ….
+و`NEXT_PUBLIC_SUPABASE_URL` للوحة، و`EXPO_PUBLIC_*` لويب الطالب (`EXPO_PUBLIC_ADMIN_URL` = `https://$ADMIN_HOST`)، و`NEXT_PUBLIC_STUDENT_APP_URL` للوحة (الرابط الواحد في رسالة بيانات الدخول = `https://$ADMIN_HOST`)، وحسابات البذرة `admin@users.awrad.local` ….
 
 **قاعدة `-p "$SITE"`:** اسم المشروع يأتي من سطر الأوامر وحده (`docker compose -p "$SITE" --env-file /opt/sites/$SITE/.env -f …`).
 نسيانه خطأ المستدعي — compose يأخذ اسم المجلّد `vps` فيبدأ مشروعًا فارغًا. و`SITE` في `.env` يساوي `-p` دائمًا.
@@ -101,7 +102,45 @@ WEB_BUILD_MEM=2048m WEB_BUILD_HEAP=1536 dc --profile build run --rm web-build   
 العشرة كما هي، والأحجام لم تتغيّر). ما بقي لبيئة الإنتاج وحدها، في رأس `task.sh`:
 
 - `SITE` و`ZONE` والأسماء الأربعة بقيم الإنتاج، و`TLS_MODE` (أو القياس على `$ADMIN_HOST`).
-- `NOINDEX=0`: تُحذف أسطر `X-Robots-Tag "noindex` من الكتل الأربع (بوّابة الملفّ الحيّ تتوقّع 0 لا 4).
+- `NOINDEX=0`: تُحذف أسطر `X-Robots-Tag "noindex` من الكتل الثلاث (بوّابة الملفّ الحيّ تتوقّع 0 لا 3؛ كتلة العنوان القديم بلا noindex).
+- `APP_HOST=""`: لا عنوان قديم في الإنتاج — المُصيِّر يُسقط كتلته (انظر أدناه).
+
+### الموقع الواحد: `/app` والعنوان القديم
+
+**كتلة `$ADMIN_HOST`** (المواصفة §7.1، §7.7) — كما يخدمها خادم الاختبار `apps/mobile/e2e/student-web.mjs`:
+
+- `/app` وحده ← 308 إلى `/app/` مع الاستعلام (`{?query}`): صفحةٌ عليه خارج نطاق العامل `/app/`.
+- `/app/*` ← تصدير الطالب بعد حذف البادئة: `/app/log/(daily|weekly)/<x>` صفحته المصدَّرة `log/[period]/[date].html` (QA-15)،
+  ثمّ `try_files {path} {path}.html {path}/index.html /index.html` — والأخير يجعل كل مسارٍ مجهول تحت `/app` صفحةَ التطبيق.
+- HTML الطالب `Cache-Control: no-cache, no-transform`، و`/app/sw.js` `no-cache`؛ وترويسات الأمان وnoindex على مستوى الموقع كلّه.
+  لا `Service-Worker-Allowed` (نطاق العامل مجلّده). و`/manifest.webmanifest` و`/icons/*` للوحة (Next)، لا لـ `/app`.
+- **حساسية الحالة:** `path` و`handle_path` في Caddy لا تفرّقان بين `/app` و`/APP`، فيُطابَق `/app` بـ `path_regexp` (يفرّق)، كما يفعل
+  مُطابِق `proxy.ts` في Next: `/APP/today` ليس ويب الطالب، فيصل Next ويحرسه كأي مسارٍ للوحة. (`/%61pp/…` المرمَّز يُفكّ قبل
+  المطابقة فيخدم الطالب — الصفحة نفسها، لا ضرر.)
+- ما عدا ذلك ← `reverse_proxy $SITE-admin:3000` كما كان.
+
+**كتلة `$APP_HOST`** (اختيارية): 301 إلى `https://$ADMIN_HOST/app{uri}` (المسار والاستعلام)، عدا `/sw.js` ← 200
+`text/javascript` و`no-cache` بجسم `legacy-sw.js`. لماذا لا 301 هنا أيضًا: هاتفٌ ثبّت التطبيق القديم يجلب `/sw.js` ليحدّث عامله،
+وجلب سكربت العامل يفشل إن حُوِّل، فيبقى العامل القديم. العامل الممسح يحذف المخازن ويلغي تسجيله ويعيد تحميل النوافذ، فتلقى الـ 301.
+
+**ما يغيّره المتحكّم في `render_caddy` (mahfazapay `deploy/ops/task.sh`)** — جُرِّب على نسخةٍ منه مع هذا القالب (Caddy v2.11.9:
+`adapt` و`validate` بالحالتين):
+
+1. `APP` يقبل الفراغ: `hosts = [one_line(n, v, empty_ok=(n == "APP")) for n, v in …]` و`legacy = bool(hosts[1])`.
+2. القيم: `"__APP__": (pfx + hosts[1], 1 if legacy else 0)`، و**`"__ADMIN_HOST__": (hosts[0], 1 if legacy else 0)`** — اسم اللوحة
+   **بلا** `PFX` (القالب يكتب `https://` في التحويل، و`__ADMIN__` يحمل `http://` في وضع Flexible)، و`"__TLS__": (tls, 4 if legacy else 3)`؛
+   و`__SITE__` ×7 و`__ADMIN__`/`__API__`/`__MAIL__`/`__MAIL_BASICAUTH__` ×1 كما هي.
+3. بعد قراءة القالب وقبل `NOINDEX`: سطرٌ واحد بالضبط يبدأ بـ `# @legacy-app-host begin` قبل سطرٍ واحد يبدأ بـ `# @legacy-app-host end`
+   (وإلا خروج)؛ مع `APP_HOST` يُحذف السطران وحدهما، وبدونه يُحذف كل ما بينهما معهما. القاعدة نفسها في `check-env.sh` (`legacy()`).
+4. `for host in [h for h in hosts if h]:` في فحص «كل اسمٍ يفتح كتلة».
+5. أعداد البوّابتين (التصيير الجافّ في §٣ والملفّ الحيّ في §٧): الكتل 4 مع `APP_HOST` و3 بدونه؛ `reverse_proxy $SITE-*` 5؛
+   noindex **3** (لا 4) أو 0 مع `NOINDEX=0`.
+6. قياسات §٨: ما كان على `$APP_HOST/…` لويب الطالب يصير `$ADMIN_HOST/app/…` (`/app/` و`/app/today` و`/app/log/daily/<d>` 200 HTML
+   `no-cache, no-transform`، والأصل `/app/_expo/static/…` بلا `no-transform`، و`/app/sw.js` 200 `no-cache` مختومًا، و`/app` ← 308 `/app/`،
+   و`/APP/today` ← حارس اللوحة 307 إلى `/login`)؛ والعنوان القديم: `/` و`/log/daily/<d>` ← 301 إلى `https://$ADMIN_HOST/app/…`،
+   و`/sw.js` ← 200 `text/javascript` `no-cache` وجسمه يطابق `legacy-sw.js`. حلقة الـ manifest على `$ADMIN_HOST` وحده.
+
+قالبٌ جديد مع مُصيِّرٍ قديم يتوقّف في التصيير الجافّ (§٣) بـ `unfilled placeholders ['__ADMIN_HOST__']` قبل أي بناء أو تغيير.
 - البذرة التجريبية في الإنتاج: قرار المالك (الافتراضي: لا).
 - مفاتيح البريد `SMTP_*` في `.env`، و`SMTP_PASS` في قائمة `mask()` (انظر «البريد في الإنتاج»).
 
@@ -156,7 +195,7 @@ GoTrue يتحقّق بالعنوان الداخلي `<username>@users.awrad.loca
    فالملفات الساكنة تبقى بتخزينها): تُلحَق بقيمة Next في اللوحة، وتُضبط في الويب الساكن الذي لا قيمة له. Cloudflare لا يحقن
    شيئًا في ردٍّ يحمل `no-transform`. `check-env.sh` يقيسها.
 
-التحقّق بعد النشر: `curl -sI https://<APP_HOST>/today` و`https://<ADMIN_HOST>/login` يُظهران `no-transform` في
+التحقّق بعد النشر: `curl -sI https://<ADMIN_HOST>/app/today` و`https://<ADMIN_HOST>/login` يُظهران `no-transform` في
 `cache-control`، وجسم الصفحة بلا `cloudflareinsights`.
 
 ## البريد
@@ -219,7 +258,7 @@ GoTrue يتحقّق بالعنوان الداخلي `<username>@users.awrad.loca
 
 ## الدخول
 
-1. افتح `https://awrad.emdatra.org` (أو `https://awrad-app.emdatra.org` للطالب) واكتب اسم المستخدم وكلمة المرور، مثل `admin`.
+1. افتح `https://awrad.emdatra.org` — للجميع: الطالب يصل بعد الدخول إلى «اليوم» في `/app`، والكادر إلى اللوحة — واكتب اسم المستخدم وكلمة المرور، مثل `admin`.
 2. الحسابات التجريبية: `admin` (الشيخ)، `supervisor` (المشرف)، `student1` و`student2`. كلماتها يضعها المتحكّم بجولة (انظر
    «أول مدير وكلمات الحسابات التجريبية») ويسلّمها للمالك في المحادثة. بعد الدخول يغيّرها صاحبها من «حسابي» (اللوحة) أو «الإعدادات» (الطالب).
 
