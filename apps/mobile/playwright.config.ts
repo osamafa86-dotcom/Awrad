@@ -4,10 +4,11 @@ import { defineConfig } from '@playwright/test';
 // EXPO_PUBLIC_PREVIEW=1, fake data client, /__preview/* routes). CI exports in its own step and sets
 // E2E_SKIP_EXPORT=1; locally the web server command exports first.
 const PORT = 4173;
-// e2e/serve.json mirrors the Caddy template's /log/<period>/<date> rewrite (QA-15), so a direct load of a past day
-// gets its own exported page. Every export's service worker is stamped with the build (scripts/stamp-sw.mjs), as in CI
-// and deploy/vps/web-build.sh.
-const serve = `pnpm exec serve dist -l ${PORT} --no-port-switching -c ../e2e/serve.json`;
+// The one site (spec §7.1): the export is served at /app (app.json experiments.baseUrl), the way Caddy serves it —
+// e2e/student-web.mjs strips the prefix, resolves .html, and rewrites /app/log/<period>/<date> to the exported
+// page (QA-15), so a direct load of a past day gets its own page. Every export's service worker is stamped with the build
+// (scripts/stamp-sw.mjs), as in CI and deploy/vps/web-build.sh.
+const serve = `node e2e/serve-student-web.mjs dist ${PORT}`;
 const command =
   process.env.E2E_SKIP_EXPORT === '1' ? serve : `pnpm exec expo export -p web && node scripts/stamp-sw.mjs dist && ${serve}`;
 
@@ -32,7 +33,7 @@ export default defineConfig({
   ],
   webServer: {
     command,
-    url: `http://127.0.0.1:${PORT}/__preview/today`,
+    url: `http://127.0.0.1:${PORT}/app/__preview/today`,
     // EXPO_PUBLIC_ADMIN_URL: Settings shows its «سياسة الخصوصية» row only when it is set (the phone-fit checks cover it).
     env: { EXPO_PUBLIC_PREVIEW: '1', EXPO_PUBLIC_ADMIN_URL: 'http://127.0.0.1:3000', EXPO_NO_TELEMETRY: '1' },
     timeout: 240_000,

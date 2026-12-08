@@ -1,6 +1,7 @@
-// PWA brief §A.3: the service worker is registered on web only, after load, for the whole site. Its version is stamped
-// into sw.js at export time (scripts/stamp-sw.mjs), so the page registers one fixed URL (review Important #1: a version
-// read from the page's entry bundle and CSS missed deploys that changed only shared code).
+// PWA brief §A.3, one-site spec §7.5: the service worker is registered on web only, after load, for the student web
+// under /app only (the dashboard at the root is never its business). Its version is stamped into sw.js at export time
+// (scripts/stamp-sw.mjs), so the page registers one fixed URL (review Important #1: a version read from the page's entry
+// bundle and CSS missed deploys that changed only shared code).
 import { registerServiceWorker, SERVICE_WORKER_URL, type ServiceWorkerHost } from '../src/pwa/register';
 
 function host(readyState: DocumentReadyState, register = jest.fn(() => Promise.resolve({}))) {
@@ -16,16 +17,16 @@ function host(readyState: DocumentReadyState, register = jest.fn(() => Promise.r
 }
 
 describe('registerServiceWorker', () => {
-  it('waits for the load event, then registers /sw.js for the whole site, always revalidated', () => {
+  it('waits for the load event, then registers /app/sw.js for /app/ only, always revalidated', () => {
     const { h, register, fire } = host('interactive');
     registerServiceWorker(h);
     expect(register).not.toHaveBeenCalled();
     fire('load');
-    expect(SERVICE_WORKER_URL).toBe('/sw.js');
-    expect(register).toHaveBeenCalledWith('/sw.js', { scope: '/', updateViaCache: 'none' });
+    expect(SERVICE_WORKER_URL).toBe('/app/sw.js');
+    expect(register).toHaveBeenCalledWith('/app/sw.js', { scope: '/app/', updateViaCache: 'none' });
   });
 
-  it('asks the browser to compare /sw.js with the server copy at every load (a deploy is a new worker)', async () => {
+  it('asks the browser to compare /app/sw.js with the server copy at every load (a deploy is a new worker)', async () => {
     const update = jest.fn(() => Promise.resolve());
     const { h } = host('complete', jest.fn(() => Promise.resolve({ update })));
     registerServiceWorker(h);

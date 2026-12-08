@@ -1,79 +1,39 @@
-// The installed web app's files (PWA brief 2026-11-30), generated from the messages and the design tokens. They are
-// committed in public/ (Expo copies it to the export root); __tests__/pwa-files.test.ts keeps them equal to this
-// module and rewrites them with UPDATE_PWA_FILES=1. Pure: no React Native import (the web smoke test reads it too).
+// The installed web app's files (PWA brief 2026-11-30; one-site spec §7.1, §7.5), generated from the messages and the
+// design tokens. The offline page is committed in public/ (Expo copies it to the export root, served at /app/);
+// __tests__/pwa-files.test.ts keeps it equal to this module and rewrites it with UPDATE_PWA_FILES=1. The site's one
+// manifest is the dashboard's (apps/admin/app/manifest.ts), at the root. Pure: no React Native import (the web smoke test
+// reads it too).
 import { darkColors, lightColors, radius, space, tokensJson, type } from '@awrad/design-tokens';
 
 import { ar } from '../messages/ar';
 
-/** Where the web app's own files live, shared by the manifest, the HTML head and the service worker (public/sw.js). */
+/**
+ * The student web's base path on the one site: its routes, its build files (/app/_expo/static/…), its service worker
+ * (/app/sw.js, scope /app/) and its offline page live under it. app.json `experiments.baseUrl` is this value (the export
+ * prefixes every URL it writes; router paths in code stay /today); public/sw.js and the Caddy template repeat it.
+ */
+export const STUDENT_BASE = '/app';
+
+/** Where the web app's files live, shared by the HTML head, the offline page and the service worker (public/sw.js). */
 export const PWA_PATHS = {
+  /** The site's one manifest, at the root, served by the dashboard. */
   manifest: '/manifest.webmanifest',
-  offline: '/offline.html',
-  /** Opaque, derived by apps/mobile/store/tools/derive-assets.py --web. */
+  /** At the root, served by the dashboard (apps/admin/public/icons; derived by apps/mobile/store/tools/derive-assets.py --web). */
   appleTouchIcon: '/icons/apple-touch-icon.png',
-  icon192: '/icons/icon-192.png',
-  icon512: '/icons/icon-512.png',
-  maskable512: '/icons/maskable-512.png',
+  /** Precached by the worker, which answers any /app/* navigation with it offline. */
+  offline: `${STUDENT_BASE}/offline.html`,
+  /** The offline page's icon, precached with it. */
+  icon192: `${STUDENT_BASE}/icons/icon-192.png`,
 } as const;
 
 /**
  * The colour of the bar above the app (`<meta name="theme-color">`), per scheme: the screens' canvas, so the status bar
- * continues the screen as in the native app (whose status bar sits on the canvas with dark or light text). The brand
- * green stays the manifest's colour: Android's splash and app switcher, like the native splash.
+ * continues the screen as in the native app (whose status bar sits on the canvas with dark or light text).
  */
 export const THEME_COLORS = [
   { color: lightColors.bgCanvas, media: '(prefers-color-scheme: light)' },
   { color: darkColors.bgCanvas, media: '(prefers-color-scheme: dark)' },
 ] as const;
-
-export interface ManifestIcon {
-  src: string;
-  sizes: string;
-  type: 'image/png';
-  purpose: 'any' | 'maskable';
-}
-
-export interface WebManifest {
-  id: string;
-  name: string;
-  short_name: string;
-  description: string;
-  lang: 'ar';
-  dir: 'rtl';
-  start_url: string;
-  scope: string;
-  display: 'standalone';
-  orientation: 'portrait';
-  background_color: string;
-  theme_color: string;
-  icons: ManifestIcon[];
-}
-
-/**
- * The web app manifest. Opens on Today (signed out, the app's own guard sends it to the login screen), full screen
- * without browser UI, upright; «أوراد» under the icon, the full name in install dialogs.
- */
-export function webManifest(): WebManifest {
-  return {
-    id: '/',
-    name: ar.pwa.name,
-    short_name: ar.app.name,
-    description: ar.app.tagline,
-    lang: 'ar',
-    dir: 'rtl',
-    start_url: '/today',
-    scope: '/',
-    display: 'standalone',
-    orientation: 'portrait',
-    background_color: lightColors.bgBrand,
-    theme_color: lightColors.bgBrand,
-    icons: [
-      { src: PWA_PATHS.icon192, sizes: '192x192', type: 'image/png', purpose: 'any' },
-      { src: PWA_PATHS.icon512, sizes: '512x512', type: 'image/png', purpose: 'any' },
-      { src: PWA_PATHS.maskable512, sizes: '512x512', type: 'image/png', purpose: 'maskable' },
-    ],
-  };
-}
 
 const px = (n: number) => `${n}px`;
 const uiFont = `"${tokensJson.text['body/md'].family}", "${tokensJson.text['body/md'].figmaFallback}", system-ui, sans-serif`;

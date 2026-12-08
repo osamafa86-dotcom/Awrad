@@ -70,10 +70,8 @@ export const ar = {
     /** The browser tab's title on web (QA-20): «اليوم — أوراد». */
     documentTitle: (screen: string) => `${screen} — أوراد`,
   },
-  /** The web app installed on a phone's home screen (PWA brief 2026-11-30): its names and the offline page. */
+  /** The web app installed on a phone's home screen (PWA brief 2026-11-30): its offline page (the manifest is the dashboard's). */
   pwa: {
-    /** The manifest's `name` (install dialog, app switcher); the home-screen label is `app.name`. */
-    name: 'أوراد — مفاتيح العلوم',
     offlineTitle: 'لا اتصال بالإنترنت',
     offlineBody: 'تحقّق من الاتصال وأعد المحاولة. ستُفتح الصفحة وحدها حين يعود الاتصال.',
   },

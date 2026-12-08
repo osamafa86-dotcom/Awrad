@@ -1,21 +1,23 @@
 // PWA review Important #1: the worker's version must cover every file it caches, not only the entry bundle and the CSS
 // (shared code sits in __common-*.js, which the entry does not reference). scripts/stamp-sw.mjs runs after each
 // `expo export` (CI, the web smoke, deploy/vps/web-build.sh) and writes a hash of the whole cacheable export into
-// dist/sw.js; a changed sw.js is a new worker for the browser.
+// dist/sw.js; a changed sw.js is a new worker for the browser. The export root is served at /app (one-site spec §7.1):
+// dist/<file> is /app/<file> for the worker.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import vm from 'node:vm';
 
 const SCRIPT = path.join(__dirname, '..', 'scripts', 'stamp-sw.mjs');
 const WORKER = fs.readFileSync(path.join(__dirname, '..', 'public', 'sw.js'), 'utf8');
 const VERSION_LINE = /^var VERSION = '([^']*)';/m;
 
-/** A small export: what `expo export -p web` writes, plus public/ (sw.js, offline page, icons). */
+/** A small export: what `expo export -p web` writes with the /app base path, plus public/ (sw.js, offline page, icons). */
 const FILES: Record<string, string> = {
-  'index.html': '<html><script src="/_expo/static/js/web/entry-aaa.js"></script></html>',
+  'index.html': '<html><script src="/app/_expo/static/js/web/entry-aaa.js"></script></html>',
   'today.html': '<html>today</html>',
-  'manifest.webmanifest': '{"name":"x"}',
+  'favicon.ico': 'ico',
   'offline.html': '<html>لا اتصال</html>',
   'icons/icon-192.png': 'png-192',
   '_expo/static/js/web/entry-aaa.js': 'entry',
@@ -76,8 +78,40 @@ describe('stamp-sw', () => {
     expect(versionOf(overrides)).not.toBe(versionOf());
   });
 
-  it('ignores what the worker never caches: the pages and the manifest', () => {
-    expect(versionOf({ 'today.html': '<html>today v2</html>', 'manifest.webmanifest': '{"name":"y"}' })).toBe(versionOf());
+  it('ignores what the worker never caches: the pages and the favicon', () => {
+    expect(versionOf({ 'today.html': '<html>today v2</html>', 'favicon.ico': 'ico v2' })).toBe(versionOf());
+  });
+
+  it('covers every file the worker caches once the export is served at /app (cache first or precached)', () => {
+    const ORIGIN = 'https://awrad.example.org';
+    const listeners: Record<string, unknown> = {};
+    const context: Record<string, unknown> = {
+      self: { location: { href: `${ORIGIN}/app/sw.js`, origin: ORIGIN }, addEventListener: (t: string, fn: unknown) => (listeners[t] = fn) },
+      URL,
+    };
+    vm.runInNewContext(WORKER, context);
+    const cacheFirstPath = context.cacheFirstPath as (url: URL) => boolean;
+    const precache = context.PRECACHE as string[];
+    const dir = exportDir();
+    const all = (function walk(prefix: string): string[] {
+      return fs.readdirSync(path.join(dir, prefix), { withFileTypes: true }).flatMap((e) => {
+        const rel = prefix ? `${prefix}/${e.name}` : e.name;
+        return e.isDirectory() ? walk(rel) : [rel];
+      });
+    })('');
+    const cachedByWorker = all.filter((f) => cacheFirstPath(new URL(`/app/${f}`, ORIGIN)) || precache.includes(`/app/${f}`));
+    expect(cachedByWorker.sort()).toEqual([
+      '_expo/static/css/web-ddd.css',
+      '_expo/static/js/web/__common-bbb.js',
+      '_expo/static/js/web/entry-aaa.js',
+      '_expo/static/js/web/today-ccc.js',
+      'assets/fonts/Plex.0123456789abcdef0123456789abcdef.ttf',
+      'icons/icon-192.png',
+      'offline.html',
+    ]);
+    // Each of them changes the version.
+    const base = versionOf();
+    expect(cachedByWorker.filter((f) => versionOf({ [f]: `${FILES[f]} v2` }) === base)).toEqual([]);
   });
 
   it('fails when the export has no worker, or its version line is missing', () => {

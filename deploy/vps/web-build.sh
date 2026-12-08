@@ -1,7 +1,9 @@
 #!/bin/sh
-# The student web (Expo static export) for https://$APP_HOST. Runs inside the `web-build` service
-# (workspace target of Dockerfile.admin); /out is $WEB_ROOT on the host (default /srv/sites/www/$SITE-app),
-# which the main Caddy serves from its /srv/www/<same name>/current. The URLs come from docker-compose.yml.
+# The student web (Expo static export). Runs inside the `web-build` service (workspace target of Dockerfile.admin);
+# /out is $WEB_ROOT on the host (default /srv/sites/www/$SITE-app), which the main Caddy serves from its
+# /srv/www/<same name>/current. The URLs come from docker-compose.yml. One site (spec §7.1, §7.7): the export is built
+# with the /app base path (apps/mobile/app.json experiments.baseUrl), so it is served at /app/ on the dashboard's host
+# and every URL it writes (pages, /app/_expo/static, /app/sw.js) carries the prefix; the files inside the export do not.
 # Atomic: the export is copied to /out/releases/<id>, then the relative symlink /out/current is swapped in one
 # rename (mv -T); only the two newest releases are kept. Prints counts only.
 set -eu
@@ -37,8 +39,13 @@ if ! pnpm --filter mobile exec expo export -p web --max-workers 2 >/tmp/export.l
 fi
 tail -3 /tmp/export.log
 test -f apps/mobile/dist/index.html || { echo "web-build: dist/index.html missing"; exit 1; }
-# The installable web app (PWA brief 2026-11-30): Expo copies apps/mobile/public/ to the export root.
-for f in manifest.webmanifest sw.js offline.html icons/icon-192.png icons/apple-touch-icon.png; do
+# Built for /app: its pages load the build from /app/_expo/static (a root path would be the dashboard's).
+grep -q 'src="/app/_expo/static/js/web/entry-' apps/mobile/dist/index.html \
+  || { echo "web-build: dist/index.html does not load /app/_expo/static (base path missing from app.json?)"; exit 1; }
+# The installable web app (PWA brief 2026-11-30): Expo copies apps/mobile/public/ to the export root — the worker, the
+# offline page and its icon (precached). The manifest is the site's one, at the root, served by the dashboard. A past
+# day or week is one exported page with placeholder params (QA-15), which Caddy serves for /app/log/<period>/<date>.
+for f in sw.js offline.html icons/icon-192.png 'log/[period]/[date].html'; do
   test -f "apps/mobile/dist/$f" || { echo "web-build: dist/$f missing"; exit 1; }
 done
 # The service worker carries the build's version (a hash of everything it caches): a new one for every deploy that

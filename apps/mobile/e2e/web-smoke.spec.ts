@@ -8,7 +8,8 @@ import { ar } from '../src/messages/ar';
 import { PREVIEW_SUPPORT_OPEN, PREVIEW_USERNAME, PREVIEW_WEEK_REVIEW, previewGroup, previewProfile } from '../src/preview/fixtures';
 
 // Task 2.8 web smoke test, against the preview export (PREVIEW-2: fake data client, fixed "today"
-// 2026-11-26, student «أحمد محمد» with a 12-day streak). Screenshots go to e2e/screenshots (git-ignored,
+// 2026-11-26, student «أحمد محمد» with a 12-day streak), served under /app as on the one site (spec §7.1): every
+// route is /app/…, the preview routes /app/__preview/…. Screenshots go to e2e/screenshots (git-ignored,
 // uploaded by CI).
 
 const SCREENSHOTS = path.join(__dirname, 'screenshots');
@@ -111,7 +112,7 @@ const SCREENS: ReadonlyArray<{ name: string; frame: string; key(p: Page): Locato
 test.describe('login', () => {
   test('is Arabic (lang=ar, dir=rtl), branded, and logs no errors', async ({ page }) => {
     const errors = trackErrors(page);
-    await page.goto('/__preview/login');
+    await page.goto('/app/__preview/login');
     await expect(page.getByRole('heading', { name: ar.auth.loginTitle }).filter({ visible: true })).toBeVisible();
     await expect(page.getByText(ar.app.name, { exact: true }).filter({ visible: true })).toBeVisible();
     await expect(page.getByText(ar.app.tagline, { exact: true }).filter({ visible: true })).toBeVisible();
@@ -124,7 +125,7 @@ test.describe('login', () => {
 
   test('has username and password fields, and a wrong password shows the exact message', async ({ page }) => {
     const errors = trackErrors(page);
-    await page.goto('/__preview/login');
+    await page.goto('/app/__preview/login');
     const username = page.getByLabel(ar.auth.usernameLabel, { exact: true }).filter({ visible: true });
     const password = page.getByLabel(ar.auth.passwordLabel, { exact: true }).filter({ visible: true });
     await expect(username).toBeVisible();
@@ -148,7 +149,7 @@ test.describe('login', () => {
 for (const screen of SCREENS) {
   test(`${screen.name} (${screen.frame}) renders the fixture data without errors or overflow`, async ({ page }) => {
     const errors = trackErrors(page);
-    await page.goto(`/__preview/${screen.name}`);
+    await page.goto(`/app/__preview/${screen.name}`);
     await expect(screen.key(page)).toBeVisible();
     await screen.data(page);
     await expectNoHorizontalOverflow(page);
@@ -165,20 +166,20 @@ test.describe('smallest phone', () => {
   test.use({ viewport: { width: 320, height: 568 } });
 
   test('today: header title is not clipped', async ({ page }) => {
-    await page.goto('/__preview/today');
+    await page.goto('/app/__preview/today');
     await expectNotClipped(page, 'date-header-title');
     await expectNoHorizontalOverflow(page);
   });
 
   test('weekly: week title is not clipped', async ({ page }) => {
-    await page.goto('/__preview/weekly');
+    await page.goto('/app/__preview/weekly');
     await expect(visibleTestId(page, 'week-title')).toHaveText(WEEK_TITLE);
     await expectNotClipped(page, 'week-title');
     await expectNoHorizontalOverflow(page);
   });
 
   test('summary: stat cards fit the width (no sideways scroll)', async ({ page }) => {
-    await page.goto('/__preview/summary');
+    await page.goto('/app/__preview/summary');
     await expect(page.getByText(ar.summary.stats.currentStreak, { exact: true }).filter({ visible: true })).toBeVisible();
     for (const card of ['stat-days', 'stat-completion', 'stat-attendance']) await expectNotClipped(page, card);
     await expectNoHorizontalOverflow(page);
@@ -186,7 +187,7 @@ test.describe('smallest phone', () => {
 });
 
 test.describe('accessibility (axe)', () => {
-  for (const route of ['/__preview/login', '/__preview/today']) {
+  for (const route of ['/app/__preview/login', '/app/__preview/today']) {
     test(`${route} has no serious or critical violations`, async ({ page }) => {
       await page.goto(route);
       await expect(page.getByRole('heading').filter({ visible: true }).first()).toBeVisible();
@@ -222,7 +223,7 @@ test.describe('tab bar labels are whole (QA-02)', () => {
   ]) {
     test(`at ${viewport.width}×${viewport.height}`, async ({ page }) => {
       await page.setViewportSize(viewport);
-      await page.goto('/today');
+      await page.goto('/app/today');
       await expect(visibleTestId(page, 'date-header-title')).toBeVisible();
       for (const name of Object.values(ar.tabs)) {
         const label = page.getByText(name, { exact: true }).filter({ visible: true }).last();
@@ -249,7 +250,7 @@ test.describe('tab bar labels are whole (QA-02)', () => {
 // QA-07 / QA-18: on web each switch was two focusable role=switch nodes (the first unnamed), with its thumb
 // floating outside the track.
 test('settings switches: one named switch each, thumb on the track, on and off (QA-07, QA-18)', async ({ page }) => {
-  await page.goto('/__preview/settings');
+  await page.goto('/app/__preview/settings');
   await expect(page.getByText(ar.settings.dailyReminder, { exact: true }).filter({ visible: true }).first()).toBeVisible();
   const switches = page.getByRole('switch').filter({ visible: true });
   await expect(switches).toHaveCount(2);
@@ -296,7 +297,7 @@ test('settings switches: one named switch each, thumb on the track, on and off (
 
 // QA-03: «حُفظ ✓ …» used to appear at the top of the list, off-screen when the student saved from the bottom.
 test('saving from the bottom shows the outcome on screen (QA-03)', async ({ page }) => {
-  await page.goto('/__preview/today');
+  await page.goto('/app/__preview/today');
   await expect(visibleTestId(page, 'date-header-title')).toBeVisible();
   await page.getByRole('button', { name: ar.today.markAllDone }).filter({ visible: true }).click();
   const note = page.getByLabel(ar.today.noteLabel, { exact: true }).filter({ visible: true });
@@ -310,7 +311,7 @@ test('saving from the bottom shows the outcome on screen (QA-03)', async ({ page
 
 // QA-06: Space did nothing on a radio or a checkbox, the arrows did nothing, and every radio was a tab stop.
 test('keyboard: one tab stop per radiogroup, Space selects, arrows move, Space ticks a checkbox (QA-06)', async ({ page }) => {
-  await page.goto('/__preview/today');
+  await page.goto('/app/__preview/today');
   await expect(visibleTestId(page, 'date-header-title')).toBeVisible();
   const groups = page.getByRole('radiogroup').filter({ visible: true });
   const count = await groups.count();
@@ -343,7 +344,7 @@ test('keyboard: one tab stop per radiogroup, Space selects, arrows move, Space t
 
 // QA-19 / QA-20: visited tabs stayed in the accessibility tree; every title was an h1; «أوراد» on every route.
 test('switching tabs leaves only the active screen exposed, one h1 each, and a title per tab (QA-19, QA-20)', async ({ page }) => {
-  await page.goto('/today');
+  await page.goto('/app/today');
   await expect(visibleTestId(page, 'date-header-title')).toBeVisible();
   await expect(page).toHaveTitle(ar.app.documentTitle(ar.tabs.today));
   await expect(page.locator('h1').filter({ visible: true })).toHaveCount(1);
@@ -360,7 +361,7 @@ test('switching tabs leaves only the active screen exposed, one h1 each, and a t
 test.describe('wide screen', () => {
   test.use({ viewport: { width: 1280, height: 800 } });
   test('the content keeps a reading width (QA-16)', async ({ page }) => {
-    await page.goto('/__preview/today');
+    await page.goto('/app/__preview/today');
     await expect(visibleTestId(page, 'date-header-title')).toBeVisible();
     const save = await rectOf(page.getByRole('button', { name: ar.today.save }).filter({ visible: true }));
     expect(save.width).toBeLessThan(400);
@@ -373,7 +374,7 @@ test.describe('wide screen', () => {
 test.describe('400% zoom', () => {
   test.use({ viewport: { width: 320, height: 256 } });
   test('the SaveBar scrolls with the content (QA-21)', async ({ page }) => {
-    await page.goto('/__preview/today');
+    await page.goto('/app/__preview/today');
     await expect(visibleTestId(page, 'today-scroll')).toBeVisible();
     await expect(visibleTestId(page, 'today-scroll').getByTestId('save-bar')).toHaveCount(1);
   });
@@ -383,15 +384,15 @@ test.describe('400% zoom', () => {
 // «رجوع», and today's streak is not shown on it.
 test('a past day opened by URL hydrates cleanly; back is «رجوع»; no current streak (QA-15, QA-28, QA-31)', async ({ page }) => {
   const errors = trackErrors(page);
-  await page.goto('/history');
+  await page.goto('/app/history');
   await expect(visibleTestId(page, 'history-row-2026-11-25')).toBeVisible();
   await visibleTestId(page, 'history-row-2026-11-25').click();
   await expect(page.getByRole('button', { name: ar.history.back, exact: true }).or(page.getByRole('link', { name: ar.history.back, exact: true })).first()).toBeVisible();
   await expect(page.getByLabel(ar.today.streak(12), { exact: true })).toHaveCount(0);
 
-  await page.goto('/log/daily/2026-11-25');
+  await page.goto('/app/log/daily/2026-11-25');
   await expect(visibleTestId(page, 'date-header-title')).toBeVisible();
-  await page.goto('/log/weekly/2026-11-15');
+  await page.goto('/app/log/weekly/2026-11-15');
   await expect(visibleTestId(page, 'week-title')).toBeVisible();
   expect(errors.filter((e) => /418|hydrat/i.test(e))).toEqual([]);
 });
@@ -399,8 +400,8 @@ test('a past day opened by URL hydrates cleanly; back is «رجوع»; no curren
 // Review M5 (QA-20): a log page had two h1 — the header bar's title and the big date / week header.
 test('a log page opened by URL has exactly one h1 (QA-20)', async ({ page }) => {
   for (const [url, testId] of [
-    ['/log/daily/2026-11-25', 'date-header-title'],
-    ['/log/weekly/2026-11-15', 'week-title'],
+    ['/app/log/daily/2026-11-25', 'date-header-title'],
+    ['/app/log/weekly/2026-11-15', 'week-title'],
   ] as const) {
     await page.goto(url);
     await expect(visibleTestId(page, testId)).toBeVisible();
@@ -409,18 +410,38 @@ test('a log page opened by URL has exactly one h1 (QA-20)', async ({ page }) => 
   }
 });
 
+// One site (spec §7.1): the student web lives under /app. Router paths in the code stay /today, /log/…; the export's
+// base path (app.json experiments.baseUrl) must put the prefix back on every redirect and link the app makes itself.
+test('the student web stays under /app: its index opens Today, a tab and a past day keep the prefix', async ({ page }) => {
+  const errors = trackErrors(page);
+  await page.goto('/app/');
+  await expect(visibleTestId(page, 'date-header-title')).toBeVisible();
+  await expect(page).toHaveURL(/\/app\/today$/);
+  await page.getByRole('tab', { name: ar.tabs.history }).or(page.getByRole('link', { name: ar.tabs.history })).first().click();
+  await expect(visibleTestId(page, 'history-row-2026-11-25')).toBeVisible();
+  await expect(page).toHaveURL(/\/app\/history$/);
+  await visibleTestId(page, 'history-row-2026-11-25').click();
+  await expect(page).toHaveURL(/\/app\/log\/daily\/2026-11-25$/);
+  await expect(visibleTestId(page, 'date-header-title')).toBeVisible();
+  // The build itself loads from /app/_expo (a root /_expo path would be the dashboard's).
+  const scripts = await page.evaluate(() => Array.from(document.scripts, (s) => s.src).filter(Boolean).map((s) => new URL(s).pathname));
+  expect(scripts.length).toBeGreaterThan(0);
+  expect(scripts.filter((s) => !s.startsWith('/app/_expo/static/'))).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
 // ───────────────────────── Owner decisions (2026-11-30) ─────────────────────────
 
 // OQ-3: under the support field, the student sees what became of the request (never the staff's note).
 test('support request status: sent on this week, seen on a past week opened by URL (OQ-3)', async ({ page }) => {
   const errors = trackErrors(page);
-  await page.goto('/__preview/weekly');
+  await page.goto('/app/__preview/weekly');
   await expect(page.getByLabel(ar.weekly.supportLabel, { exact: true }).filter({ visible: true })).toHaveValue(
     PREVIEW_SUPPORT_OPEN,
   );
   await expect(visibleTestId(page, 'support-status')).toHaveText(ar.weekly.supportStatus.open);
   await expectNoHorizontalOverflow(page);
-  await page.goto('/log/weekly/2026-11-15');
+  await page.goto('/app/log/weekly/2026-11-15');
   await expect(visibleTestId(page, 'week-title')).toBeVisible();
   await expect(visibleTestId(page, 'support-status')).toHaveText(ar.weekly.supportStatus.handled);
   expect(errors).toEqual([]);
@@ -432,7 +453,7 @@ test.describe('settings account header (OQ-4)', () => {
   test.use({ viewport: { width: 320, height: 568 } });
   test('name, group and username at the top, wrapped, never clipped; no email', async ({ page }) => {
     const errors = trackErrors(page);
-    await page.goto('/__preview/settings');
+    await page.goto('/app/__preview/settings');
     const header = visibleTestId(page, 'account-header');
     await expect(header).toBeVisible();
     await expect(visibleTestId(page, 'account-name')).toHaveText(previewProfile.full_name);
@@ -468,7 +489,7 @@ test.describe('settings account header (OQ-4)', () => {
 
   test('the password section has one visible field of at least 16 px with autocomplete off; it refuses a short one and shows the saved one', async ({ page }) => {
     const errors = trackErrors(page);
-    await page.goto('/__preview/settings');
+    await page.goto('/app/__preview/settings');
     const t = ar.settings.password;
     const section = visibleTestId(page, 'password-section');
     await section.scrollIntoViewIfNeeded();
@@ -533,7 +554,7 @@ const scheme = () => test.info().project.name.replace('mobile-', '') as 'light' 
 
 /**
  * Every screen of the student web app, opened the way a student reaches it: the tab routes carry the tab bar; a past
- * day/week is a direct URL (served as Caddy serves it, e2e/serve.json); login is its preview route (the
+ * day/week is a direct URL (served as Caddy serves it, e2e/student-web.mjs); login is its preview route (the
  * preview session is signed in); the deletion sheet is opened from Settings.
  */
 const PHONE_SCREENS: ReadonlyArray<{ name: string; tabs: boolean; open(p: Page): Promise<void> }> = [
@@ -541,7 +562,7 @@ const PHONE_SCREENS: ReadonlyArray<{ name: string; tabs: boolean; open(p: Page):
     name: 'login',
     tabs: false,
     open: async (p) => {
-      await p.goto('/__preview/login');
+      await p.goto('/app/__preview/login');
       await expect(p.getByRole('heading', { name: ar.auth.loginTitle }).filter({ visible: true })).toBeVisible();
     },
   },
@@ -549,7 +570,7 @@ const PHONE_SCREENS: ReadonlyArray<{ name: string; tabs: boolean; open(p: Page):
     name: 'today',
     tabs: true,
     open: async (p) => {
-      await p.goto('/today');
+      await p.goto('/app/today');
       await expect(visibleTestId(p, 'date-header-title')).toBeVisible();
     },
   },
@@ -557,7 +578,7 @@ const PHONE_SCREENS: ReadonlyArray<{ name: string; tabs: boolean; open(p: Page):
     name: 'weekly',
     tabs: true,
     open: async (p) => {
-      await p.goto('/weekly');
+      await p.goto('/app/weekly');
       await expect(visibleTestId(p, 'week-title')).toHaveText(WEEK_TITLE);
     },
   },
@@ -565,7 +586,7 @@ const PHONE_SCREENS: ReadonlyArray<{ name: string; tabs: boolean; open(p: Page):
     name: 'summary',
     tabs: true,
     open: async (p) => {
-      await p.goto('/summary');
+      await p.goto('/app/summary');
       await expect(visibleTestId(p, 'stat-days')).toBeVisible();
     },
   },
@@ -573,7 +594,7 @@ const PHONE_SCREENS: ReadonlyArray<{ name: string; tabs: boolean; open(p: Page):
     name: 'history',
     tabs: true,
     open: async (p) => {
-      await p.goto('/history');
+      await p.goto('/app/history');
       await expect(visibleTestId(p, 'history-row-2026-11-25')).toBeVisible();
     },
   },
@@ -581,7 +602,7 @@ const PHONE_SCREENS: ReadonlyArray<{ name: string; tabs: boolean; open(p: Page):
     name: 'log-day',
     tabs: false,
     open: async (p) => {
-      await p.goto('/log/daily/2026-11-25');
+      await p.goto('/app/log/daily/2026-11-25');
       await expect(visibleTestId(p, 'date-header-title')).toBeVisible();
     },
   },
@@ -589,7 +610,7 @@ const PHONE_SCREENS: ReadonlyArray<{ name: string; tabs: boolean; open(p: Page):
     name: 'log-week',
     tabs: false,
     open: async (p) => {
-      await p.goto('/log/weekly/2026-11-15');
+      await p.goto('/app/log/weekly/2026-11-15');
       await expect(visibleTestId(p, 'week-title')).toBeVisible();
     },
   },
@@ -597,7 +618,7 @@ const PHONE_SCREENS: ReadonlyArray<{ name: string; tabs: boolean; open(p: Page):
     name: 'settings',
     tabs: true,
     open: async (p) => {
-      await p.goto('/settings');
+      await p.goto('/app/settings');
       await expect(visibleTestId(p, 'account-header')).toBeVisible();
       // The privacy link (EXPO_PUBLIC_ADMIN_URL is set for the smoke export).
       await expect(p.getByText(ar.settings.privacy, { exact: true }).filter({ visible: true })).toBeVisible();
@@ -607,7 +628,7 @@ const PHONE_SCREENS: ReadonlyArray<{ name: string; tabs: boolean; open(p: Page):
     name: 'deletion-sheet',
     tabs: true,
     open: async (p) => {
-      await p.goto('/settings');
+      await p.goto('/app/settings');
       await p.getByText(ar.settings.requestDeletion, { exact: true }).filter({ visible: true }).click();
       const title = p.getByRole('heading', { name: ar.settings.deleteTitle }).filter({ visible: true });
       await expect(title).toBeInViewport();
@@ -728,7 +749,7 @@ test.describe('phone fit: every screen at every phone width (PWA §A.4)', () => 
 });
 
 test('html and body never pan sideways or bounce (PWA §A.4)', async ({ page }) => {
-  await page.goto('/today');
+  await page.goto('/app/today');
   await expect(visibleTestId(page, 'date-header-title')).toBeVisible();
   for (const s of await rootStyles(page)) {
     expect(s.overflowX, `${s.el} overflow-x`).toBe('hidden');
@@ -832,10 +853,10 @@ test.describe('safe areas: each inset applied once (PWA review fix round 1)', ()
   }
 
   for (const [name, url, scrollId] of [
-    ['log-day', '/log/daily/2026-11-25', 'today-scroll'],
-    ['log-week', '/log/weekly/2026-11-22', 'weekly-scroll'],
-    ['today', '/today', 'today-scroll'],
-    ['weekly', '/weekly', 'weekly-scroll'],
+    ['log-day', '/app/log/daily/2026-11-25', 'today-scroll'],
+    ['log-week', '/app/log/weekly/2026-11-22', 'weekly-scroll'],
+    ['today', '/app/today', 'today-scroll'],
+    ['weekly', '/app/weekly', 'weekly-scroll'],
   ] as const) {
     test(`${name}: the content moves down by the top inset once, not twice`, async ({ page, context }) => {
       const flat = await contentTop(await context.newPage(), url, scrollId, { top: 0, bottom: 0 });
@@ -845,8 +866,8 @@ test.describe('safe areas: each inset applied once (PWA review fix round 1)', ()
   }
 
   for (const [name, url, scrollId] of [
-    ['log-day', '/log/daily/2026-11-25', 'today-scroll'],
-    ['log-week', '/log/weekly/2026-11-22', 'weekly-scroll'],
+    ['log-day', '/app/log/daily/2026-11-25', 'today-scroll'],
+    ['log-week', '/app/log/weekly/2026-11-22', 'weekly-scroll'],
   ] as const) {
     test(`${name}: the pinned SaveBar takes the bottom inset, the end of the list does not take it again`, async ({ page }) => {
       await contentTop(page, url, scrollId, NOTCH);
@@ -860,7 +881,7 @@ test.describe('safe areas: each inset applied once (PWA review fix round 1)', ()
   }
 
   test('a read-only past day has no SaveBar: the end of its list clears the home indicator itself', async ({ page }) => {
-    await contentTop(page, '/log/daily/2026-11-23', 'today-scroll', NOTCH);
+    await contentTop(page, '/app/log/daily/2026-11-23', 'today-scroll', NOTCH);
     await expect(visibleTestId(page, 'save-bar')).toHaveCount(0);
     await expect
       .poll(() => visibleTestId(page, 'today-scroll').evaluate((el) => getComputedStyle(el.firstElementChild!).paddingBottom))
@@ -874,50 +895,19 @@ function pngSize(png: Buffer): { width: number; height: number; colorType: numbe
   return { width: png.readUInt32BE(16), height: png.readUInt32BE(20), colorType: png[25] ?? -1 };
 }
 
-test.describe('installable (PWA §A.1–2)', () => {
-  test('the manifest is valid: names, RTL Arabic, standalone portrait from /today, token colours, icons', async ({ page, request }) => {
-    await page.goto('/__preview/login');
-    const href = await page.locator('link[rel="manifest"]').getAttribute('href');
-    expect(href).toBe('/manifest.webmanifest');
-    const res = await request.get(href!);
-    expect(res.status()).toBe(200);
-    const manifest = (await res.json()) as Record<string, unknown> & { icons: Array<{ src: string; sizes: string; type: string; purpose?: string }> };
-    expect(manifest).toMatchObject({
-      name: ar.pwa.name,
-      short_name: ar.app.name,
-      description: ar.app.tagline,
-      lang: 'ar',
-      dir: 'rtl',
-      start_url: '/today',
-      scope: '/',
-      display: 'standalone',
-      orientation: 'portrait',
-      background_color: tokens.color['bg/brand'].light.hex,
-      theme_color: tokens.color['bg/brand'].light.hex,
-    });
-    const want = [
-      { sizes: '192x192', purpose: 'any' },
-      { sizes: '512x512', purpose: 'any' },
-      { sizes: '512x512', purpose: 'maskable' },
-    ];
-    for (const w of want) {
-      const icon = manifest.icons.find((i) => i.sizes === w.sizes && (i.purpose ?? 'any') === w.purpose);
-      expect(icon, `${w.sizes} ${w.purpose} icon`).toBeTruthy();
-      expect(icon!.type).toBe('image/png');
-      const img = await request.get(icon!.src);
-      expect(img.status(), icon!.src).toBe(200);
-      expect(img.headers()['content-type']).toContain('image/png');
-      const size = pngSize(await img.body());
-      expect(`${size.width}x${size.height}`, icon!.src).toBe(w.sizes);
-      // Opaque (RGB, no alpha): iOS and the launchers would fill transparency with black or white.
-      expect(size.colorType, `${icon!.src} colour type (2 = RGB)`).toBe(2);
-    }
+test.describe('installable (PWA §A.1–2, one-site spec §7.5)', () => {
+  // The site has one manifest, at the root, served by the dashboard (apps/admin/app/manifest.ts; its content is the admin
+  // e2e's). The student export links it and ships none of its own.
+  test('the head links the root manifest, and the student web has no manifest of its own', async ({ page, request }) => {
+    await page.goto('/app/__preview/login');
+    expect(await page.locator('link[rel="manifest"]').getAttribute('href')).toBe('/manifest.webmanifest');
+    expect((await request.get('/app/manifest.webmanifest')).status()).toBe(404);
   });
 
-  test('the maskable icon keeps the mark inside the 80% safe circle, on the brand green', async ({ page, request }) => {
-    const manifest = (await (await request.get('/manifest.webmanifest')).json()) as { icons: Array<{ src: string; purpose?: string }> };
-    const src = manifest.icons.find((i) => i.purpose === 'maskable')!.src;
-    await page.goto('/__preview/login');
+  // The root manifest's maskable icon (the dashboard serves /icons/; e2e/serve-student-web.mjs serves its public/ too).
+  test('the maskable icon keeps the mark inside the 80% safe circle, on the brand green', async ({ page }) => {
+    const src = '/icons/maskable-512.png';
+    await page.goto('/app/__preview/login');
     const result = await page.evaluate(async ({ src, brand }) => {
       const img = new Image();
       img.src = src;
@@ -947,7 +937,7 @@ test.describe('installable (PWA §A.1–2)', () => {
     expect(result.insideMark / result.total, 'the mark is there').toBeGreaterThan(0.05);
   });
 
-  for (const route of ['/__preview/login', '/today', '/log/daily/2026-11-25']) {
+  for (const route of ['/app/__preview/login', '/app/today', '/app/log/daily/2026-11-25']) {
     test(`${route}: head tags for the home screen (iOS and Android), zoom left free`, async ({ page, request }) => {
       await page.goto(route);
       const head = await page.evaluate(() => {
@@ -980,8 +970,8 @@ test.describe('installable (PWA §A.1–2)', () => {
       expect(head.appleTitle).toEqual([{ content: ar.app.name, media: null }]);
       expect(head.statusBar).toEqual([{ content: 'default', media: null }]);
       expect(head.manifest).toEqual(['/manifest.webmanifest']);
-      expect(head.touchIcon).toHaveLength(1);
-      expect(head.touchIcon[0]!.sizes).toBe('180x180');
+      // At the root, served by the dashboard.
+      expect(head.touchIcon).toEqual([{ href: '/icons/apple-touch-icon.png', sizes: '180x180' }]);
       const icon = await request.get(head.touchIcon[0]!.href!);
       expect(icon.status()).toBe(200);
       const size = pngSize(await icon.body());
@@ -994,21 +984,21 @@ test.describe('installable (PWA §A.1–2)', () => {
   }
 });
 
-test.describe('service worker and offline (PWA §A.3)', () => {
-  test('registers after load, stamped with the build, and controls the page', async ({ page }) => {
-    await page.goto('/today');
+test.describe('service worker and offline (PWA §A.3, one-site spec §7.5)', () => {
+  test('registers /app/sw.js for /app/ after load, stamped with the build, and controls the page', async ({ page }) => {
+    await page.goto('/app/today');
     await expect(visibleTestId(page, 'date-header-title')).toBeVisible();
     const reg = await page.evaluate(async () => {
       const r = await navigator.serviceWorker.ready;
       return { scope: r.scope, script: r.active?.scriptURL ?? '' };
     });
-    expect(new URL(reg.scope).pathname).toBe('/');
-    expect(new URL(reg.script).pathname + new URL(reg.script).search).toBe('/sw.js');
+    expect(new URL(reg.scope).pathname).toBe('/app/');
+    expect(new URL(reg.script).pathname + new URL(reg.script).search).toBe('/app/sw.js');
     await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
     // The export was stamped (scripts/stamp-sw.mjs): its cache is named after the whole build, not "unstamped".
     await expect.poll(() => page.evaluate(() => caches.keys())).toEqual([expect.stringMatching(/^awrad-[0-9a-f]{16}$/)]);
     // The same build registers the same version from any page (no reinstall per route).
-    await page.goto('/log/daily/2026-11-25');
+    await page.goto('/app/log/daily/2026-11-25');
     await expect(visibleTestId(page, 'date-header-title')).toBeVisible();
     await page.waitForLoadState('load');
     const again = await page.evaluate(async () => (await navigator.serviceWorker.ready).active?.scriptURL ?? '');
@@ -1016,14 +1006,16 @@ test.describe('service worker and offline (PWA §A.3)', () => {
   });
 
   test('offline after one online visit: a navigation shows the Arabic fallback page, which fits the phone', async ({ page, context }) => {
-    await page.goto('/today');
+    await page.goto('/app/today');
     await expect(visibleTestId(page, 'date-header-title')).toBeVisible();
     await page.evaluate(async () => navigator.serviceWorker.ready);
     await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
     await context.setOffline(true);
-    await page.goto('/weekly');
+    await page.goto('/app/weekly');
     await expect(page.getByRole('heading', { name: ar.pwa.offlineTitle })).toBeVisible();
     await expect(page.getByText(ar.pwa.offlineBody)).toBeVisible();
+    // Its icon comes from the worker's cache, precached at /app/icons/icon-192.png.
+    await expect.poll(() => page.locator('img').evaluate((img) => (img as HTMLImageElement).naturalWidth)).toBe(192);
     await expect(page.getByRole('button', { name: ar.common.retry })).toBeVisible();
     expect(await page.evaluate(() => [document.documentElement.lang, document.documentElement.dir])).toEqual(['ar', 'rtl']);
     await expectNoHorizontalOverflow(page);
@@ -1033,14 +1025,14 @@ test.describe('service worker and offline (PWA §A.3)', () => {
     await expect(visibleTestId(page, 'week-title')).toBeVisible({ timeout: 10_000 });
   });
 
-  test('caches only the build’s hashed files, fonts, icons and the fallback — no pages, no data, no /log', async ({ page }) => {
-    await page.goto('/today');
+  test('caches only the build’s hashed files, fonts, icons and the fallback under /app — no pages, no data, no /app/log', async ({ page }) => {
+    await page.goto('/app/today');
     await expect(visibleTestId(page, 'date-header-title')).toBeVisible();
     await page.evaluate(async () => navigator.serviceWorker.ready);
     await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
-    await page.goto('/log/daily/2026-11-25');
+    await page.goto('/app/log/daily/2026-11-25');
     await expect(visibleTestId(page, 'date-header-title')).toBeVisible();
-    await page.goto('/history');
+    await page.goto('/app/history');
     await expect(visibleTestId(page, 'history-row-2026-11-25')).toBeVisible();
     const cached = await page.evaluate(async () => {
       const out: string[] = [];
@@ -1055,8 +1047,8 @@ test.describe('service worker and offline (PWA §A.3)', () => {
     expect(names.size, 'one cache, named after this build').toBe(1);
     for (const entry of cached) {
       const p = entry.split(' ')[1]!;
-      expect(p, entry).toMatch(/^\/(_expo\/static\/|assets\/.+\.[0-9a-f]{32}(@\dx)?\.\w+$|icons\/|offline\.html$)/);
-      expect(p).not.toContain('/log/');
+      expect(p, entry).toMatch(/^\/app\/(_expo\/static\/|assets\/.+\.[0-9a-f]{32}(@\dx)?\.\w+$|icons\/|offline\.html$)/);
+      expect(p).not.toContain('/app/log/');
     }
   });
 });

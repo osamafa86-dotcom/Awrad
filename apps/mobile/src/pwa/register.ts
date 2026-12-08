@@ -1,11 +1,15 @@
 import { Platform } from 'react-native';
 
+import { STUDENT_BASE } from './assets';
+
 /**
- * The worker's one URL. Its version is stamped into the file at export time (scripts/stamp-sw.mjs), so a new build is
- * new bytes at the same URL, which the browser installs (review Important #1: a version read from the page's entry
- * bundle and CSS missed deploys that changed only shared code).
+ * The worker's one URL, under the student web's base path (one-site spec §7.5). Its version is stamped into the file at
+ * export time (scripts/stamp-sw.mjs), so a new build is new bytes at the same URL, which the browser installs (review
+ * Important #1: a version read from the page's entry bundle and CSS missed deploys that changed only shared code).
  */
-export const SERVICE_WORKER_URL = '/sw.js';
+export const SERVICE_WORKER_URL = `${STUDENT_BASE}/sw.js`;
+/** The worker's scope: the student web only. The dashboard at the root of the same host is never its business. */
+export const SERVICE_WORKER_SCOPE = `${STUDENT_BASE}/`;
 
 interface Registration {
   update?(): Promise<unknown>;
@@ -35,11 +39,11 @@ function currentHost(): ServiceWorkerHost {
 }
 
 /**
- * Registers public/sw.js for the whole site (PWA brief §A.3) — on web, in an exported build, once the page has loaded
- * (the worker's own downloads never compete with the app's first paint) — and asks the browser to compare it with the
- * server's copy on every load (`updateViaCache: 'none'`: never from the HTTP cache), so a deploy is picked up at the next
- * visit even where the browser would skip its own check. A browser without service workers, or a failure, leaves the
- * app as it is.
+ * Registers public/sw.js, served at /app/sw.js, for /app/ (PWA brief §A.3) — on web, in an exported build, once the page
+ * has loaded (the worker's own downloads never compete with the app's first paint) — and asks the browser to compare it
+ * with the server's copy on every load (`updateViaCache: 'none'`: never from the HTTP cache), so a deploy is picked up at
+ * the next visit even where the browser would skip its own check. A browser without service workers, or a failure,
+ * leaves the app as it is.
  */
 export function registerServiceWorker(host: ServiceWorkerHost = currentHost()): void {
   if (host.os !== 'web' || host.dev) return;
@@ -47,7 +51,7 @@ export function registerServiceWorker(host: ServiceWorkerHost = currentHost()): 
   const sw = nav?.serviceWorker;
   if (!win || !doc || !sw) return;
   const register = () => {
-    sw.register(SERVICE_WORKER_URL, { scope: '/', updateViaCache: 'none' })
+    sw.register(SERVICE_WORKER_URL, { scope: SERVICE_WORKER_SCOPE, updateViaCache: 'none' })
       .then((registration) => (registration as Registration | undefined)?.update?.())
       .catch(() => {
         // why: no worker means no offline page, nothing else; the app must not fail over it.

@@ -24,9 +24,11 @@ html, a, button, input, textarea, select, label, [role="button"], [role="link"],
 // Web-only root document for static rendering: Arabic, right-to-left from the first paint.
 // `headNodes`/`bodyNodes` carry the exported CSS and JS bundles (expo-router 58); without them the
 // static pages never hydrate (caught by the Task 2.8 web smoke test).
-// Home-screen install (PWA brief §A.2): the manifest, the bar colour per scheme, the iOS tags and icon. The iOS status
-// bar is `default` (opaque, the app laid out below it): `black-translucent` would draw white status text over the light
-// canvas. Zoom is never locked (no maximum-scale / user-scalable); inputs are 16 px instead, so iOS does not zoom in.
+// Home-screen install (PWA brief §A.2; one-site spec §7.5): the site's one manifest and the apple-touch-icon are at the
+// root, served by the dashboard (the export, served at /app, ships neither); the bar colour per scheme and the iOS tags
+// stay here. The iOS status bar is `default` (opaque, the app laid out below it): `black-translucent` would draw white
+// status text over the light canvas. Zoom is never locked (no maximum-scale / user-scalable); inputs are 16 px instead,
+// so iOS does not zoom in. `headNodes`/`bodyNodes` already carry the /app base path (app.json experiments.baseUrl).
 export default function Root({ children }: { children: ReactNode }) {
   const { htmlAttributes, bodyAttributes, headNodes, bodyNodes } = useServerDocumentContext();
   return (

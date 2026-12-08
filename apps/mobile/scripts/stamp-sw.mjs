@@ -5,10 +5,11 @@
 //
 // Run after every `expo export -p web`: the web smoke (playwright.config.ts), CI's exports and deploy/vps/web-build.sh
 // (which fails on an unstamped worker). The version is a hash of everything the worker caches or is — the build's files
-// (/_expo/static), fonts and images (/assets), the icons, the offline page and the worker itself — written into its
-// `var VERSION = '…';` line. Any change there gives other bytes at /sw.js, which the browser installs as a new worker:
-// it takes over and deletes the older caches. Pages and the manifest are never cached by the worker, so they do not
-// count. Stamping twice gives the same version (the line is reset before hashing).
+// (/app/_expo/static), fonts and images (/app/assets), the icons (/app/icons), the offline page (/app/offline.html) and
+// the worker itself — written into its `var VERSION = '…';` line. The export root is served at /app (one-site spec
+// §7.1), so those are the export's _expo/static/, assets/, icons/ and offline.html. Any change there gives other bytes
+// at /app/sw.js, which the browser installs as a new worker: it takes over and deletes the older caches. Pages are never
+// cached by the worker, so they do not count. Stamping twice gives the same version (the line is reset before hashing).
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -16,6 +17,7 @@ import { pathToFileURL } from 'node:url';
 
 const VERSION_LINE = /^var VERSION = '[^']*';/m;
 const UNSTAMPED = "var VERSION = 'unstamped';";
+// Paths inside the export; the worker sees them under /app/ (public/sw.js cacheFirstPath and PRECACHE).
 const CACHEABLE = [/^_expo\/static\//, /^assets\//, /^icons\//, /^offline\.html$/];
 
 /** Every file under `dir`, as sorted relative paths with forward slashes. */

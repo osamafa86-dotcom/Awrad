@@ -48,7 +48,8 @@ jobs:
 
   mobile-web:
     # Task 2.8: static web export in preview mode (PREVIEW-2: fake data, no Supabase), Playwright smoke
-    # + axe on it, and proof that a normal export carries no preview code.
+    # + axe on it, and proof that a normal export carries no preview code. One site (spec §7.1): every export is built
+    # with the /app base path (apps/mobile/app.json) and served under /app by e2e/student-web.mjs, as Caddy does.
     runs-on: ubuntu-latest
     env:
       EXPO_NO_TELEMETRY: '1'
@@ -69,6 +70,10 @@ jobs:
           pnpm --filter mobile exec expo export -p web
           # -w: whole words, so expo-router's own `__internal__previewId` does not count.
           if grep -rlw "fakeSupabase\|__preview" apps/mobile/dist/; then echo "preview code in production export" && exit 1; fi
+          # Built for /app: pages load the build from /app/_expo/static, and no page or bundle names a root /_expo path.
+          grep -q 'src="/app/_expo/static/js/web/entry-' apps/mobile/dist/index.html || { echo "export not under /app" && exit 1; }
+          if grep -rlE '"/_expo/static/' apps/mobile/dist/; then echo "root /_expo path in the export" && exit 1; fi
+          test ! -e apps/mobile/dist/manifest.webmanifest || { echo "the student export ships a manifest" && exit 1; }
           # Every export's service worker is stamped with the build, as deploy/vps/web-build.sh does.
           node apps/mobile/scripts/stamp-sw.mjs apps/mobile/dist
           # Build A of the PWA update check (e2e/pwa-update.spec.ts).
