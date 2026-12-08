@@ -115,6 +115,17 @@ pnpm --filter admin e2e
 ```
 `E2E_SKIP_BUILD=1` يعيد استخدام بناء `.next` الموجود. إن لم يتوفّر متصفح Playwright فاضبط
 `PW_CHROMIUM_EXECUTABLE` على مسار Chromium مثبَّت. في CI تشغّل المهمّة `admin-e2e` الطبقتين معًا.
+
+**مشروع `one-site`** (`e2e/one-site.spec.ts`): الموقع الواحد كما يقدّمه Caddy — `e2e/one-site-server.mjs` يقدّم تصدير الويب
+الإنتاجي لتطبيق الطالب تحت `/app` على المنفذ 3200 ويمرّر الباقي إلى Next، والعنوان القديم على 3201. يعمل مع الحزمة تلقائيًا،
+ويحتاج التصدير مبنيًّا على الحزمة نفسها قبل التشغيل (كما في CI)، بلا وضع المعاينة:
+```bash
+env -u EXPO_PUBLIC_PREVIEW EXPO_PUBLIC_SUPABASE_URL=$API_URL EXPO_PUBLIC_SUPABASE_ANON_KEY=$ANON_KEY \
+  EXPO_PUBLIC_ADMIN_URL=http://127.0.0.1:3200 pnpm --filter mobile build:web     # يكتب apps/mobile/dist
+```
+بلا هذا التصدير يتوقّف خادم المشروع برسالة تسمّيه. `E2E_ONE_SITE=0` يُسقط المشروع وخادمه (تشغيل محلي بحزمة بلا تصدير)،
+و`E2E_ONE_SITE=1` يشغّله بلا حزمة (اختباراته بلا تسجيل دخول وحدها، على تصدير مبنيّ يدويًا).
+
 مشروع Playwright المسمّى `setup` (`e2e/auth.setup.ts`) يسبق `desktop` و`mobile`: يسجّل دخول `e2e.admin` و`e2e.sup1` و`e2e.sup2` مرة واحدة
 عبر الواجهة ويحفظ الجلسات في `e2e/.auth/admin.json` و`e2e/.auth/sup1.json` و`e2e/.auth/sup2.json` (خارج git)، فتحمّلهما ملفات الطبقة (ب)
 بـ `test.use({ storageState: authFile('admin') })` بدل تسجيل دخول في كل اختبار؛ `auth.spec.ts` وحده يسجّل الدخول بنفسه

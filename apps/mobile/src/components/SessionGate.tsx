@@ -81,9 +81,18 @@ export function Splash() {
 const noop = () => {};
 
 /**
+ * The pages that have handed off, by their Location (one per document). A page leaves once: a deep link (/app/log/…)
+ * mounts the tabs' gate under the page's own (the root stack's anchor) and both decide alike, and a second navigation
+ * to the same /login would load it again over a form already being filled in (findings r1 I2, Task 6). A decision that
+ * changes after the hand-off (the session arriving late) is moot: the page is already on its way out.
+ */
+const handedOff = new WeakSet<object>();
+
+/**
  * The one-site web's decision for this page (spec §7.3), or null on native and in preview, which keep their in-app
  * screens. A `navigate` target is followed with a full navigation (the dashboard is another app on the same host) that
  * takes this page's place in the history (findings r1 F2): Back never returns to a spinner that would hand off again.
+ * One hand-off per page, however many gates it mounts (handedOff).
  * Meanwhile the gate shows the splash. The browser path is read here, so the decision itself stays pure. `expo export`
  * renders each route in Node, without a window: there the session is still loading, so no decision is due (null).
  */
@@ -94,7 +103,9 @@ function useWebGate(props: Pick<SessionGateProps, 'session' | 'profile' | 'loadi
     : null;
   const leaveFor = target?.kind === 'navigate' ? target.to : null;
   useEffect(() => {
-    if (leaveFor) window.location.replace(leaveFor);
+    if (!leaveFor || handedOff.has(window.location)) return;
+    handedOff.add(window.location);
+    window.location.replace(leaveFor);
   }, [leaveFor]);
   // A page restored from the back-forward cache runs no effect again: it would keep what it showed when it was left —
   // a spinner whose hand-off already happened, or the signed-in screen of someone who has since signed out (a shared

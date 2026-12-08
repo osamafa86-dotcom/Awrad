@@ -206,9 +206,41 @@ describe('SessionGate on the one-site web', () => {
 
   it('a hand-off takes this page\'s place in the history: replace, never assign (Back does not return to it)', async () => {
     await renderWebGate({ session: null, profile: null, loading: false });
+    at('/app/today'); // another page: one hand-off per page (below)
     await renderWebGate({ session, profile: profile({ role: 'admin', is_tracked: false }), loading: false });
     expect(replace.mock.calls).toEqual([['/login?next=%2Fapp%2Ftoday'], ['/']]);
     expect(assign).not.toHaveBeenCalled();
+  });
+
+  // Findings r1 I2 (Task 6): a deep link (/app/log/…) mounts the tabs' gate (the root stack's anchor) under the page's
+  // own. Both decide alike; if both navigated, the second load of /login would wipe a form already being filled in.
+  it('two gates on one page hand off once', async () => {
+    at('/app/log/daily/2026-12-01');
+    await render(
+      <>
+        <SessionGate session={null} profile={null} loading={false}>
+          <Text>TABS</Text>
+        </SessionGate>
+        <SessionGate session={null} profile={null} loading={false}>
+          <Text>LOG</Text>
+        </SessionGate>
+      </>,
+    );
+    expect(replace.mock.calls).toEqual([['/login?next=%2Fapp%2Flog%2Fdaily%2F2026-12-01']]);
+  });
+
+  it('a page that has handed off does not hand off again when the gate decides anew', async () => {
+    const view = await render(
+      <SessionGate session={null} profile={null} loading={false}>
+        <Text>APP</Text>
+      </SessionGate>,
+    );
+    await view.rerender(
+      <SessionGate session={session} profile={profile({ role: 'admin', is_tracked: false })} loading={false}>
+        <Text>APP</Text>
+      </SessionGate>,
+    );
+    expect(replace.mock.calls).toEqual([['/login?next=%2Fapp%2Ftoday']]);
   });
 
   it('a page restored from the back-forward cache reloads, so the gate decides afresh (e.g. after a sign-out)', async () => {

@@ -15,9 +15,10 @@ const ONE_SITE_SPEC = /one-site\.spec\.ts$/;
 const signedInTier = Boolean(process.env.E2E_SUPABASE_URL && process.env.E2E_SERVICE_ROLE_KEY);
 // The one site (one-site plan, Task 6): e2e/one-site-server.mjs serves the student web's production export at /app and
 // proxies the rest to the Next server above, as Caddy does, with the old student address on a second port. It needs
-// that export (`pnpm --filter mobile build:web`, built against the same stack: CI job `admin-e2e`), so the project runs
-// with the stack; E2E_ONE_SITE=1 runs it without one (its signed-out tests only), over an export built by hand.
-const oneSite = signedInTier || process.env.E2E_ONE_SITE === '1';
+// that export (`pnpm --filter mobile build:web`, built against the same stack: CI job `admin-e2e`; docs/dev-setup.md),
+// so the project runs with the stack. E2E_ONE_SITE=1 runs it without one (its signed-out tests only), over an export
+// built by hand; E2E_ONE_SITE=0 leaves it out (and its server) for a local run with a stack but no export.
+const oneSite = process.env.E2E_ONE_SITE === '1' || (signedInTier && process.env.E2E_ONE_SITE !== '0');
 
 // The credentials dialog shows a generated password, and the HTML report is a public artifact (Global Constraints: no
 // password in test snapshots). So nothing records the page on its own: no trace (its DOM snapshots cannot be masked),

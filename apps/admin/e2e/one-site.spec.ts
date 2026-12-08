@@ -45,17 +45,9 @@ async function trackDocuments(page: Page): Promise<string[]> {
 }
 
 /**
- * The pages the tab went through since `from` (an index into `loads`). The same document asked for twice in a row is
- * one hop: the browser restarting a navigation to the same URL (a deep link mounts the tabs' gate under the page's own,
- * and both hand over to the same /login at once), not a page shown on the way.
- */
-function hopsOf(loads: string[], from = 0): string[] {
-  return loads.slice(from).filter((load, i, all) => i === 0 || load !== all[i - 1]);
-}
-
-/**
- * The tab ends on `url` with `ready` shown, and stays there: nothing more is loaded for QUIET_MS, and it went through
- * no more than `max` pages since `from` — one hop across the two apps, never a loop.
+ * The tab ends on `url` with `ready` shown, and stays there: nothing more is loaded for QUIET_MS, and no more than `max`
+ * documents were requested since `from` (an index into `loads`) — one hop across the two apps, never a loop. Every
+ * request counts, the same URL twice included: a page that reloads itself is a loop too.
  */
 async function expectSettled(
   page: Page,
@@ -68,8 +60,8 @@ async function expectSettled(
   await page.waitForTimeout(QUIET_MS);
   expect(loads.slice(before), `documents after ${url} showed`).toEqual([]);
   await expect(page).toHaveURL(url);
-  const hops = hopsOf(loads, from);
-  expect(hops.length, `pages on the way: ${loads.slice(from).join(' → ')}`).toBeLessThanOrEqual(max);
+  const way = loads.slice(from);
+  expect(way.length, `documents on the way: ${way.join(' → ')}`).toBeLessThanOrEqual(max);
 }
 
 // What each side shows once it has decided (the app's own copy, not a stand-in).
@@ -82,12 +74,28 @@ const weekScreen = (page: Page) => visible(page.getByTestId('week-title'));
 const notFound = (page: Page) => page.getByRole('heading', { name: ar.boundaries.notFoundTitle });
 
 /**
- * Signs `who` in through the dashboard's /login form, on the page the tab is on (a `next` in its URL is kept). GoTrue
- * shares one token bucket among every sign-in of the run (it refills one every ten seconds): a «محاولات كثيرة» refusal
- * is waited out and sent again, any other outcome is left to the caller to assert.
+ * The /login page is the tab's settled document: loaded, then no other document requested for half a second. A form
+ * filled in on a page that another navigation is about to replace would be lost with it.
  */
-async function signInAs(page: Page, who: OneSiteUserKey) {
+async function loginSettled(page: Page, loads: string[]) {
+  for (let round = 0; round < 10; round += 1) {
+    await page.waitForLoadState('load');
+    const seen = loads.length;
+    await page.waitForTimeout(500);
+    if (loads.length === seen) break;
+  }
+  await expect(page).toHaveURL(/\/login(\?|$)/);
   await expect(loginForm(page)).toBeVisible();
+}
+
+/**
+ * Signs `who` in through the dashboard's /login form, on the page the tab is on (a `next` in its URL is kept), once
+ * that page has settled. GoTrue shares one token bucket among every sign-in of the run (it refills one every ten
+ * seconds): a «محاولات كثيرة» refusal is waited out and sent again. A sign-in that does not leave /login fails here,
+ * with the URL and what the page said; where it lands is the caller's to assert.
+ */
+async function signInAs(page: Page, loads: string[], who: OneSiteUserKey) {
+  await loginSettled(page, loads);
   const limited = page.getByRole('main').getByRole('alert').filter({ hasText: ar.auth.errors.RATE_LIMITED });
   for (let attempt = 1; ; attempt += 1) {
     await page.getByLabel(ar.auth.usernameLabel, { exact: true }).fill(ONE_SITE_USERS[who].username);
@@ -97,8 +105,13 @@ async function signInAs(page: Page, who: OneSiteUserKey) {
       page.waitForURL((url) => url.pathname !== '/login', { timeout: 20_000 }).then(() => 'left' as const),
       limited.waitFor({ timeout: 20_000 }).then(() => 'limited' as const),
     ]).catch(() => 'stayed' as const);
-    if (outcome !== 'limited' || attempt === 6) return;
-    await page.waitForTimeout(10_000);
+    if (outcome === 'left') return;
+    if (outcome === 'limited' && attempt < 6) {
+      await page.waitForTimeout(10_000);
+      continue;
+    }
+    const said = (await page.getByRole('alert').allInnerTexts()).map((text) => text.trim()).filter(Boolean);
+    throw new Error(`signing in as ${who} stayed on ${page.url()} (attempt ${attempt}); alerts: ${said.join(' | ') || 'none'}`);
   }
 }
 
@@ -196,7 +209,7 @@ test.describe('signed out', () => {
     const from = loads.length;
     await page.goto('/app');
     await expectSettled(page, loads, { url: loginFor('/app/'), ready: loginForm(page), max: 3, from });
-    expect(hopsOf(loads, from)).toEqual(['/app', '/app/', `/login?next=${encodeURIComponent('/app/')}`]);
+    expect(loads.slice(from)).toEqual(['/app', '/app/', `/login?next=${encodeURIComponent('/app/')}`]);
   });
 
   test('the old address answers every path with a 301 to the same path and query under /app on the one site (focus 1)', async ({
@@ -218,7 +231,7 @@ test.describe('signed out', () => {
     await page.goto(`${OLD}/log/daily/${day}`);
     const login = loginFor(`/app/log/daily/${day}`);
     await expectSettled(page, loads, { url: login, ready: loginForm(page), max: 3 });
-    expect(hopsOf(loads)).toEqual([`${OLD}/log/daily/${day}`, `/app/log/daily/${day}`, login.slice(SITE.length)]);
+    expect(loads).toEqual([`${OLD}/log/daily/${day}`, `/app/log/daily/${day}`, login.slice(SITE.length)]);
   });
 });
 
@@ -251,7 +264,7 @@ test.describe('signed in', () => {
 
     const loads = await trackDocuments(page);
     await page.goto('/login');
-    await signInAs(page, 'student');
+    await signInAs(page, loads, 'student');
     await expectSettled(page, loads, { url: at('/app/today'), ready: todayScreen(page), max: 2 });
     await expect(notFound(page)).toHaveCount(0);
     // Their own row (RLS: only they and their staff may read it), read by the student web with the cookie the
@@ -265,7 +278,7 @@ test.describe('signed in', () => {
   }) => {
     const loads = await trackDocuments(page);
     await page.goto('/login');
-    await signInAs(page, 'student');
+    await signInAs(page, loads, 'student');
     await expect(todayScreen(page)).toBeVisible();
     for (const path of ['/', '/students', '/login', '/unauthorized', '/reports?group=all']) {
       const from = loads.length;
@@ -280,7 +293,7 @@ test.describe('signed in', () => {
   }) => {
     const loads = await trackDocuments(page);
     await page.goto('/login');
-    await signInAs(page, 'staff');
+    await signInAs(page, loads, 'staff');
     await expectSettled(page, loads, { url: at('/'), ready: dashboard(page), max: 2 });
     await expect(page.getByRole('link', { name: ar.nav.myAwrad })).toHaveCount(0);
     for (const path of ['/app/today', '/app/weekly']) {
@@ -290,13 +303,14 @@ test.describe('signed in', () => {
     }
   });
 
-  test('staff who record their awrad: one sign-in from /app/weekly lands there, then «لوحة الإشراف» and «أورادي» go back and forth with no sign-in (row: staff with is_tracked = true; focus 3)', async ({
+  test('staff who record their awrad: one sign-in from /app/weekly lands there, «لوحة الإشراف» and «أورادي» go back and forth with no sign-in, and signing out on the dashboard signs the student app out (row: staff with is_tracked = true; focus 3; §7.8)', async ({
     page,
+    context,
   }) => {
     const loads = await trackDocuments(page);
     await page.goto('/app/weekly');
     await expect(page).toHaveURL(loginFor('/app/weekly'));
-    await signInAs(page, 'tracked');
+    await signInAs(page, loads, 'tracked');
     await expectSettled(page, loads, { url: at('/app/weekly'), ready: weekScreen(page), max: 3 });
     const signedIn = loads.length;
 
@@ -316,6 +330,16 @@ test.describe('signed in', () => {
     await page.waitForTimeout(QUIET_MS);
     expect(loads.slice(signedIn).filter((load) => load.startsWith('/login')), 'a sign-in page on the way').toEqual([]);
     await expect(page).toHaveURL(at('/app/today'));
+
+    // Signing out anywhere signs out everywhere (spec §7.8): out on the dashboard, the student app asks to sign in.
+    await page.goto('/');
+    await page.getByRole('button', { name: ar.auth.signOut, exact: true }).click();
+    await expect(page).toHaveURL(at('/login'));
+    await expect(loginForm(page)).toBeVisible();
+    expect((await context.cookies(SITE)).filter((cookie) => SESSION_COOKIE.test(cookie.name))).toEqual([]);
+    const from = loads.length;
+    await page.goto('/app/today');
+    await expectSettled(page, loads, { url: loginFor('/app/today'), ready: loginForm(page), max: 2, from });
   });
 
   test('a student whose tracking is paused sees the notice and sign-out in place, with no redirect (row: student with is_tracked = false)', async ({
@@ -323,7 +347,7 @@ test.describe('signed in', () => {
   }) => {
     const loads = await trackDocuments(page);
     await page.goto('/login');
-    await signInAs(page, 'paused');
+    await signInAs(page, loads, 'paused');
     const notice = visible(page.getByText(studentAr.auth.trackingPaused, { exact: true }));
     await expectSettled(page, loads, { url: at('/app/today'), ready: notice, max: 2 });
     await expect(visible(page.getByRole('button', { name: studentAr.auth.signOut }))).toBeVisible();
@@ -335,7 +359,7 @@ test.describe('signed in', () => {
   }) => {
     const loads = await trackDocuments(page);
     await page.goto('/login');
-    await signInAs(page, 'inactive');
+    await signInAs(page, loads, 'inactive');
     const refused = page.getByRole('heading', { name: ar.unauthorized.inactiveTitle });
     await expectSettled(page, loads, { url: at('/unauthorized'), ready: refused, max: 2 });
     let from = loads.length;
@@ -352,7 +376,7 @@ test.describe('signed in', () => {
   }) => {
     const loads = await trackDocuments(page);
     await page.goto('/login');
-    await signInAs(page, 'student');
+    await signInAs(page, loads, 'student');
     await expect(todayScreen(page)).toBeVisible();
     // The browser's read of the profile fails (the network refuses it); the session itself is fine.
     await page.route(/\/rest\/v1\/profiles\b/, (route) => route.abort('internetdisconnected'));
@@ -374,9 +398,9 @@ test.describe('signed in', () => {
     const loads = await trackDocuments(page);
     await page.goto(`${OLD}/log/daily/${day}`);
     await expect(page).toHaveURL(loginFor(`/app/log/daily/${day}`));
-    await signInAs(page, 'student');
+    await signInAs(page, loads, 'student');
     await expectSettled(page, loads, { url: at(`/app/log/daily/${day}`), ready: todayScreen(page), max: 4 });
-    expect(hopsOf(loads)).toEqual([
+    expect(loads).toEqual([
       `${OLD}/log/daily/${day}`,
       `/app/log/daily/${day}`,
       `/login?next=${encodeURIComponent(`/app/log/daily/${day}`)}`,
@@ -403,8 +427,9 @@ test.describe('signed in', () => {
       return { caches: of('cache_storage'), workers: of('service_workers') };
     };
 
+    const loads = await trackDocuments(page);
     await page.goto('/login');
-    await signInAs(page, 'student');
+    await signInAs(page, loads, 'student');
     await expect(todayScreen(page)).toBeVisible();
 
     await oldAddressServes('old');
@@ -414,10 +439,12 @@ test.describe('signed in', () => {
       await expect.poll(() => page.evaluate(() => navigator.serviceWorker.controller?.scriptURL ?? '')).toBe(`${OLD}/sw.js`);
       await expect.poll(() => page.evaluate(() => caches.keys())).toEqual(['awrad-unstamped']);
       expect(oldScopes()).toEqual([`${OLD}/`]);
-      await expect.poll(oldStorage).toEqual({ caches: expect.any(Number), workers: expect.any(Number) });
-      const before = await oldStorage();
-      expect(before.caches, 'the old cache is measured').toBeGreaterThan(0);
-      expect(before.workers, 'the old worker is measured').toBeGreaterThan(0);
+      await expect
+        .poll(async () => {
+          const { caches, workers } = await oldStorage();
+          return caches > 0 && workers > 0;
+        }, { message: 'the old cache and worker are measured' })
+        .toBe(true);
 
       // The deploy: the old address is Caddy's block. One reload.
       await oldAddressServes('caddy');
@@ -437,7 +464,7 @@ test.describe('signed in', () => {
   }) => {
     const loads = await trackDocuments(page);
     await page.goto('/login');
-    await signInAs(page, 'student');
+    await signInAs(page, loads, 'student');
     await expect(todayScreen(page)).toBeVisible();
     await page.goto('/app/settings');
     let from = loads.length;
@@ -453,7 +480,7 @@ test.describe('signed in', () => {
     from = loads.length;
     await page.goto('/app/weekly');
     await expect(page).toHaveURL(loginFor('/app/weekly'));
-    await signInAs(page, 'student');
+    await signInAs(page, loads, 'student');
     await expectSettled(page, loads, { url: at('/app/weekly'), ready: weekScreen(page), max: 3, from });
   });
 
@@ -463,12 +490,13 @@ test.describe('signed in', () => {
   }) => {
     const loads = await trackDocuments(page);
     await page.goto('/app/weekly');
-    await signInAs(page, 'student');
+    await signInAs(page, loads, 'student');
     await expect(weekScreen(page)).toBeVisible();
+    // Listening first: auth-js's own 30-second tick may be the one to refresh, before the reload.
+    const refreshed = page.waitForRequest((request) => request.url().includes('/auth/v1/token?grant_type=refresh_token'));
     const before = await expireAccessToken(context);
 
-    const from = loads.length;
-    const refreshed = page.waitForRequest((request) => request.url().includes('/auth/v1/token?grant_type=refresh_token'));
+    let from = loads.length;
     await page.reload();
     await refreshed;
     await expectSettled(page, loads, { url: at('/app/weekly'), ready: weekScreen(page), max: 1, from });
@@ -476,6 +504,11 @@ test.describe('signed in', () => {
     expect(after.expires_at * 1000).toBeGreaterThan(Date.now());
     // Compared, never printed: a failed toBe would write both tokens into the report.
     expect(after.access_token === before.access_token, 'a new access token').toBe(false);
+    // And back (spec §7.8): the dashboard's server takes the session the browser refreshed — a student on / is sent to
+    // their app, not asked to sign in.
+    from = loads.length;
+    await page.goto('/');
+    await expectSettled(page, loads, { url: at('/app/today'), ready: todayScreen(page), max: 2, from });
   });
 
   test('a session that expired — access token past expires_at, refresh token refused by GoTrue — sends /app/weekly to /login, and one sign-in brings it back (focus 4)', async ({
@@ -484,16 +517,40 @@ test.describe('signed in', () => {
   }) => {
     const loads = await trackDocuments(page);
     await page.goto('/app/weekly');
-    await signInAs(page, 'student');
+    await signInAs(page, loads, 'student');
     await expect(weekScreen(page)).toBeVisible();
-    await endOnServer(await expireAccessToken(context));
+    // Ended before it is expired: auth-js's 30-second tick refreshes an expired token, and must find nothing to renew.
+    await endOnServer((await storedSession(context)).session);
+    await expireAccessToken(context);
 
     const from = loads.length;
     await page.reload();
     await expectSettled(page, loads, { url: loginFor('/app/weekly'), ready: loginForm(page), max: 2, from });
     const again = loads.length;
-    await signInAs(page, 'student');
+    await signInAs(page, loads, 'student');
     await expectSettled(page, loads, { url: at('/app/weekly'), ready: weekScreen(page), max: 2, from: again });
+  });
+
+  test('a session that expires while /app/weekly stays open: on coming back to the tab it hands over to /login once, with no reload, and one sign-in brings it back (focus 4, the page left open)', async ({
+    page,
+    context,
+  }) => {
+    const loads = await trackDocuments(page);
+    await page.goto('/app/weekly');
+    await signInAs(page, loads, 'student');
+    await expectSettled(page, loads, { url: at('/app/weekly'), ready: weekScreen(page), max: 3 });
+    const from = loads.length; // before the expiry: auth-js's 30-second tick may notice it first, to the same effect
+    await endOnServer((await storedSession(context)).session);
+    await expireAccessToken(context);
+
+    // The student comes back to the tab: the browser fires visibilitychange, auth-js recovers the stored session,
+    // GoTrue refuses its refresh token, and the open page learns it is signed out (onAuthStateChange) — no reload.
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange', { bubbles: true })));
+    await expectSettled(page, loads, { url: loginFor('/app/weekly'), ready: loginForm(page), max: 1, from });
+    expect(loads.slice(from)).toEqual([`/login?next=${encodeURIComponent('/app/weekly')}`]);
+    const again = loads.length;
+    await signInAs(page, loads, 'student');
+    await expectSettled(page, loads, { url: at('/app/weekly'), ready: weekScreen(page), max: 1, from: again });
   });
 
   test('a session ended on the server while the browser still holds an unexpired access token: the student app keeps it, the dashboard asks to sign in and drops it, and nothing loops (T3 skew: the server sees none, the browser one)', async ({
@@ -502,11 +559,14 @@ test.describe('signed in', () => {
   }) => {
     const loads = await trackDocuments(page);
     await page.goto('/login');
-    await signInAs(page, 'student');
+    await signInAs(page, loads, 'student');
     await expect(todayScreen(page)).toBeVisible();
     await endOnServer((await storedSession(context)).session);
 
-    // The browser trusts its unexpired token (no request to GoTrue): the student app stays.
+    // The browser trusts its unexpired token (no request to GoTrue): the student app stays. An accepted trade-off
+    // (Task 6 concern 1): the student web reads the session with getSession and PostgREST checks only the JWT, so a
+    // session revoked on the server keeps working there until its access token expires (jwt_expiry, an hour); the
+    // dashboard drops it on its next page. Pinned here so a change to it is a decision, not an accident.
     let from = loads.length;
     await page.reload();
     await expectSettled(page, loads, { url: at('/app/today'), ready: todayScreen(page), max: 1, from });
@@ -526,14 +586,15 @@ test.describe('signed in', () => {
     context,
   }) => {
     // auth-js retries a refresh that cannot reach GoTrue for up to 30 seconds before it gives up.
-    test.setTimeout(120_000);
+    test.setTimeout(180_000);
     const loads = await trackDocuments(page);
     await page.goto('/app/weekly');
-    await signInAs(page, 'student');
+    await signInAs(page, loads, 'student');
     await expect(weekScreen(page)).toBeVisible();
-    await expireAccessToken(context);
-    // The browser cannot reach GoTrue (a dead spot on the phone's network); the server still can.
+    // The browser cannot reach GoTrue (a dead spot on the phone's network); the server still can. Cut off before the
+    // token expires, so auth-js's own tick cannot refresh it first.
     await page.route(/\/auth\/v1\/token\b/, (route) => route.abort('internetdisconnected'));
+    await expireAccessToken(context);
 
     const from = loads.length;
     await page.reload();
@@ -541,6 +602,6 @@ test.describe('signed in', () => {
     // sends the student to their app, whose page then reads the refreshed cookie and stays.
     await expect(page).toHaveURL(at('/app/today'), { timeout: 60_000 });
     await expectSettled(page, loads, { url: at('/app/today'), ready: todayScreen(page), max: 3, from });
-    expect(hopsOf(loads, from)).toEqual(['/app/weekly', `/login?next=${encodeURIComponent('/app/weekly')}`, '/app/today']);
+    expect(loads.slice(from)).toEqual(['/app/weekly', `/login?next=${encodeURIComponent('/app/weekly')}`, '/app/today']);
   });
 });
