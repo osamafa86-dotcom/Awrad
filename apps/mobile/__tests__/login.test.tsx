@@ -1,8 +1,9 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 
 import { Platform, StyleSheet } from 'react-native';
 
 import Login from '../app/(auth)/login';
+import { SessionGate } from '../src/components/SessionGate';
 import { ar } from '../src/messages/ar';
 
 const mockSignInWithPassword = jest.fn();
@@ -150,7 +151,7 @@ describe('login screen', () => {
 
 /** The one site (spec §7.1): on web the dashboard's /login is the only sign-in page; native keeps this screen. */
 describe('login screen on the one-site web', () => {
-  type Win = { location?: unknown };
+  type Win = { location?: unknown; addEventListener?: unknown; removeEventListener?: unknown };
   const win = (globalThis as unknown as { window: Win }).window;
   const savedLocation = Object.getOwnPropertyDescriptor(win, 'location');
   const savedPreview = process.env.EXPO_PUBLIC_PREVIEW;
@@ -168,9 +169,14 @@ describe('login screen on the one-site web', () => {
     jest.replaceProperty(Platform, 'OS', 'web');
     assign = jest.fn();
     replace = jest.fn();
+    win.addEventListener = jest.fn(); // the tabs' gate listens for pageshow (below)
+    win.removeEventListener = jest.fn();
   });
-  afterEach(() => {
+  afterEach(async () => {
+    await cleanup(); // unmount first: a gate removes its pageshow listener with the mock below
     jest.restoreAllMocks();
+    delete win.addEventListener;
+    delete win.removeEventListener;
     if (savedLocation) Object.defineProperty(win, 'location', savedLocation);
     else delete win.location;
     if (savedPreview === undefined) delete process.env.EXPO_PUBLIC_PREVIEW;
@@ -191,6 +197,52 @@ describe('login screen on the one-site web', () => {
     at('');
     await render(<Login />);
     expect(replace).toHaveBeenCalledWith('/login');
+  });
+
+  // Final fix wave B1: on /app/login the root stack's anchor mounts the tabs' gate under this route, and both hand off.
+  // One hand-off per page (handOffOnce), and the gate decides what this route does, so the order of the two effects
+  // no longer decides the URL: /login with the route's own next, never /login?next=/app/login.
+  it.each([
+    ['the route first', ['route', 'gate']],
+    ['the tabs\' gate first', ['gate', 'route']],
+  ] as const)('with the tabs\' gate under it (%s): one hand-off, to /login with the next it was given', async (_name, order) => {
+    at('?next=%2Fapp%2Fweekly');
+    const parts = {
+      route: <Login key="route" />,
+      gate: (
+        <SessionGate key="gate" session={null} profile={null} loading={false}>
+          <></>
+        </SessionGate>
+      ),
+    };
+    await render(<>{order.map((part) => parts[part])}</>);
+    expect(replace.mock.calls).toEqual([['/login?next=%2Fapp%2Fweekly']]);
+  });
+
+  it('with the tabs\' gate under it and no next: one hand-off, to /login', async () => {
+    at('');
+    await render(
+      <>
+        <SessionGate session={null} profile={null} loading={false}>
+          <></>
+        </SessionGate>
+        <Login />
+      </>,
+    );
+    expect(replace.mock.calls).toEqual([['/login']]);
+  });
+
+  // Final fix wave B2: `expo start --web` without preview serves the routes at the root, not under /app, and this route
+  // at /login handed off to /login — itself — forever. Outside /app the web keeps the form, as preview does.
+  it('outside /app (a dev server without the base path): the form, and no hand-off to itself', async () => {
+    Object.defineProperty(win, 'location', {
+      configurable: true,
+      value: { pathname: '/login', search: '', assign, replace },
+    });
+    await render(<Login />);
+    expect(screen.getByLabelText(ar.auth.usernameLabel)).toBeTruthy();
+    expect(replace).not.toHaveBeenCalled();
+    expect(assign).not.toHaveBeenCalled();
   });
 
   it('preview mode keeps the form (its screenshots), and goes nowhere', async () => {

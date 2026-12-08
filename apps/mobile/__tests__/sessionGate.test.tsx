@@ -310,6 +310,23 @@ describe('SessionGate on the one-site web', () => {
     expect(replace).not.toHaveBeenCalled();
   });
 
+  // Final fix wave B2: a dev server without the base path (`expo start --web`) serves the app at the root, where the
+  // dashboard's /login is this app's own login route. Outside /app the gate keeps the in-app screens, as preview does.
+  it('outside /app (a dev server without the base path): the in-app screens, no hand-off and no reload', async () => {
+    at('/today');
+    await renderWebGate({ session, profile: profile({ role: 'admin', is_tracked: false }), loading: false });
+    expect(screen.getByText(ar.auth.staffTitle)).toBeTruthy();
+    expect(replace).not.toHaveBeenCalled();
+    expect(listeners.pageshow).toBeUndefined();
+  });
+
+  it('outside /app, signed out: this app\'s own login screen (an in-app redirect), not the dashboard\'s /login', async () => {
+    at('/today');
+    await renderGate({ session: null, profile: null, loading: false }, '/today');
+    expect(screen.getByText('LOGIN-SCREEN')).toBeTruthy();
+    expect(replace).not.toHaveBeenCalled();
+  });
+
   it('preview mode keeps its in-app screens: no navigation (there is no dashboard beside it)', async () => {
     process.env.EXPO_PUBLIC_PREVIEW = '1';
     await renderWebGate({ session, profile: profile({ role: 'admin', is_tracked: false }), loading: false });

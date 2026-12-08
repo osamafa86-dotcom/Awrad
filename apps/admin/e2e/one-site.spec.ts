@@ -212,6 +212,21 @@ test.describe('signed out', () => {
     expect(loads.slice(from)).toEqual(['/app', '/app/', `/login?next=${encodeURIComponent('/app/')}`]);
   });
 
+  // Final fix wave B1: /app/login (an old saved link) mounts the tabs' gate under the login route, and both hand off.
+  // One document after it: /login with the next it was given (none: plain /login), never /login?next=/app/login.
+  test('the student app\'s old /app/login hands over to /login in one hop, keeping the next it was given (row: signed out, /app/login)', async ({
+    page,
+  }) => {
+    const loads = await trackDocuments(page);
+    await page.goto('/app/login?next=%2Fapp%2Fweekly');
+    await expectSettled(page, loads, { url: loginFor('/app/weekly'), ready: loginForm(page), max: 2 });
+    expect(loads).toEqual(['/app/login?next=%2Fapp%2Fweekly', `/login?next=${encodeURIComponent('/app/weekly')}`]);
+    const from = loads.length;
+    await page.goto('/app/login');
+    await expectSettled(page, loads, { url: at('/login'), ready: loginForm(page), max: 2, from });
+    expect(loads.slice(from)).toEqual(['/app/login', '/login']);
+  });
+
   test('the old address answers every path with a 301 to the same path and query under /app on the one site (focus 1)', async ({
     page,
     request,

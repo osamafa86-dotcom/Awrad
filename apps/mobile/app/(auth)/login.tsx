@@ -8,22 +8,26 @@ import { setDocumentTitle } from '../../src/lib/documentTitle';
 import { signIn } from '../../src/lib/signIn';
 import { supabase } from '../../src/lib/supabase';
 import { useTheme } from '../../src/lib/theme';
-import { isOneSiteWeb } from '../../src/lib/web';
+import { handOffOnce, isOneSiteWeb } from '../../src/lib/web';
 import { webLoginTarget } from '../../src/lib/webGate';
 import { ar } from '../../src/messages/ar';
 
 /**
  * The one site (spec §7.1): on web the dashboard's /login is the only sign-in page, so this route (an old saved link,
  * /app/login) renders nothing and hands over to it, keeping `next`, in its place in the history (Back skips it).
- * Native keeps its own login screen; so does preview.
+ * Native keeps its own login screen; so do preview and a dev server without the /app base path (isOneSiteWeb).
  */
 export default function Login() {
   return isOneSiteWeb() ? <ToDashboardLogin /> : <LoginForm />;
 }
 
+/**
+ * The tabs' gate under this route (the root stack's anchor) hands off too: once per page (handOffOnce), and to this
+ * route's own target (webGateTarget on /app/login), so the URL is the same whichever effect runs first.
+ */
 function ToDashboardLogin() {
   useEffect(() => {
-    window.location.replace(webLoginTarget(window.location.search));
+    handOffOnce(webLoginTarget(window.location.search));
   }, []);
   return null;
 }

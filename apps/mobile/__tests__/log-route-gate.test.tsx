@@ -87,6 +87,17 @@ describe('a past day or week by its link', () => {
     expect(screen.queryByText('LOG daily 2026-12-01')).toBeNull();
   });
 
+  test('web outside /app (a dev server without the base path): the screen as without the one site, no hand-off', async () => {
+    jest.replaceProperty(Platform, 'OS', 'web');
+    Object.defineProperty(win, 'location', {
+      configurable: true,
+      value: { pathname: '/log/daily/2026-12-01', search: '', assign, replace },
+    });
+    await render(<LogDetailScreen />);
+    expect(screen.getByText('LOG daily 2026-12-01')).toBeTruthy();
+    expect(replace).not.toHaveBeenCalled();
+  });
+
   test('native: the screen as before, whatever the session', async () => {
     await render(
       <>

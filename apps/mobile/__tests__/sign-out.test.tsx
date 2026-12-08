@@ -201,6 +201,14 @@ describe('signOut on the one-site web', () => {
     expect(replace).not.toHaveBeenCalled();
   });
 
+  test('outside /app (a dev server without the base path) signs out in place, as without the one site', async () => {
+    Object.defineProperty(win, 'location', { configurable: true, value: { pathname: '/settings', search: '', assign, replace } });
+    const { result } = await signedIn();
+    await act(() => result.current.signOut());
+    expect(replace).not.toHaveBeenCalled();
+    expect(result.current.session).toBeNull();
+  });
+
   test('preview mode signs out in place, as before', async () => {
     process.env.EXPO_PUBLIC_PREVIEW = '1';
     const { result } = await signedIn();

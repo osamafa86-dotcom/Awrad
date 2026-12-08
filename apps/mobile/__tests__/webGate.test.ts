@@ -25,6 +25,15 @@ describe('webGateTarget: the routing table (spec §7.3)', () => {
       { session: null, profile: null, pathname: '/app/log/daily/2026-12-01', search: '?from=link&x=1' },
       to('/login?next=%2Fapp%2Flog%2Fdaily%2F2026-12-01%3Ffrom%3Dlink%26x%3D1'),
     ],
+    // Final fix wave B1: the student app's own login route (an old saved link) hands over to /login keeping the next it
+    // was given, and the tabs' gate under it decides the same — never /login?next=/app/login.
+    ['signed out on /app/login goes where that route goes: /login, with no next of its own', { session: null, profile: null, pathname: '/app/login' }, to('/login')],
+    [
+      'signed out on /app/login keeps the next it was given',
+      { session: null, profile: null, pathname: '/app/login', search: '?next=%2Fapp%2Fweekly' },
+      to('/login?next=%2Fapp%2Fweekly'),
+    ],
+    ['signed out on /app/login/ (a trailing slash) is the same route', { session: null, profile: null, pathname: '/app/login/' }, to('/login')],
     ['a tracked student stays in the student app', {}, render],
     ['a student whose tracking is paused gets the notice, not a redirect', { profile: profile({ is_tracked: false }) }, notice],
     ['a tracked supervisor stays in the student app', { profile: profile({ role: 'supervisor' }) }, render],
@@ -89,6 +98,11 @@ describe('webGateTarget: no row both navigates and loops', () => {
     // Never while loading, never on a failed profile, never for an inactive account.
     expect(input.loading).toBe(false);
     if (input.session === null) {
+      // The student app's own login route: the one sign-in page with the next that route was given (B1), never itself.
+      if (input.pathname === '/app/login') {
+        expect(target.to).toBe(webLoginTarget(input.search));
+        return;
+      }
       // Signed out: the one sign-in page, which sends the user back under /app once signed in.
       expect(target.to.startsWith('/login?next=')).toBe(true);
       expect(decodeURIComponent(target.to.slice('/login?next='.length))).toBe(`${input.pathname}${input.search}`);

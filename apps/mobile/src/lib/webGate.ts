@@ -3,6 +3,8 @@
 // routing table is unit-tested, and the no-loop rule with it.
 import type { Database } from '@awrad/supabase-client';
 
+import { STUDENT_BASE } from '../pwa/assets';
+
 /** The profile fields the gate decides on. */
 export interface WebGateProfile {
   role: Database['public']['Enums']['user_role'];
@@ -34,11 +36,16 @@ export type WebGateTarget = { kind: 'render' } | { kind: 'navigate'; to: string 
 export const DASHBOARD_HOME = '/';
 export const DASHBOARD_LOGIN = '/login';
 
+/** The student app's own login route on the web (an old saved link), which hands over to DASHBOARD_LOGIN (login.tsx). */
+export const STUDENT_LOGIN = `${STUDENT_BASE}/login`;
+
 const render: WebGateTarget = { kind: 'render' };
 
 /**
  * Spec §7.3 for a page of the student app:
- * - signed out → the dashboard's /login, with this page (path and query) as `next`;
+ * - signed out → the dashboard's /login, with this page (path and query) as `next`; on the student app's own login
+ *   route, where that route goes (webLoginTarget: the `next` it was given), so the tabs' gate under it and the route
+ *   leave for the same URL whichever hands off first (final fix wave B1), never /login?next=/app/login;
  * - a tracked student, or tracked staff → the app (staff also get «لوحة الإشراف» in Settings);
  * - a student whose tracking is paused → the notice, no redirect;
  * - untracked staff → the dashboard.
@@ -47,7 +54,12 @@ const render: WebGateTarget = { kind: 'render' };
  */
 export function webGateTarget({ session, profile, loading, error, pathname, search }: WebGateInput): WebGateTarget {
   if (loading) return render;
-  if (!session) return { kind: 'navigate', to: `${DASHBOARD_LOGIN}?next=${encodeURIComponent(pathname + search)}` };
+  if (!session) {
+    const to = pathname.replace(/\/+$/, '') === STUDENT_LOGIN
+      ? webLoginTarget(search)
+      : `${DASHBOARD_LOGIN}?next=${encodeURIComponent(pathname + search)}`;
+    return { kind: 'navigate', to };
+  }
   if (error || !profile) return render;
   if (!profile.is_active) return render;
   if (profile.role === 'student') return profile.is_tracked ? render : { kind: 'notice' };
