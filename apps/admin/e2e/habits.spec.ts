@@ -128,9 +128,12 @@ test.describe('habits, signed in', () => {
       await handle.focus();
       await expect(handle).toBeFocused();
       await page.keyboard.press('Space');
-      // why: dnd-kit's keyboard sensor listens for the arrow keys only from the next tick after the pick-up;
-      // an ArrowUp sent at once is dropped and the item never moves. Wait for the pick-up, then the move.
+      // why: dnd-kit 6.3.1's KeyboardSensor.attach() adds its keydown listener in a setTimeout after the pick-up, so an
+      // ArrowUp sent at once is dropped and the item never moves. aria-pressed can already read true before that timer
+      // runs (React renders the pick-up first), so after it wait one more task: a setTimeout(0) queued now runs after the
+      // sensor's, which was queued at the pick-up.
       await expect(handle).toHaveAttribute('aria-pressed', 'true');
+      await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 0)));
       await page.keyboard.press('ArrowUp');
       const target = before.indexOf(first) + 1;
       await expect(page.getByText(t.reorder.moved(second, target, before.length), { exact: true })).toHaveCount(1);

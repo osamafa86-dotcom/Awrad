@@ -1,4 +1,4 @@
-import { addDays, todayIn } from '@awrad/domain';
+import { addDays, dayOfWeek, todayIn } from '@awrad/domain';
 import { expect, test, type BrowserContext, type Cookie, type Locator, type Page } from '@playwright/test';
 
 import { ar as studentAr } from '../../mobile/src/messages/ar';
@@ -75,14 +75,23 @@ const notFound = (page: Page) => page.getByRole('heading', { name: ar.boundaries
 
 /**
  * The /login page is the tab's settled document: loaded, then no other document requested for half a second. A form
- * filled in on a page that another navigation is about to replace would be lost with it.
+ * filled in on a page that another navigation is about to replace would be lost with it. Documents still arriving
+ * after ten such rounds is a loop, not a slow page: it fails here, with the last documents, instead of filling a form
+ * that is about to go.
  */
 async function loginSettled(page: Page, loads: string[]) {
-  for (let round = 0; round < 10; round += 1) {
+  const ROUNDS = 10;
+  let settled = false;
+  for (let round = 0; round < ROUNDS && !settled; round += 1) {
     await page.waitForLoadState('load');
     const seen = loads.length;
     await page.waitForTimeout(500);
-    if (loads.length === seen) break;
+    settled = loads.length === seen;
+  }
+  if (!settled) {
+    throw new Error(
+      `/login never settled: documents kept arriving through ${ROUNDS} rounds of 500 ms (last: ${loads.slice(-4).join(' → ')}; now ${page.url()})`,
+    );
   }
   await expect(page).toHaveURL(/\/login(\?|$)/);
   await expect(loginForm(page)).toBeVisible();
@@ -421,6 +430,15 @@ test.describe('signed in', () => {
       `/login?next=${encodeURIComponent(`/app/log/daily/${day}`)}`,
       `/app/log/daily/${day}`,
     ]);
+    // The linked day itself, not just a date: the log screen's header (DateHeader) writes that day in Gregorian under
+    // the Hijri title, with its weekday above (after «أمس، », the day before the student's today) — today's page would
+    // show today's date and weekday.
+    const [y, m, d] = day.split('-').map(Number) as [number, number, number];
+    const linked = studentAr.today.gregorianDate(d, studentAr.today.gregorianMonths[m - 1]!, y);
+    const weekday = studentAr.today.weekdays[dayOfWeek(day)]!;
+    await expect(visible(page.getByText(linked, { exact: true }))).toBeVisible();
+    const dayLabel = new RegExp(`^(${studentAr.today.dayLabel(studentAr.today.relYesterday, '')})?${weekday}$`);
+    await expect(visible(page.getByText(dayLabel))).toBeVisible();
   });
 
   test('an old installed app: one reload takes it to /app on the one site, and the old address keeps no worker and no cache (focus 2)', async ({
