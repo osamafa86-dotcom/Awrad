@@ -28,8 +28,8 @@
 | `rest` (يصلها Caddy بـ `awrad-rest`) | `postgrest/postgrest:v16.6` | واجهة REST وRPC | `awrad-api.emdatra.org/rest/v1` |
 | `functions` (يصلها Caddy بـ `awrad-functions`) | `supabase/edge-runtime:v1.79.5` | `manage-user` (إنشاء الحسابات وإعادة التعيين وتعديل الاسم) و`send-reminders` | `awrad-api.emdatra.org/functions/v1` |
 | `mail` (يصلها Caddy بـ `awrad-mail`) | `axllent/mailpit:v1.34.0` | يستقبل أي بريد تُرسله GoTrue — لا شيء بعد الآن يُرسَل للدخول؛ باقٍ على التجريبية ولا يُستعمل. في الذاكرة | `awrad-mail.emdatra.org` (بكلمة مرور) |
-| `admin` (يصلها Caddy بـ `awrad-admin`) | `awrad-admin:latest` (يُبنى محليًا) | لوحة الشيخ (Next.js) | `awrad.emdatra.org` |
-| `web-build` (مرّة) | `awrad-workspace:latest` | يصدّر ويب الطالب إلى `/srv/sites/www/awrad-app/current` | `awrad-app.emdatra.org` (Caddy يخدمه ساكنًا) |
+| `admin` (يصلها Caddy بـ `awrad-admin`) | `awrad-admin:latest` (يُبنى محليًا) | لوحة الشيخ (Next.js)، وكل مسارٍ خارج `/app` | `awrad.emdatra.org` (`/`) |
+| `web-build` (مرّة) | `awrad-workspace:latest` | يصدّر ويب الطالب (مبنيًّا لـ `/app`) إلى `/srv/sites/www/awrad-app/current` | `awrad.emdatra.org/app/…` (Caddy يخدمه ساكنًا). و`awrad-app.emdatra.org` عنوانٌ قديم يحوّل بـ 301 إلى `/app` |
 | `import` (مرّة، `tools`) | `awrad-workspace:latest` | استيراد الجداول القديمة (§9) | — |
 
 | المسار على الخادم | ما فيه |
@@ -296,6 +296,19 @@ echo "exit=$?"                                                 # 1 = صفٌّ ر
 بعد الاستيراد: احذف الملفات من الخادم إن لم تعد لازمة (`sudo rm -r /opt/sites/awrad/import`).
 
 ## 10. الدخول وكلمات المرور
+
+### عنوانٌ واحد وكوكي جلسة واحد
+اللوحة والطالب على `https://awrad.emdatra.org`: اللوحة في `/`، وويب الطالب في `/app/…`، وصفحة دخول واحدة `/login`. الجلسة في
+كوكي واحد `sb-awrad-session` يقرؤه الموقعان (ليس `httpOnly` عمدًا ليقرأه ويب الطالب؛ المواصفة §13). ما يخصّ التشغيل:
+
+- **كل المستخدمين يدخلون مرة واحدة بعد نشر هذا التغيير**: الكوكي غُيِّر اسمه، فتنتهي الجلسات القديمة. أخبر المشرفين قبل النشر
+  ولا تعيد تعيين كلمات المرور لهذا السبب.
+- **الدور يحدّد الوجهة:** الطالب إلى `/app/today`، والكادر إلى `/`. من ثبّت التطبيق القديم (`awrad-app`) يثبّت من العنوان الجديد مرة
+  واحدة؛ العامل الممسح (`deploy/vps/legacy-sw.js`) يزيل عامل التطبيق القديم تلقائيًا. تفاصيل Caddy والكتلة القديمة وتحويل `/app`
+  في [README النشر: «الموقع الواحد»](../deploy/vps/README.md#الموقع-الواحد-app-والعنوان-القديم) — لا تُكرَّر هنا.
+- **الكتلة القديمة (`APP_HOST`) للتجريبية وحدها.** لا تُرسَم في الإنتاج المستضاف إلا إن ضُبط `APP_HOST`.
+- **مقايضة مقبولة:** جلسةٌ أُبطلت في الخادم (مثل إعادة تعيين كلمة المرور بيد الكادر) تبقى تعمل في **ويب الطالب** حتى ينتهي رمز
+  الوصول، ساعةً على الأكثر. أما تعطيل الحساب (`is_active=false`) فيسري عند التحميل التالي. لقطعٍ فوري أكثر: عطّل الحساب أيضًا.
 
 الدخول باسم مستخدم وكلمة مرور لكل المستخدمين ([المواصفة](01-design-spec.md) F-02؛
 [التصميم](superpowers/specs/2026-11-30-username-password-sign-in-design.md)): GoTrue يتحقّق من كلمة المرور بالعنوان
