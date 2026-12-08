@@ -412,8 +412,15 @@ test('a log page opened by URL has exactly one h1 (QA-20)', async ({ page }) => 
 
 // One site (spec §7.1): the student web lives under /app. Router paths in the code stay /today, /log/…; the export's
 // base path (app.json experiments.baseUrl) must put the prefix back on every redirect and link the app makes itself.
-test('the student web stays under /app: its index opens Today, a tab and a past day keep the prefix', async ({ page }) => {
+test('the student web stays under /app: its index opens Today, a tab and a past day keep the prefix', async ({ page, request }) => {
   const errors = trackErrors(page);
+  // A bare /app is not the app: it redirects to /app/, the worker's scope (Caddy's `handle /app/*` does not match it).
+  for (const [from, to] of [['/app', '/app/'], ['/app?from=install', '/app/?from=install']] as const) {
+    const res = await request.get(from, { maxRedirects: 0 });
+    expect([301, 308], `${from} status`).toContain(res.status());
+    const location = new URL(res.headers()['location'] ?? '', 'http://x');
+    expect(location.pathname + location.search, `${from} location`).toBe(to);
+  }
   await page.goto('/app/');
   await expect(visibleTestId(page, 'date-header-title')).toBeVisible();
   await expect(page).toHaveURL(/\/app\/today$/);
@@ -901,7 +908,8 @@ test.describe('installable (PWA §A.1–2, one-site spec §7.5)', () => {
   test('the head links the root manifest, and the student web has no manifest of its own', async ({ page, request }) => {
     await page.goto('/app/__preview/login');
     expect(await page.locator('link[rel="manifest"]').getAttribute('href')).toBe('/manifest.webmanifest');
-    expect((await request.get('/app/manifest.webmanifest')).status()).toBe(404);
+    // Not a file of the export: Caddy's catch-all answers with the app's index page, never a manifest.
+    expect((await request.get('/app/manifest.webmanifest')).headers()['content-type'] ?? '').not.toContain('manifest');
   });
 
   // The root manifest's maskable icon (the dashboard serves /icons/; e2e/serve-student-web.mjs serves its public/ too).

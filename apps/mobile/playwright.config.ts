@@ -5,8 +5,9 @@ import { defineConfig } from '@playwright/test';
 // E2E_SKIP_EXPORT=1; locally the web server command exports first.
 const PORT = 4173;
 // The one site (spec §7.1): the export is served at /app (app.json experiments.baseUrl), the way Caddy serves it —
-// e2e/student-web.mjs strips the prefix, resolves .html, and rewrites /app/log/<period>/<date> to the exported
-// page (QA-15), so a direct load of a past day gets its own page. Every export's service worker is stamped with the build
+// e2e/student-web.mjs redirects a bare /app to /app/, strips the prefix, resolves .html (with Caddy's /index.html
+// catch-all), and rewrites /app/log/<period>/<date> to the exported page (QA-15), so a direct load of a past day gets
+// its own page. Every export's service worker is stamped with the build
 // (scripts/stamp-sw.mjs), as in CI and deploy/vps/web-build.sh.
 const serve = `node e2e/serve-student-web.mjs dist ${PORT}`;
 const command =

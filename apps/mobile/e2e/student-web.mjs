@@ -2,9 +2,15 @@
 // web smoke (through e2e/serve-student-web.mjs) and the PWA update check (e2e/pwa-update.spec.ts swaps the export
 // between builds). Plain ESM without import.meta: Playwright loads it into TypeScript specs as CommonJS.
 //
+// - A bare /app is not the app (Caddy's `handle /app/*` does not match it; a page there would sit outside the worker's
+//   scope /app/): 308 to /app/, the query string kept.
 // - /app/* is the export with the /app prefix stripped: /app/log/(daily|weekly)/<x> is the exported placeholder page
-//   (QA-15), then the file, the file + .html, the directory's index.html (Caddy's try_files); anything else is a 404.
+//   (QA-15), then Caddy's try_files as the template has it today: the file, the file + .html, the directory's
+//   index.html, and the export's /index.html for anything else (deploy/vps/awrad.caddy.tmpl
+//   `try_files {path} {path}.html {path}/index.html /index.html`).
 // - HTML and /app/sw.js are revalidated on every load (Cache-Control no-cache), as Caddy sends them.
+// - Like Caddy's file_server: GET and HEAD only (405 otherwise); a file that vanishes mid-read (a spec swapping or
+//   removing an export) ends that response, never the server.
 // - Outside /app is the dashboard. At most its static files are here (`dashboardPublic`: apps/admin/public, e.g. the
 //   root apple-touch-icon, as Next serves them); its pages and its manifest are not (the admin e2e covers those), so a
 //   student URL that escaped the /app prefix shows up as a 404.
@@ -17,13 +23,22 @@ export const STUDENT_BASE = '/app';
 const TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'application/javascript',
+  '.map': 'application/json',
   '.css': 'text/css',
   '.json': 'application/json',
   '.webmanifest': 'application/manifest+json',
+  '.txt': 'text/plain; charset=utf-8',
   '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
   '.ico': 'image/x-icon',
   '.svg': 'image/svg+xml',
   '.ttf': 'font/ttf',
+  '.otf': 'font/otf',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
 };
 
 /** The first of `candidates` that is a file inside `root`, or null. */
@@ -31,7 +46,7 @@ function firstFile(root, candidates) {
   for (const c of candidates) {
     const file = path.join(root, c);
     if (!file.startsWith(root + path.sep)) continue;
-    if (fs.existsSync(file) && fs.statSync(file).isFile()) return file;
+    if (fs.statSync(file, { throwIfNoEntry: false })?.isFile()) return file;
   }
   return null;
 }
@@ -45,18 +60,28 @@ function firstFile(root, candidates) {
  */
 export function studentWebHandler(rootOf, { dashboardPublic } = {}) {
   return (req, res) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      res.writeHead(405, { Allow: 'GET, HEAD' }).end();
+      return;
+    }
+    let url;
     let pathname;
     try {
-      pathname = decodeURIComponent(new URL(req.url ?? '/', 'http://x').pathname);
+      url = new URL(req.url ?? '/', 'http://x');
+      pathname = decodeURIComponent(url.pathname);
     } catch {
       res.writeHead(400).end();
       return;
     }
+    if (pathname === STUDENT_BASE) {
+      res.writeHead(308, { Location: `${STUDENT_BASE}/${url.search}` }).end();
+      return;
+    }
     let file = null;
-    if (pathname === STUDENT_BASE || pathname.startsWith(`${STUDENT_BASE}/`)) {
-      let rel = pathname.slice(STUDENT_BASE.length) || '/';
+    if (pathname.startsWith(`${STUDENT_BASE}/`)) {
+      let rel = pathname.slice(STUDENT_BASE.length);
       if (/^\/log\/(daily|weekly)\/[^/]+$/.test(rel)) rel = '/log/[period]/[date].html';
-      file = firstFile(path.resolve(rootOf()), [rel, `${rel}.html`, path.posix.join(rel, 'index.html')]);
+      file = firstFile(path.resolve(rootOf()), [rel, `${rel}.html`, path.posix.join(rel, 'index.html'), '/index.html']);
     } else if (dashboardPublic) {
       file = firstFile(path.resolve(dashboardPublic), [pathname]);
     }
@@ -67,6 +92,12 @@ export function studentWebHandler(rootOf, { dashboardPublic } = {}) {
     const type = TYPES[path.extname(file)] ?? 'application/octet-stream';
     const revalidate = type.startsWith('text/html') || pathname === `${STUDENT_BASE}/sw.js`;
     res.writeHead(200, { 'Content-Type': type, ...(revalidate ? { 'Cache-Control': 'no-cache' } : {}) });
-    fs.createReadStream(file).pipe(res);
+    if (req.method === 'HEAD') {
+      res.end();
+      return;
+    }
+    fs.createReadStream(file)
+      .on('error', () => res.destroy())
+      .pipe(res);
   };
 }

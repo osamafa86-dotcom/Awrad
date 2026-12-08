@@ -14,7 +14,7 @@ import { studentWebHandler } from './student-web.mjs';
 // PWA brief §A.3: a new deploy never leaves a student on the old build, whatever it changed. PRODUCTION exports (no
 // preview code, an unreachable Supabase URL: signed out), each stamped by scripts/stamp-sw.mjs, are served in turn from
 // one origin under /app, the way Caddy serves them on the one site (e2e/student-web.mjs: the prefix stripped,
-// the file, then .html, then index.html; the /app/log rewrite). Three kinds of deploy:
+// the file, then .html, then index.html, then the export's /index.html; the /app/log rewrite). Three kinds of deploy:
 //   A → B  the entry bundle differs (an inlined value read by route code);
 //   A → C  only the shared bundle __common-*.js differs (review Important #1: same entry, same CSS, same route chunks);
 //   A → D  only the offline page differs.
