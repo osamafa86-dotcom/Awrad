@@ -390,6 +390,8 @@ test('saveLogSchema rejects period_start not YYYY-MM-DD and empty entries');
 ## المرحلة 2 — تطبيق الطالب (Expo: iOS · Android · ويب)
 
 > كل مهمة واجهة تنتهي بتحقّق على ثلاث منصّات: `expo start` على iOS Simulator و Android Emulator، و`expo start --web`. اختبارات المكوّنات بـ React Native Testing Library مع mock لعميل Supabase (`src/lib/__mocks__/supabase.ts`).
+>
+> **منذ الموقع الواحد** (ويب الطالب تحت `/app` على عنوان اللوحة): `expo start --web` وحده يخدم التطبيق على الجذر بلا اللوحة بجانبه، فلا يُرى فيه مسار الويب الحقيقي (الدخول من `/login` في اللوحة، والتسليم بين الجزأين). تحقّق من الواجهة بوضع المعاينة (`EXPO_PUBLIC_PREVIEW=1`، بيانات وهمية وشاشات التطبيق نفسه)، أو بخادم الموقع الواحد (`apps/admin/e2e/one-site-server.mjs`: تصدير الويب تحت `/app` بجانب Next) كما في `docs/dev-setup.md` («مشروع `one-site`»).
 
 ### Task 2.1: هيكل تطبيق Expo، RTL، الخط، السمة، عميل Supabase
 
