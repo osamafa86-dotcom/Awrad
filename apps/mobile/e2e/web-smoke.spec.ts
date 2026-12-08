@@ -437,6 +437,18 @@ test('the student web stays under /app: its index opens Today, a tab and a past 
   expect(errors).toEqual([]);
 });
 
+// e2e/student-web.mjs (reused by the one-site server) must answer odd URLs as Caddy would, never crash: a NUL byte and a
+// segment longer than a file name gets a 404 or the index page, and the server goes on answering.
+test('the /app server answers odd URLs (a NUL byte, a 300-character segment) and keeps serving', async ({ request }) => {
+  const long = 'a'.repeat(300);
+  for (const url of ['/app/%00', `/app/${long}`, `/app/log/${long}/x`, '/%00', `/${long}`]) {
+    const res = await request.get(url, { maxRedirects: 0, timeout: 5000 });
+    expect([200, 404], `${url.slice(0, 20)}… status`).toContain(res.status());
+    if (res.status() === 200) expect(res.headers()['content-type'], `${url.slice(0, 20)}… is the index page`).toContain('text/html');
+  }
+  expect((await request.get('/app/', { timeout: 5000 })).status()).toBe(200);
+});
+
 // ───────────────────────── Owner decisions (2026-11-30) ─────────────────────────
 
 // OQ-3: under the support field, the student sees what became of the request (never the staff's note).

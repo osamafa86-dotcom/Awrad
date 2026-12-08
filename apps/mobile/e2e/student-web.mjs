@@ -9,8 +9,9 @@
 //   index.html, and the export's /index.html for anything else (deploy/vps/awrad.caddy.tmpl
 //   `try_files {path} {path}.html {path}/index.html /index.html`).
 // - HTML and /app/sw.js are revalidated on every load (Cache-Control no-cache), as Caddy sends them.
-// - Like Caddy's file_server: GET and HEAD only (405 otherwise); a file that vanishes mid-read (a spec swapping or
-//   removing an export) ends that response, never the server.
+// - Like Caddy's file_server: GET and HEAD only (405 otherwise). Nothing a request does takes the server down: an odd
+//   path (a NUL byte, a segment longer than a file name) is simply not a file, a file that vanishes mid-read (a spec
+//   swapping or removing an export) ends that response, and any other throw answers 500.
 // - Outside /app is the dashboard. At most its static files are here (`dashboardPublic`: apps/admin/public, e.g. the
 //   root apple-touch-icon, as Next serves them); its pages and its manifest are not (the admin e2e covers those), so a
 //   student URL that escaped the /app prefix shows up as a 404.
@@ -41,12 +42,21 @@ const TYPES = {
   '.woff2': 'font/woff2',
 };
 
+/** Whether `file` is a regular file. Any error is "no": a NUL byte, a name too long, no access, gone. */
+function isFile(file) {
+  try {
+    return fs.statSync(file).isFile();
+  } catch {
+    return false;
+  }
+}
+
 /** The first of `candidates` that is a file inside `root`, or null. */
 function firstFile(root, candidates) {
   for (const c of candidates) {
     const file = path.join(root, c);
     if (!file.startsWith(root + path.sep)) continue;
-    if (fs.statSync(file, { throwIfNoEntry: false })?.isFile()) return file;
+    if (isFile(file)) return file;
   }
   return null;
 }
@@ -59,6 +69,20 @@ function firstFile(root, candidates) {
  * @returns {(req: import('node:http').IncomingMessage, res: import('node:http').ServerResponse) => void}
  */
 export function studentWebHandler(rootOf, { dashboardPublic } = {}) {
+  const serve = serveFrom(rootOf, dashboardPublic);
+  return (req, res) => {
+    try {
+      serve(req, res);
+    } catch {
+      // why: a test server must answer every request; an unexpected throw is a 500 (or a cut response), not a crash.
+      if (!res.headersSent) res.writeHead(500, { 'Content-Type': 'text/plain; charset=utf-8' }).end('server error');
+      else res.destroy();
+    }
+  };
+}
+
+/** The handler's body; studentWebHandler catches what it throws. */
+function serveFrom(rootOf, dashboardPublic) {
   return (req, res) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       res.writeHead(405, { Allow: 'GET, HEAD' }).end();
