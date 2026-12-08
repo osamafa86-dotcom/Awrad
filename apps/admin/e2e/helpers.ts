@@ -2,6 +2,11 @@ import path from 'node:path';
 
 import type { Page } from '@playwright/test';
 
+/** The one site's port (e2e/one-site-server.mjs): the student web at /app, the dashboard everywhere else. */
+export const ONE_SITE_PORT = 3200;
+/** The old student address's port on the same server; reached as `localhost`, another host with its own cookies. */
+export const LEGACY_PORT = 3201;
+
 /** True when the signed-in tier (b) can run: a Supabase stack and its service-role key. */
 export const hasStack = Boolean(process.env.E2E_SUPABASE_URL && process.env.E2E_SERVICE_ROLE_KEY);
 

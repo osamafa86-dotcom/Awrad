@@ -111,6 +111,8 @@ jobs:
   admin-e2e:
     # Task 3.1: admin dashboard Playwright, both tiers. Tier (a) (signed out) needs nothing; tier (b)
     # (student / admin / supervisor sign-in) runs against a local Supabase stack started here.
+    # One site (one-site plan, Task 6): the project `one-site` serves the student web's production export at /app beside
+    # Next, as Caddy does (apps/admin/e2e/one-site-server.mjs), so the export is built here against the same stack.
     runs-on: ubuntu-latest
     env:
       NEXT_TELEMETRY_DISABLED: '1'
@@ -144,6 +146,18 @@ jobs:
             echo "E2E_SERVICE_ROLE_KEY=$SERVICE_ROLE_KEY"
             echo "E2E_SUPABASE_ANON_KEY=$ANON_KEY"
           } >> "$GITHUB_ENV"
+      - name: Student web production export for the one site (this stack's URL and key, base path /app)
+        # The mobile-web job's build (expo export, then the worker stamp), as a release builds it: no preview mode.
+        env:
+          EXPO_PUBLIC_SUPABASE_URL: ${{ env.E2E_SUPABASE_URL }}
+          EXPO_PUBLIC_SUPABASE_ANON_KEY: ${{ env.E2E_SUPABASE_ANON_KEY }}
+          EXPO_PUBLIC_ADMIN_URL: http://127.0.0.1:3200
+          EXPO_NO_TELEMETRY: '1'
+        run: |
+          unset EXPO_PUBLIC_PREVIEW
+          pnpm --filter mobile build:web
+          grep -q 'src="/app/_expo/static/js/web/entry-' apps/mobile/dist/index.html || { echo "export not under /app" && exit 1; }
+          if grep -rlw "fakeSupabase\|__preview" apps/mobile/dist/; then echo "preview code in the export" && exit 1; fi
       - run: npx playwright install --with-deps chromium
         working-directory: apps/admin
       - name: Admin e2e (builds with the stack's URL and key, then next start)

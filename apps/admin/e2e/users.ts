@@ -42,6 +42,28 @@ export const TEST_USERS = {
 
 export type TestUserKey = keyof typeof TEST_USERS;
 
+/**
+ * one-site.spec.ts's own accounts, one per row of the routing table (spec §7.3), made by resetOneSiteFixtures() when
+ * that spec starts. In no group, so no other spec lists them, and never shared: its sign-outs end every session of the
+ * account (both apps sign out globally), which would sign out a saved state of a shared one.
+ */
+export const ONE_SITE_USERS = {
+  student: account('e2e.site.p', { fullName: 'طالب الموقع الواحد', role: 'student', isTracked: true, isActive: true }),
+  /** A student whose tracking is paused: the student app shows the notice in place. */
+  paused: account('e2e.site.paused', { fullName: 'طالب متابعته متوقفة', role: 'student', isTracked: false, isActive: true }),
+  /** A deactivated student: shown in place on both sides, never sent across. */
+  inactive: account('e2e.site.off', { fullName: 'طالب حسابه معطل', role: 'student', isTracked: true, isActive: false }),
+  /** Staff who do not record their own awrad: the student app sends them to the dashboard. */
+  staff: account('e2e.site.staff', { fullName: 'مشرف لا يسجل أوراده', role: 'supervisor', isTracked: false, isActive: true }),
+  /** Staff who record their own awrad: «أورادي» and «لوحة الإشراف» go back and forth. */
+  tracked: account('e2e.site.mine', { fullName: 'مشرف يسجل أوراده', role: 'supervisor', isTracked: true, isActive: true }),
+} as const;
+
+export type OneSiteUserKey = keyof typeof ONE_SITE_USERS;
+
+/** The student's note on today's log (save_log, seeded by resetOneSiteFixtures): RLS shows it to them and their staff. */
+export const ONE_SITE_NOTE = 'ملاحظة طالب الموقع الواحد لليوم';
+
 export const TEST_GROUP_NAME = 'مجموعة اختبار اللوحة';
 
 /** The second group, supervised by sup2 only: the admin sees it in the overview filter, sup1 does not. */

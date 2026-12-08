@@ -4,6 +4,8 @@ import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import {
   DELETION_REQUESTER,
   E2E_PASSWORD,
+  ONE_SITE_NOTE,
+  ONE_SITE_USERS,
   OTHER_GROUP_NAME,
   PERMANENT_DELETION,
   SEEDED_LOGS,
@@ -229,14 +231,24 @@ async function currentWeekStart(db: SupabaseClient): Promise<string> {
   return weekStartFor(todayIn(TEST_TIMEZONE), group.week_starts_on);
 }
 
-/** One daily log for `userId`, `daysAgo` days before today in TEST_TIMEZONE, saved by `admin` through save_log. */
-async function saveDailyLog(admin: SupabaseClient, userId: string | undefined, daysAgo: number, outcome: Outcome) {
+/**
+ * One daily log for `userId`, `daysAgo` days before today in TEST_TIMEZONE, saved by `admin` through save_log, with
+ * `note` when given.
+ */
+async function saveDailyLog(
+  admin: SupabaseClient,
+  userId: string | undefined,
+  daysAgo: number,
+  outcome: Outcome,
+  note?: string,
+) {
   const date = addDays(todayIn(TEST_TIMEZONE), -daysAgo);
   const saved = await admin.rpc('save_log', {
     p_user_id: userId,
     p_period: 'daily',
     p_period_start: date,
     p_entries: await entriesFor(admin, 'daily', date, outcome),
+    ...(note === undefined ? {} : { p_note: note }),
   });
   if (saved.error) throw saved.error;
 }
@@ -271,19 +283,28 @@ async function seedLogs(db: SupabaseClient, ids: Map<string, string>): Promise<v
 
 type GroupIds = Record<'test' | 'other', string>;
 
+/** A seeded account (TEST_USERS, ONE_SITE_USERS): no group unless named, active unless said otherwise. */
+interface SeedAccount {
+  email: string;
+  fullName: string;
+  role: 'student' | 'supervisor' | 'admin';
+  group?: keyof GroupIds | null;
+  isTracked: boolean;
+  isActive?: boolean;
+}
+
 /**
- * Brings one TEST_USERS account to its known state: the auth user is created only if missing, at its internal
+ * Brings one seeded account to its known state: the auth user is created only if missing, at its internal
  * address with E2E_PASSWORD (the `handle_new_user` trigger builds its profile, username included, from the
  * invitation it names), then the profile and the supervisor link are set explicitly. Returns the profile id.
  */
 async function ensureUser(
   db: SupabaseClient,
-  key: TestUserKey,
+  user: SeedAccount,
   groupIds: GroupIds,
   joinedAt: string,
   existingId: string | undefined,
 ): Promise<string> {
-  const user = TEST_USERS[key];
   const profile = {
     full_name: user.fullName,
     role: user.role,
@@ -308,7 +329,7 @@ async function ensureUser(
     userId = created.data.user.id;
   }
 
-  check(await db.from('profiles').update({ ...profile, is_active: true }).eq('id', userId));
+  check(await db.from('profiles').update({ ...profile, is_active: user.isActive ?? true }).eq('id', userId));
   if (user.role === 'supervisor' && user.group) {
     check(
       await db
@@ -360,7 +381,7 @@ export async function resetSupportFixtures(db: SupabaseClient | null = serviceCl
   const email = TEST_USERS[DELETION_REQUESTER].email;
   const requester = await ensureUser(
     db,
-    DELETION_REQUESTER,
+    TEST_USERS[DELETION_REQUESTER],
     groupIds,
     addDays(todayIn(TEST_TIMEZONE), -30),
     await userIdOf(db, email),
@@ -387,7 +408,7 @@ export async function resetPermanentDeletionFixture(db: SupabaseClient | null = 
   const key = PERMANENT_DELETION.user;
   const userId = await ensureUser(
     db,
-    key,
+    TEST_USERS[key],
     groupIds,
     addDays(todayIn(TEST_TIMEZONE), -30),
     await userIdOf(db, TEST_USERS[key].email),
@@ -429,6 +450,31 @@ export async function resetPermanentDeletionFixture(db: SupabaseClient | null = 
 }
 
 /**
+ * What one-site.spec.ts starts from: every ONE_SITE_USERS account present (re-created if missing) with its role,
+ * is_tracked and is_active, in no group, and the student's log for today saved through save_log as the admin with
+ * ONE_SITE_NOTE, the data only that student may read. Run by that spec rather than the global setup, so the accounts
+ * exist only where the one-site project runs. Converges when run again.
+ */
+export async function resetOneSiteFixtures(db: SupabaseClient | null = serviceClient()): Promise<void> {
+  if (!db) return;
+  const groupIds: GroupIds = {
+    test: await ensureGroup(db, TEST_GROUP_NAME),
+    other: await ensureGroup(db, OTHER_GROUP_NAME),
+  };
+  const joinedAt = addDays(todayIn(TEST_TIMEZONE), -30);
+  const ids = new Map<string, string>();
+  for (const [key, user] of Object.entries(ONE_SITE_USERS)) {
+    ids.set(key, await ensureUser(db, user, groupIds, joinedAt, await userIdOf(db, user.email)));
+  }
+  const admin = await sessionFor(TEST_USERS.admin.email);
+  try {
+    await saveDailyLog(admin, ids.get('student'), 0, 'achieved', ONE_SITE_NOTE);
+  } finally {
+    await admin.auth.signOut({ scope: 'local' });
+  }
+}
+
+/**
  * Playwright global setup: brings the tier (b) accounts to a known state (ensureUser), saves the known
  * logs and restores the support and permanent-deletion fixtures. Every step converges, so a run
  * interrupted half-way is repaired by the next one.
@@ -449,7 +495,7 @@ export default async function seed(): Promise<void> {
   const existing = new Map(listed.data.users.map((user) => [user.email?.toLowerCase(), user.id]));
 
   for (const key of Object.keys(TEST_USERS) as TestUserKey[]) {
-    ids.set(key, await ensureUser(db, key, groupIds, joinedAt, existing.get(TEST_USERS[key].email)));
+    ids.set(key, await ensureUser(db, TEST_USERS[key], groupIds, joinedAt, existing.get(TEST_USERS[key].email)));
   }
 
   await removeLeftoverTestHabits(db);
