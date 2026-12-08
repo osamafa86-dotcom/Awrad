@@ -449,6 +449,22 @@ test('the /app server answers odd URLs (a NUL byte, a 300-character segment) and
   expect((await request.get('/app/', { timeout: 5000 })).status()).toBe(200);
 });
 
+// ...and sends the Cache-Control Caddy sends (deploy/vps/awrad.caddy.tmpl): every student page no-cache, no-transform
+// (revalidated on each load; QA-01: Cloudflare injects nothing), the worker no-cache, the build's hashed files none.
+test('the /app server sends Caddy’s Cache-Control: pages no-cache, no-transform; sw.js no-cache; build files none', async ({
+  request,
+}) => {
+  for (const url of ['/app/', '/app/today', '/app/log/daily/2026-11-25', '/app/no-such-page']) {
+    const res = await request.get(url);
+    expect(res.headers()['content-type'], `${url} is a page`).toContain('text/html');
+    expect(res.headers()['cache-control'], `${url} Cache-Control`).toBe('no-cache, no-transform');
+  }
+  expect((await request.get('/app/sw.js')).headers()['cache-control'], '/app/sw.js Cache-Control').toBe('no-cache');
+  const entry = (await (await request.get('/app/')).text()).match(/\/app\/_expo\/static\/js\/web\/entry-[^"]+\.js/)?.[0] ?? '';
+  expect(entry, 'the page loads its entry script from /app/_expo/static').not.toBe('');
+  expect((await request.get(entry)).headers()['cache-control'], `${entry} Cache-Control`).toBeUndefined();
+});
+
 // ───────────────────────── Owner decisions (2026-11-30) ─────────────────────────
 
 // OQ-3: under the support field, the student sees what became of the request (never the staff's note).

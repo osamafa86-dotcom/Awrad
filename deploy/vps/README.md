@@ -28,7 +28,7 @@
 | `db-init/roles.sql`, `db-init/jwt.sql`, `db-init/auth-grants.sql`, `db-init/extensions.sql` | تُنفَّذ مرّةً عند تهيئة الحجم: كلمات مرور الأدوار، وإعدادات JWT، وصلاحيات `postgres` على `auth.users` (TRIGGER وREFERENCES وDELETE) وعلى `auth.sessions` (SELECT وDELETE لـ `revoke_user_sessions` في 0025) التي تحتاجها الترحيلات — و`auth.sessions` ينشئه GoTrue عند أوّل تشغيل، فهو غائب عند التهيئة، وفحص الصلاحيات في مهمّة النشر يعيد تطبيق الملف بعد ذلك — و`pg_cron` و`pg_net` لمهمّة التذكيرات |
 | `auth-templates/magic-link.html` | قالب بريد الدخول القديم (برمز البريد) — **لم يعد مستعملًا** (الدخول باسم مستخدم وكلمة مرور)؛ يبقى حتى تُزال Mailpit وبقيّة إعداد البريد. كان يُنسخ إلى `/srv/sites/www/$SITE-api/auth-templates/` (يُطلب من `https://$API_HOST/auth-templates/`) |
 | `awrad.caddy.tmpl` | ثلاث كتل (اللوحة مع `/app`، الواجهة، البريد) وكتلة العنوان القديم بين سطرَي العلامة `# @legacy-app-host begin`/`end`؛ تملؤها المهمّة بحسب وضع Cloudflare، و`__SITE__` (7 مرّات) بالبيئة: الخوادم الخلفية `$SITE-admin` … والجذران `/srv/www/$SITE-app/current` و`/srv/www/$SITE-api` — Caddy الرئيس يركّب `/srv/sites/www` على `/srv/www`، فـ `WEB_ROOT` يبقى تحت `/srv/sites/www` |
-| `legacy-sw.js` | العامل الممسح للعنوان القديم: يحذف كل مخازن الأصل القديم، ويلغي تسجيل نفسه، ويعيد تحميل نوافذه (فتلقى الـ 301). القالب يحمله حرفًا بحرف في `respond <<JS`، و`check-env.sh` يقارن البايتات، واختبار e2e للعنوان القديم يقدّم هذا الملف نفسه |
+| `legacy-sw.js` | العامل الممسح للعنوان القديم: يحذف كل مخازن الأصل القديم، ويتولّى نوافذه (`clients.claim()`: ومنها ما لم يكن العامل القديم يتحكّم فيه)، ويلغي تسجيل نفسه، ويعيد تحميلها (فتلقى الـ 301). القالب يحمله حرفًا بحرف في `respond <<JS`، و`check-env.sh` يقارن البايتات، واختبار e2e للعنوان القديم يقدّم هذا الملف نفسه |
 | `seed-demo.sh` | الحسابات التجريبية `admin` و`supervisor` و`student1` و`student2` بعناوين `…@users.awrad.local` **بلا كلمات مرور** (تضع جولة الخادم بصمات bcrypt بعدها)، وسجلّاتها (عبر `save_log` وحده) ومجلسٌ بحضور — مرّة |
 | `backup.sh` | نسخة القاعدة (`pg_dump -Fc` داخل الحاوية إلى ملف ثمّ نسخه والتحقّق منه بـ sha256) مع أعداد صفوف كل جدول وأسطر `alter database … set app.*`، في `/opt/sites/$SITE/backups` (700/600)، وحذف ما تجاوز `RETENTION_DAYS` (14). أعداد فقط في المخرجات |
 | `restore-rehearsal.sh` | تمرين استعادة: آخر نسخة في قاعدة مؤقّتة داخل حاوية القاعدة، ثمّ مقارنة أعداد الصفوف بما سُجّل وقت النسخ، ثمّ حذف المؤقّتة. الخروج 0 = كل جدول كما سُجّل |
@@ -121,7 +121,7 @@ WEB_BUILD_MEM=2048m WEB_BUILD_HEAP=1536 dc --profile build run --rm web-build   
 
 **كتلة `$APP_HOST`** (اختيارية): 301 إلى `https://$ADMIN_HOST/app{uri}` (المسار والاستعلام)، عدا `/sw.js` ← 200
 `text/javascript` و`no-cache` بجسم `legacy-sw.js`. لماذا لا 301 هنا أيضًا: هاتفٌ ثبّت التطبيق القديم يجلب `/sw.js` ليحدّث عامله،
-وجلب سكربت العامل يفشل إن حُوِّل، فيبقى العامل القديم. العامل الممسح يحذف المخازن ويلغي تسجيله ويعيد تحميل النوافذ، فتلقى الـ 301.
+وجلب سكربت العامل يفشل إن حُوِّل، فيبقى العامل القديم. العامل الممسح يحذف المخازن ويتولّى النوافذ ويلغي تسجيله ويعيد تحميلها، فتلقى الـ 301.
 
 **ما يغيّره المتحكّم في `render_caddy` (mahfazapay `deploy/ops/task.sh`)** — جُرِّب على نسخةٍ منه مع هذا القالب (Caddy v2.11.9:
 `adapt` و`validate` بالحالتين):
@@ -139,6 +139,31 @@ WEB_BUILD_MEM=2048m WEB_BUILD_HEAP=1536 dc --profile build run --rm web-build   
    `no-cache, no-transform`، والأصل `/app/_expo/static/…` بلا `no-transform`، و`/app/sw.js` 200 `no-cache` مختومًا، و`/app` ← 308 `/app/`،
    و`/APP/today` ← حارس اللوحة 307 إلى `/login`)؛ والعنوان القديم: `/` و`/log/daily/<d>` ← 301 إلى `https://$ADMIN_HOST/app/…`،
    و`/sw.js` ← 200 `text/javascript` `no-cache` وجسمه يطابق `legacy-sw.js`. حلقة الـ manifest على `$ADMIN_HOST` وحده.
+7. **القالب وتصدير `/app` يُنشَران معًا أو لا يُنشَر أيٌّ منهما** (مراجعة الجولة الأولى I1). القالب يخدم تصديرًا مبنيًّا لـ `/app`،
+   والقالب القديم تصديرًا على الجذر؛ وweb-build في §٤ يكتفي بتحذيرٍ إن فشل أو لم يُشغَّل (المتاح دون 2500 MiB)، و`restore()` في §٧
+   لا تعيد إلا ملف Caddy. بلا حارس: تصديرٌ قديم مع القالب الجديد يجعل `/app/` تطلب `/_expo/static/…` فيجيبها Next، فيفرغ ويب الطالب
+   والعنوان القديم يحوّل الجميع إليه (انقطاعٌ تامّ)؛ وتصديرٌ جديد مع رفض `validate` أو فشل `reload` يُبقي الإعداد القديم يخدم بناء
+   `/app` على جذر العنوان القديم فتسقط أصوله إلى `index.html`، و`/app` على اللوحة 404 من Next. فيضيف المتحكّم:
+   ```bash
+   # §٤، قبل web-build: الإصدار الحاليّ (هدفٌ نسبيّ releases/<id> كما يكتبه web-build.sh، وفارغ في أوّل نشر)
+   prev=$(readlink "$WWW_APP/current")
+   web_back() {  # current/ إلى ما قبل بناء هذه الجولة، بالتبديل الذرّي نفسه في web-build.sh
+     [ -n "$prev" ] && [ -d "$WWW_APP/$prev" ] && [ "$(readlink "$WWW_APP/current")" != "$prev" ] || return 0
+     asroot "$WWW_APP/x" ln -sfn "$prev" "$WWW_APP/.current.new" \
+       && asroot "$WWW_APP/x" mv -T "$WWW_APP/.current.new" "$WWW_APP/current" && echo "  ↩ ويب الطالب أُعيد إلى $prev"
+   }
+   # §٤، بعد web-build مباشرةً: أيّ fail قبل نجاح reload في §٧ (منطقة كلاودفلير في §٥ مثلًا) يعيد التصدير السابق
+   trap web_back EXIT
+   # §٧، قبل render_caddy: لا يُمسّ Caddy إلا فوق تصديرٍ لـ /app
+   grep -q 'src="/app/_expo/static/js/web/entry-' "$WWW_APP/current/index.html" \
+     || fail "ويب الطالب ليس تصديرًا لـ /app (web-build لم ينجح) — لم يُمسّ Caddy"
+   # §٧، آخر restore(): بعد إعادة ملف Caddy السابق (أو حذف الجديد)
+   web_back
+   ```
+   `trap restore EXIT` في §٧ يحلّ محلّ `trap web_back EXIT` و`restore` تستدعيها، و`trap - EXIT TERM INT HUP` بعد نجاح reload
+   يُبطلهما معًا. web-build يُبقي الإصدارين الأحدث، فـ`prev` على القرص بعد بناءٍ واحد. **نافذةٌ مقبولة:** بين تبديل `current` في
+   §٤ وreload في §٧ (دقائق) يخدم الإعداد القديم التصدير الجديد، فويب الطالب على العنوان القديم مكسورٌ فيها؛ على التجريبية وحدها
+   ومرّةً واحدة، في جولة التحويل — بعدها التصدير والقالب كلاهما لـ `/app`. `check-env.sh` يتحقّق أنّ هذا القسم يحمل الحارسين.
 
 قالبٌ جديد مع مُصيِّرٍ قديم يتوقّف في التصيير الجافّ (§٣) بـ `unfilled placeholders ['__ADMIN_HOST__']` قبل أي بناء أو تغيير.
 - البذرة التجريبية في الإنتاج: قرار المالك (الافتراضي: لا).

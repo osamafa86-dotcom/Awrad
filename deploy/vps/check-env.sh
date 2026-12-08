@@ -245,6 +245,14 @@ if [ "$base" = /app ] && ! printf '%s\n' "$wb" | grep -qiE '(^|[^[:alpha:]])base
   && printf '%s\n' "$wb" | grep -qF "grep -q 'src=\"/app/_expo/static/js/web/entry-'"; then
   ok "the student web is exported for /app (app.json baseUrl; web-build.sh overrides none and checks /app/_expo/static)"
 else ko "base path: app.json experiments.baseUrl «$base» (expected /app), or web-build.sh overrides it or lacks the /app/_expo/static check"; fi
+# Review r1 I1: this template and an /app export go live together or not at all. The README's port instructions for
+# the ops task (mahfazapay) carry the two guards: no Caddy change unless current/ is an /app export, and a rollback of
+# current/ to the release before the build when the task stops before Caddy reloads.
+one=$(awk '/^### الموقع الواحد/ {f=1; next} f && /^##/ {exit} f' "$DIR/README.md")
+if printf '%s\n' "$one" | grep -qF "grep -q 'src=\"/app/_expo/static/js/web/entry-' \"\$WWW_APP/current/index.html\"" \
+  && printf '%s\n' "$one" | grep -qF 'prev=$(readlink "$WWW_APP/current")'; then
+  ok "README «الموقع الواحد»: the ops task changes Caddy only over an /app export and rolls current/ back with it"
+else ko "README «الموقع الواحد» lacks the /app export guard before render_caddy or the current/ rollback (prev=\$(readlink …))"; fi
 for s in seed-demo.sh web-build.sh migrate.sh; do
   hit=$(grep -v '^[[:space:]]*#' "$DIR/$s" | grep -nE 'emdatra|-p awrad|awrad_default|awrad-(auth|db)\b' || true)
   if [ -z "$hit" ]; then ok "$s names no site or host of its own"
@@ -414,11 +422,17 @@ else:
             problems.append("__APP__ /sw.js differs from deploy/vps/legacy-sw.js (copy the file into the heredoc, "
                             "each line indented by the closing JS's tabs, then one empty line)")
         else:
-            # What the worker does (spec §7.5): every cache deleted, itself unregistered, its windows reloaded.
-            for want in ("self.skipWaiting()", "caches.keys()", "caches.delete(key)", "self.registration.unregister()",
-                         "self.clients.matchAll({ type: 'window' })", "client.navigate(client.url)"):
+            # What the worker does (spec §7.5): every cache deleted, its windows claimed, itself unregistered, they reloaded.
+            steps = ("caches.keys()", "caches.delete(key)", "self.clients.claim()", "self.registration.unregister()",
+                     "self.clients.matchAll({ type: 'window' })", "client.navigate(client.url)")
+            for want in ("self.skipWaiting()",) + steps:
                 if want not in legacy_sw:
                     problems.append("legacy-sw.js lacks %s" % want)
+            # In that order (review r1 M4): it claims the windows it does not control yet before it unregisters, so
+            # matchAll finds them and navigate() (which rejects for a window the worker does not control) reloads them.
+            at = [legacy_sw.find(w) for w in steps]
+            if -1 not in at and at != sorted(at):
+                problems.append("legacy-sw.js: the steps are not in the order %s" % " → ".join(steps))
             # Caddy expands {placeholders} (and {$ENV} at parse time) inside a respond body and drops the \ of \{ or \}:
             # every { of the script is followed by a space, a newline or }, and no brace is escaped. A line that is
             # just JS would end the heredoc early, and a body that starts with / @ or * is read as a matcher (measured:
@@ -448,6 +462,10 @@ else:
     for k in ("__APP__", "__ADMIN_HOST__"):
         if dropped.count(k):
             problems.append("%s appears outside the legacy section" % k)
+    # The block's explanation goes with it (review r1 nit): a file rendered without APP_HOST says nothing of it.
+    for k in ("APP_HOST", "legacy-sw.js"):
+        if k in dropped:
+            problems.append("APP_HOST empty: the rendered file still mentions %s (its comment belongs between the markers)" % k)
     for label, text, want in (("APP_HOST set", kept, {"blocks": ["__ADMIN__", "__API__", "__APP__", "__MAIL__"],
                                                       "__TLS__": 4, "__APP__": 1, "__ADMIN_HOST__": 1}),
                               ("APP_HOST empty", dropped, {"blocks": ["__ADMIN__", "__API__", "__MAIL__"],
@@ -536,6 +554,31 @@ for v in SITE ADMIN_HOST API_HOST MAIL_HOST; do
     ko "without $v: fails without naming it ($(head -1 "$T/err.txt"))"
   fi
 done
+
+# seed-demo.sh reads the same hosts (review r1 M1): the old student address is optional there too, and reaches compose
+# only when it has a value. Run up to its first Docker call, with a stub docker on PATH that records the APP_HOST it
+# was given (no Docker, nothing written) and the samples' dummy values.
+mkdir -p "$T/bin"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "${APP_HOST-<unset>}" > "$SEED_PROBE"\n' > "$T/bin/docker"
+chmod +x "$T/bin/docker"
+seed() {  # seed <env file> → its output; $T/probe holds APP_HOST as docker saw it (absent: docker never ran)
+  rm -f "$T/probe"
+  env -u SITE -u ADMIN_HOST -u APP_HOST -u API_HOST -u MAIL_HOST PATH="$T/bin:$PATH" SEED_PROBE="$T/probe" \
+    AWRAD_ENV_FILE="$1" bash "$DIR/seed-demo.sh" 2>&1 || true
+}
+probe() { cat "$T/probe" 2>/dev/null || echo '<docker not run>'; }
+for c in "prod.env app.awrad.example.org" "no-app.env <unset>" "no-app-key.env <unset>"; do
+  f=${c%% *} want=${c#* }
+  out=$(seed "$T/$f")
+  if printf '%s' "$out" | grep -q 'is not running' && [ "$(probe)" = "$want" ]; then
+    ok "seed-demo.sh with $f: past the host checks, APP_HOST to compose $want"
+  else ko "seed-demo.sh with $f: APP_HOST to compose «$(probe)» (expected $want): $(printf '%s' "$out" | tail -1)"; fi
+done
+grep -v '^MAIL_HOST=' "$T/no-app-key.env" > "$T/seed-nomail.env"
+out=$(seed "$T/seed-nomail.env")
+if printf '%s' "$out" | grep -q 'MAIL_HOST' && [ "$(probe)" = '<docker not run>' ]; then
+  ok "seed-demo.sh without MAIL_HOST: stops before Docker and names it"
+else ko "seed-demo.sh without MAIL_HOST: $(printf '%s' "$out" | tail -1) (docker: $(probe))"; fi
 
 echo
 if [ "$fails" -eq 0 ]; then echo "check-env: all checks passed"; else echo "check-env: $fails failed"; exit 1; fi

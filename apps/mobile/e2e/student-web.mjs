@@ -2,13 +2,15 @@
 // web smoke (through e2e/serve-student-web.mjs) and the PWA update check (e2e/pwa-update.spec.ts swaps the export
 // between builds). Plain ESM without import.meta: Playwright loads it into TypeScript specs as CommonJS.
 //
-// - A bare /app is not the app (Caddy's `handle /app/*` does not match it; a page there would sit outside the worker's
-//   scope /app/): 308 to /app/, the query string kept.
+// - A bare /app is not the app (a page there would sit outside the worker's scope /app/): 308 to /app/, the query
+//   string kept, as Caddy's `path_regexp ^/app$` redirect does. The student web is `path_regexp ^/app/`, case-sensitive
+//   (/APP/… is the dashboard's, as here).
 // - /app/* is the export with the /app prefix stripped: /app/log/(daily|weekly)/<x> is the exported placeholder page
 //   (QA-15), then Caddy's try_files as the template has it today: the file, the file + .html, the directory's
 //   index.html, and the export's /index.html for anything else (deploy/vps/awrad.caddy.tmpl
 //   `try_files {path} {path}.html {path}/index.html /index.html`).
-// - HTML and /app/sw.js are revalidated on every load (Cache-Control no-cache), as Caddy sends them.
+// - Every page is revalidated on every load and left untouched on the way (Cache-Control no-cache, no-transform) and
+//   /app/sw.js revalidated (no-cache), as Caddy sends them; the build's hashed files carry no Cache-Control.
 // - Like Caddy's file_server: GET and HEAD only (405 otherwise). Nothing a request does takes the server down: an odd
 //   path (a NUL byte, a segment longer than a file name) is simply not a file, a file that vanishes mid-read (a spec
 //   swapping or removing an export) ends that response, and any other throw answers 500.
@@ -114,8 +116,10 @@ function serveFrom(rootOf, dashboardPublic) {
       return;
     }
     const type = TYPES[path.extname(file)] ?? 'application/octet-stream';
-    const revalidate = type.startsWith('text/html') || pathname === `${STUDENT_BASE}/sw.js`;
-    res.writeHead(200, { 'Content-Type': type, ...(revalidate ? { 'Cache-Control': 'no-cache' } : {}) });
+    let cacheControl = null;
+    if (type.startsWith('text/html')) cacheControl = 'no-cache, no-transform';
+    else if (pathname === `${STUDENT_BASE}/sw.js`) cacheControl = 'no-cache';
+    res.writeHead(200, { 'Content-Type': type, ...(cacheControl ? { 'Cache-Control': cacheControl } : {}) });
     if (req.method === 'HEAD') {
       res.end();
       return;
