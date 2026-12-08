@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 
 import { resolveAccess, type AccessProfile } from '@/lib/access';
 import { supabaseEnv } from '@/lib/env';
-import { adminCookieOptions } from '@/lib/supabase/cookies';
+import { adminCookieOptions, legacySessionCookieExpiry, legacySessionCookiePrefix } from '@/lib/supabase/cookies';
 import { fetchProfile } from '@/lib/supabase/profile';
 
 /**
@@ -44,6 +44,13 @@ export async function proxy(request: NextRequest) {
     }
   } catch {
     // Any auth failure (no session, Supabase unreachable) counts as signed out.
+  }
+
+  // The session cookie from before the one site (HttpOnly, so only the server can remove it) still holds a refresh
+  // token that nothing reads: expire every chunk of it. Never the shared sb-awrad-session* (another name).
+  const legacy = legacySessionCookiePrefix(url);
+  for (const { name } of request.cookies.getAll()) {
+    if (name.startsWith(legacy)) response.cookies.set(name, '', legacySessionCookieExpiry(url));
   }
 
   const { pathname, search } = request.nextUrl;

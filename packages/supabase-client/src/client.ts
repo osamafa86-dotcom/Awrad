@@ -69,7 +69,9 @@ export type { CookieOptions };
 
 /**
  * Server-side client (Next.js admin) that persists the session in cookies via @supabase/ssr. `cookieOptions`
- * (HttpOnly, Secure, SameSite…) are merged over the library's defaults for every session cookie it writes.
+ * (name, path, Secure, SameSite…) are merged over the library's defaults for every session cookie it writes. The admin
+ * passes sessionCookieOptions: the shared cookie is deliberately not HttpOnly, so the student web can read it in the
+ * browser (spec §7.2).
  */
 export function createServerClient(
   url: string,

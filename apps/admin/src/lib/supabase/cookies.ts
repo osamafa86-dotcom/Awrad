@@ -11,3 +11,23 @@ import { sessionCookieOptions, type CookieOptions } from '@awrad/supabase-client
 export function adminCookieOptions(supabaseUrl: string): CookieOptions {
   return sessionCookieOptions(supabaseUrl);
 }
+
+/**
+ * The dashboard's session cookie before the one site (c7531ad): @supabase/ssr's default, which supabase-js names after
+ * the Supabase host's first label — `sb-awrad-api-auth-token` in production (awrad-api.emdatra.org), chunked as `.0`,
+ * `.1`… when long. It was HttpOnly, so no script can remove it, and it lives up to 400 days holding a refresh token.
+ */
+export function legacySessionCookiePrefix(supabaseUrl: string): string {
+  return `sb-${new URL(supabaseUrl).hostname.split('.')[0]}-auth-token`;
+}
+
+/** The attributes the old cookie was set with (adminCookieOptions before c7531ad), to expire it with: Max-Age=0. */
+export function legacySessionCookieExpiry(supabaseUrl: string) {
+  return {
+    path: '/',
+    maxAge: 0,
+    httpOnly: true,
+    secure: supabaseUrl.startsWith('https:'),
+    sameSite: 'lax',
+  } as const;
+}
