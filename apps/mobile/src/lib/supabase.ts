@@ -1,4 +1,4 @@
-import { createBrowserClient, type TypedClient } from '@awrad/supabase-client';
+import { createBrowserClient, createCookieBrowserClient, type TypedClient } from '@awrad/supabase-client';
 import { Platform } from 'react-native';
 
 import { ar } from '../messages/ar';
@@ -9,7 +9,7 @@ export type { AuthStorage };
 /** Encrypted native session storage (see storage.ts). */
 export const nativeStorage: AuthStorage = new LargeSecureStore();
 
-/** Web uses supabase-js's default (localStorage); native uses the encrypted LargeSecureStore. */
+/** Native uses the encrypted LargeSecureStore; web has none, its session lives in the shared cookie (see createClient). */
 export function storageFor(os: typeof Platform.OS): AuthStorage | undefined {
   return os === 'web' ? undefined : nativeStorage;
 }
@@ -32,6 +32,8 @@ function createClient(): TypedClient {
     return preview.createPreviewClient();
   }
   const env = readEnv();
+  // Web: the session is the dashboard's cookie (one site, one sign-in; spec §7.2). Native keeps the secure store.
+  if (Platform.OS === 'web') return createCookieBrowserClient(env.url, env.anonKey);
   return createBrowserClient(env.url, env.anonKey, storageFor(Platform.OS));
 }
 

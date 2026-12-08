@@ -2,13 +2,15 @@
 import { NextRequest } from 'next/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-// Final review admin I-4 (spec §13 «cookies آمنة (اللوحة)»): the dashboard's Supabase session cookie carries a staff
-// refresh token. The admin never reads Supabase in the browser (no browser client; Server Components and Server
-// Actions only), so the cookie is HttpOnly; it is Secure whenever the deployment is https, SameSite=Lax.
+// The dashboard's Supabase session cookie is the one shared with the student web (spec §7.2; attributes are covered
+// in cookies.test.ts). Both server-side call sites must pass them.
 const client = vi.hoisted(() => ({
   createServerClient: vi.fn(() => ({ auth: { getUser: async () => ({ data: { user: null }, error: null }) } })),
 }));
-vi.mock('@awrad/supabase-client', () => client);
+vi.mock('@awrad/supabase-client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@awrad/supabase-client')>()),
+  ...client,
+}));
 vi.mock('next/headers', () => ({ cookies: async () => ({ getAll: () => [], set: () => undefined }) }));
 
 import { proxy } from '../../proxy';
@@ -19,21 +21,6 @@ beforeEach(() => {
   client.createServerClient.mockClear();
   vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://api.awrad.example');
   vi.stubEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY', 'anon');
-});
-
-describe('adminCookieOptions', () => {
-  it('https deployment: HttpOnly, Secure, SameSite=Lax, whole site', () => {
-    expect(adminCookieOptions('https://api.awrad.example')).toEqual({
-      httpOnly: true,
-      secure: true,
-      sameSite: 'lax',
-      path: '/',
-    });
-  });
-
-  it('a local http stack (dev, e2e on 127.0.0.1) keeps HttpOnly but cannot use Secure', () => {
-    expect(adminCookieOptions('http://127.0.0.1:54321')).toMatchObject({ httpOnly: true, secure: false });
-  });
 });
 
 describe('both server-side call sites pass them', () => {

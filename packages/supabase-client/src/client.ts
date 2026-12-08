@@ -1,5 +1,9 @@
 import { createClient, type SupabaseClient, type SupportedStorage } from '@supabase/supabase-js';
-import { createServerClient as createSsrServerClient, type CookieOptions } from '@supabase/ssr';
+import {
+  createBrowserClient as createSsrBrowserClient,
+  createServerClient as createSsrServerClient,
+  type CookieOptions,
+} from '@supabase/ssr';
 import type { Database } from './database.types';
 
 export type { Database };
@@ -18,6 +22,32 @@ export function createBrowserClient(
       autoRefreshToken: true,
       detectSessionInUrl: false,
     },
+  });
+}
+
+/** The one session cookie both apps share on the web (dashboard and student app live under one origin). */
+export const SESSION_COOKIE_NAME = 'sb-awrad-session';
+
+/**
+ * Attributes of the shared session cookie. `name` makes @supabase/ssr use it as the cookie (and storage) key in both
+ * the server and the browser client. Not HttpOnly: the student web reads the session in the browser (spec §7.2).
+ * Secure whenever the Supabase URL is https; a local http stack cannot set a Secure cookie.
+ */
+export function sessionCookieOptions(supabaseUrl: string): CookieOptions & { name: string } {
+  return {
+    name: SESSION_COOKIE_NAME,
+    path: '/',
+    sameSite: 'lax',
+    secure: supabaseUrl.startsWith('https:'),
+    httpOnly: false,
+  };
+}
+
+/** Web client for the student app: the session lives in the shared cookie, so the dashboard server sees it too. */
+export function createCookieBrowserClient(url: string, anonKey: string): TypedClient {
+  return createSsrBrowserClient<Database>(url, anonKey, {
+    cookieOptions: sessionCookieOptions(url),
+    auth: { detectSessionInUrl: false },
   });
 }
 

@@ -174,15 +174,15 @@ test.describe('signed in', () => {
   });
 
   // Final review admin M-2 and I-4.
-  test('an unknown URL shows the Arabic not-found page; the session cookie is HttpOnly and SameSite=Lax', async ({
+  test('an unknown URL shows the Arabic not-found page; the shared session cookie is not HttpOnly (spec §7.2) and is SameSite=Lax', async ({
     page,
   }) => {
     await signIn(page, TEST_USERS.admin.username, E2E_PASSWORD);
     await expect(page).toHaveURL(OVERVIEW);
-    const session = (await page.context().cookies()).filter((cookie) => cookie.name.startsWith('sb-'));
+    const session = (await page.context().cookies()).filter((cookie) => cookie.name.startsWith('sb-awrad-session'));
     expect(session.length).toBeGreaterThan(0);
     for (const cookie of session) {
-      expect(cookie.httpOnly).toBe(true);
+      expect(cookie.httpOnly).toBe(false);
       expect(cookie.sameSite).toBe('Lax');
     }
     await page.goto('/no-such-page');
