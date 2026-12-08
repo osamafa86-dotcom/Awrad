@@ -8,8 +8,11 @@ import { ar } from '@/messages/ar';
 /** Why a sign-in failed. The Server Action returns these; the form maps them to ar.auth.errors. */
 export type AuthErrorCode = 'INVALID' | 'RATE_LIMITED' | 'NETWORK' | 'FAILED';
 
-/** Outcome of the sign-in Server Action when it did not redirect. */
-export type AuthResult = { ok: true } | { ok: false; code: AuthErrorCode };
+/**
+ * Outcome of the sign-in Server Action when it did not redirect: a failure, or the student app's address to leave for
+ * with a full navigation (it is not this Next app, so redirect() cannot reach it; see signIn).
+ */
+export type AuthResult = { ok: true; to: string } | { ok: false; code: AuthErrorCode };
 
 /** The parts of a GoTrue error (AuthApiError, AuthRetryableFetchError…) the classification reads. */
 export interface AuthFailure {

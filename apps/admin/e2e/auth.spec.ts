@@ -130,6 +130,24 @@ async function openSidebar(page: Page) {
   return nav;
 }
 
+/** What the stand-in for the student app shows (see stubStudentApp). */
+const STUDENT_APP_STUB = 'تطبيق الطالب (بديل الاختبار)';
+
+/**
+ * On the one site Caddy serves the student app under /app; here Next is alone, and nothing under /app is its page
+ * (proxy.ts leaves /app alone, so Next would answer with its 404). The browser gets a stand-in page instead, so a test
+ * sees what a full navigation there shows.
+ */
+async function stubStudentApp(page: Page) {
+  await page.route('**/app/**', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'text/html; charset=utf-8',
+      body: `<!doctype html><html lang="ar" dir="rtl"><body><h1>${STUDENT_APP_STUB}</h1></body></html>`,
+    }),
+  );
+}
+
 test.describe('signed in', () => {
   test.skip(!hasStack, 'needs a Supabase stack');
 
@@ -149,11 +167,24 @@ test.describe('signed in', () => {
   });
 
   test('a student lands on the student app, and a dashboard page sends them back there (spec §7.3)', async ({ page }) => {
-    // Only the URL is checked: on the one site Caddy serves /app; here nothing under /app reaches a page (proxy.ts).
+    await stubStudentApp(page);
     await signIn(page, TEST_USERS.p1.username, E2E_PASSWORD);
     await expect(page).toHaveURL(/\/app\/today$/);
+    // The student app's page itself, not the dashboard's 404 under /app/today (findings r1 F1).
+    await expect(page.getByRole('heading', { name: STUDENT_APP_STUB })).toBeVisible();
+    await expect(page.getByRole('heading', { name: ar.boundaries.notFoundTitle })).toHaveCount(0);
     await page.goto('/students');
     await expect(page).toHaveURL(/\/app\/today$/);
+  });
+
+  test('a supervisor who records their awrad, headed for the student app, lands on its page', async ({ page }) => {
+    await stubStudentApp(page);
+    await page.goto('/login?next=%2Fapp%2Fweekly');
+    await page.getByLabel('اسم المستخدم', { exact: true }).fill(TEST_USERS.sup1.username);
+    await page.getByLabel('كلمة المرور', { exact: true }).fill(E2E_PASSWORD);
+    await page.getByRole('button', { name: 'دخول', exact: true }).click();
+    await expect(page).toHaveURL(/\/app\/weekly$/);
+    await expect(page.getByRole('heading', { name: STUDENT_APP_STUB })).toBeVisible();
   });
 
   test('an admin sees the sidebar with the seven sections', async ({ page }) => {

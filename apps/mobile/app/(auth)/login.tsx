@@ -14,7 +14,8 @@ import { ar } from '../../src/messages/ar';
 
 /**
  * The one site (spec §7.1): on web the dashboard's /login is the only sign-in page, so this route (an old saved link,
- * /app/login) renders nothing and hands over to it, keeping `next`. Native keeps its own login screen; so does preview.
+ * /app/login) renders nothing and hands over to it, keeping `next`, in its place in the history (Back skips it).
+ * Native keeps its own login screen; so does preview.
  */
 export default function Login() {
   return isOneSiteWeb() ? <ToDashboardLogin /> : <LoginForm />;
@@ -22,7 +23,7 @@ export default function Login() {
 
 function ToDashboardLogin() {
   useEffect(() => {
-    window.location.assign(webLoginTarget(window.location.search));
+    window.location.replace(webLoginTarget(window.location.search));
   }, []);
   return null;
 }

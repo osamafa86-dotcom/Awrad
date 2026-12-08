@@ -1,5 +1,5 @@
 import type { Session } from '@supabase/supabase-js';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react-native';
 import { renderRouter } from 'expo-router/testing-library';
 import { Slot } from 'expo-router';
 import { Linking, Platform, Text } from 'react-native';
@@ -141,17 +141,22 @@ describe('SessionGate', () => {
 
 /**
  * The one site (spec §7.3): on web the student app is /app on the dashboard's host, so the gate crosses to the dashboard
- * with a full navigation (window.location.assign) where native shows its own screens. Never while the role is unknown.
+ * with a full navigation where native shows its own screens. Never while the role is unknown. The hand-off takes this
+ * page's place in the history (location.replace, findings r1 F2): Back never returns to a spinner that hands off again.
  */
 describe('SessionGate on the one-site web', () => {
-  type Win = { location?: unknown };
+  type Win = { location?: unknown; addEventListener?: unknown; removeEventListener?: unknown };
+  type PageShow = (event: { persisted: boolean }) => void;
   const win = (globalThis as unknown as { window: Win }).window;
   const savedLocation = Object.getOwnPropertyDescriptor(win, 'location');
   const savedPreview = process.env.EXPO_PUBLIC_PREVIEW;
   let assign: jest.Mock;
+  let replace: jest.Mock;
+  let reload: jest.Mock;
+  let listeners: Record<string, PageShow>;
 
   function at(pathname: string, search = '') {
-    Object.defineProperty(win, 'location', { configurable: true, value: { pathname, search, assign } });
+    Object.defineProperty(win, 'location', { configurable: true, value: { pathname, search, assign, replace, reload } });
   }
 
   beforeEach(() => {
@@ -160,10 +165,20 @@ describe('SessionGate on the one-site web', () => {
     jest.replaceProperty(Platform, 'OS', 'web');
     jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
     assign = jest.fn();
+    replace = jest.fn();
+    reload = jest.fn();
+    listeners = {};
+    win.addEventListener = jest.fn((type: string, fn: PageShow) => (listeners[type] = fn));
+    win.removeEventListener = jest.fn((type: string, fn: PageShow) => {
+      if (listeners[type] === fn) delete listeners[type];
+    });
     at('/app/today');
   });
-  afterEach(() => {
+  afterEach(async () => {
+    await cleanup(); // unmount first: the gate removes its pageshow listener with the mock below
     jest.restoreAllMocks();
+    delete win.addEventListener;
+    delete win.removeEventListener;
     if (savedLocation) Object.defineProperty(win, 'location', savedLocation);
     else delete win.location;
     if (savedPreview === undefined) delete process.env.EXPO_PUBLIC_PREVIEW;
@@ -172,26 +187,44 @@ describe('SessionGate on the one-site web', () => {
 
   async function renderWebGate(props: Omit<React.ComponentProps<typeof SessionGate>, 'children'>) {
     const onSignOut = jest.fn();
-    await render(
+    const view = await render(
       <SessionGate onSignOut={onSignOut} {...props}>
         <Text>APP</Text>
       </SessionGate>,
     );
-    return { onSignOut };
+    return { onSignOut, unmount: view.unmount };
   }
 
   it('signed out: goes to the one sign-in page with this page as next, showing only the spinner', async () => {
     at('/app/log/daily/2026-12-01', '?from=link');
     await renderWebGate({ session: null, profile: null, loading: false });
-    expect(assign).toHaveBeenCalledTimes(1);
-    expect(assign).toHaveBeenCalledWith('/login?next=%2Fapp%2Flog%2Fdaily%2F2026-12-01%3Ffrom%3Dlink');
+    expect(replace).toHaveBeenCalledTimes(1);
+    expect(replace).toHaveBeenCalledWith('/login?next=%2Fapp%2Flog%2Fdaily%2F2026-12-01%3Ffrom%3Dlink');
     expect(screen.getByRole('progressbar')).toBeTruthy();
     expect(screen.queryByText('APP')).toBeNull();
   });
 
+  it('a hand-off takes this page\'s place in the history: replace, never assign (Back does not return to it)', async () => {
+    await renderWebGate({ session: null, profile: null, loading: false });
+    await renderWebGate({ session, profile: profile({ role: 'admin', is_tracked: false }), loading: false });
+    expect(replace.mock.calls).toEqual([['/login?next=%2Fapp%2Ftoday'], ['/']]);
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it('a page restored from the back-forward cache reloads, so the gate decides afresh (e.g. after a sign-out)', async () => {
+    const { unmount } = await renderWebGate({ session, profile: profile(), loading: false });
+    expect(screen.getByText('APP')).toBeTruthy();
+    listeners.pageshow!({ persisted: false });
+    expect(reload).not.toHaveBeenCalled();
+    listeners.pageshow!({ persisted: true });
+    expect(reload).toHaveBeenCalledTimes(1);
+    await unmount();
+    expect(listeners.pageshow).toBeUndefined();
+  });
+
   it.each(['supervisor', 'admin'] as const)('an untracked %s goes to the dashboard', async (role) => {
     await renderWebGate({ session, profile: profile({ role, is_tracked: false }), loading: false });
-    expect(assign).toHaveBeenCalledWith('/');
+    expect(replace).toHaveBeenCalledWith('/');
     expect(screen.getByRole('progressbar')).toBeTruthy();
     expect(screen.queryByText('APP')).toBeNull();
     expect(screen.queryByText(ar.auth.staffTitle)).toBeNull();
@@ -200,13 +233,13 @@ describe('SessionGate on the one-site web', () => {
   it.each(['supervisor', 'admin'] as const)('a tracked %s uses the student app', async (role) => {
     await renderWebGate({ session, profile: profile({ role }), loading: false });
     expect(screen.getByText('APP')).toBeTruthy();
-    expect(assign).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
   });
 
   it('a tracked student uses the student app', async () => {
     await renderWebGate({ session, profile: profile(), loading: false });
     expect(screen.getByText('APP')).toBeTruthy();
-    expect(assign).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
   });
 
   it('a student whose tracking is paused sees the notice with sign-out, and is not redirected', async () => {
@@ -217,13 +250,13 @@ describe('SessionGate on the one-site web', () => {
     expect(screen.queryByText(ar.auth.staffTitle)).toBeNull();
     await fireEvent.press(screen.getByRole('button', { name: ar.auth.signOut }));
     expect(onSignOut).toHaveBeenCalledTimes(1);
-    expect(assign).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
   });
 
   it('while loading: the spinner, and no navigation', async () => {
     await renderWebGate({ session: null, profile: null, loading: true });
     expect(screen.getByRole('progressbar')).toBeTruthy();
-    expect(assign).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
   });
 
   it('the static render (`expo export`, no window): the spinner, and no decision', async () => {
@@ -236,20 +269,21 @@ describe('SessionGate on the one-site web', () => {
     await renderWebGate({ session, profile: null, loading: false, error: new Error('offline') });
     expect(screen.getByText(ar.auth.profileLoadFailed)).toBeTruthy();
     expect(screen.getByRole('button', { name: ar.auth.retry })).toBeTruthy();
-    expect(assign).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
   });
 
   it('an inactive account (an untracked admin even): the inactive screen in place, and no navigation', async () => {
     await renderWebGate({ session, profile: profile({ role: 'admin', is_active: false, is_tracked: false }), loading: false });
     expect(screen.getByText(ar.auth.inactiveTitle)).toBeTruthy();
-    expect(assign).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
   });
 
   it('preview mode keeps its in-app screens: no navigation (there is no dashboard beside it)', async () => {
     process.env.EXPO_PUBLIC_PREVIEW = '1';
     await renderWebGate({ session, profile: profile({ role: 'admin', is_tracked: false }), loading: false });
     expect(screen.getByText(ar.auth.staffTitle)).toBeTruthy();
-    expect(assign).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
+    expect(listeners.pageshow).toBeUndefined();
   });
 
   it('«افتح اللوحة» on web is the relative dashboard root, not the configured absolute URL', async () => {

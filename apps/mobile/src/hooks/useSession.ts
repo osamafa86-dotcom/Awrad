@@ -86,7 +86,10 @@ export function useSession(): UseSession {
    * Final review mobile I1 + I3 (a shared family phone): before the session goes, this device stops receiving the
    * student's reminders (its own push_tokens row, deletable under RLS only while signed in) and their unsaved drafts
    * leave with them. Both are best effort: a failure (offline) never keeps the student signed in.
-   * One-site web (spec §7.4): signing out clears the shared cookies, then lands on the dashboard's /login.
+   * auth-js keeps the session when the server cannot be told (offline: an error result, or a throw); this device signs
+   * out anyway, with the local scope, which removes the session before it asks the server (findings r1 F3).
+   * One-site web (spec §7.4): signing out clears the shared cookies, then lands on the dashboard's /login, in the
+   * signed-in page's place in the history, so Back cannot show it to whoever uses the browser next.
    */
   const signOut = useCallback(async () => {
     const uid = userId.current;
@@ -99,9 +102,15 @@ export function useSession(): UseSession {
     const toLogin = isOneSiteWeb();
     leaving.current = toLogin;
     try {
-      await supabase.auth.signOut();
+      let ended = false;
+      try {
+        ended = !(await supabase.auth.signOut()).error;
+      } catch {
+        // Unreachable: sign out of this device below.
+      }
+      if (!ended) await supabase.auth.signOut({ scope: 'local' });
     } finally {
-      if (toLogin) window.location.assign(DASHBOARD_LOGIN);
+      if (toLogin) window.location.replace(DASHBOARD_LOGIN);
     }
   }, []);
 

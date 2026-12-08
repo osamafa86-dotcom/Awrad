@@ -1,11 +1,12 @@
 'use client';
 
-import { useActionState, useState } from 'react';
+import { useActionState, useEffect, useState } from 'react';
 
 import { signIn } from '@/actions/auth';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { authErrorText } from '@/lib/auth';
+import { replaceLocation } from '@/lib/navigate';
 import { ar } from '@/messages/ar';
 
 /**
@@ -14,6 +15,11 @@ import { ar } from '@/messages/ar';
  */
 export function LoginForm({ next }: { next: string | null }) {
   const [state, action, pending] = useActionState(signIn, null);
+  // Signed in, bound for the student app (another app on this site): a full navigation that takes this page's place.
+  useEffect(() => {
+    if (state?.ok) replaceLocation(state.to);
+  }, [state]);
+  const busy = pending || state?.ok === true;
   // Controlled so what was typed survives React's form reset after a failed attempt.
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -92,8 +98,8 @@ export function LoginForm({ next }: { next: string | null }) {
             </p>
           ) : null}
         </div>
-        <Button type="submit" disabled={pending} aria-busy={pending}>
-          {pending ? ar.auth.signingIn : ar.auth.signIn}
+        <Button type="submit" disabled={busy} aria-busy={busy}>
+          {busy ? ar.auth.signingIn : ar.auth.signIn}
         </Button>
       </form>
       <p className="t-body-sm text-center text-fg-secondary">{ar.auth.forgot}</p>

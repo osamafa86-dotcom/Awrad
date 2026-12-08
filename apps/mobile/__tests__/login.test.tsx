@@ -155,14 +155,19 @@ describe('login screen on the one-site web', () => {
   const savedLocation = Object.getOwnPropertyDescriptor(win, 'location');
   const savedPreview = process.env.EXPO_PUBLIC_PREVIEW;
   let assign: jest.Mock;
+  let replace: jest.Mock;
   const at = (search: string) =>
-    Object.defineProperty(win, 'location', { configurable: true, value: { pathname: '/app/login', search, assign } });
+    Object.defineProperty(win, 'location', {
+      configurable: true,
+      value: { pathname: '/app/login', search, assign, replace },
+    });
 
   beforeEach(() => {
     jest.clearAllMocks();
     delete process.env.EXPO_PUBLIC_PREVIEW;
     jest.replaceProperty(Platform, 'OS', 'web');
     assign = jest.fn();
+    replace = jest.fn();
   });
   afterEach(() => {
     jest.restoreAllMocks();
@@ -172,11 +177,12 @@ describe('login screen on the one-site web', () => {
     else process.env.EXPO_PUBLIC_PREVIEW = savedPreview;
   });
 
-  it('renders nothing and goes to the one sign-in page, keeping next', async () => {
+  it('renders nothing and goes to the one sign-in page, keeping next, in this page\'s place in the history', async () => {
     at('?next=%2Fapp%2Fweekly');
     await render(<Login />);
-    expect(assign).toHaveBeenCalledTimes(1);
-    expect(assign).toHaveBeenCalledWith('/login?next=%2Fapp%2Fweekly');
+    expect(replace).toHaveBeenCalledTimes(1);
+    expect(replace).toHaveBeenCalledWith('/login?next=%2Fapp%2Fweekly');
+    expect(assign).not.toHaveBeenCalled();
     expect(screen.queryByText(ar.auth.loginTitle)).toBeNull();
     expect(screen.queryByLabelText(ar.auth.usernameLabel)).toBeNull();
   });
@@ -184,7 +190,7 @@ describe('login screen on the one-site web', () => {
   it('without a next it goes to /login', async () => {
     at('');
     await render(<Login />);
-    expect(assign).toHaveBeenCalledWith('/login');
+    expect(replace).toHaveBeenCalledWith('/login');
   });
 
   it('preview mode keeps the form (its screenshots), and goes nowhere', async () => {
@@ -192,6 +198,6 @@ describe('login screen on the one-site web', () => {
     at('');
     await render(<Login />);
     expect(screen.getByLabelText(ar.auth.usernameLabel)).toBeTruthy();
-    expect(assign).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
   });
 });

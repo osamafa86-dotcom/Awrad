@@ -82,19 +82,31 @@ const noop = () => {};
 
 /**
  * The one-site web's decision for this page (spec §7.3), or null on native and in preview, which keep their in-app
- * screens. A `navigate` target is followed with a full navigation (the dashboard is another app on the same host);
- * meanwhile the gate shows the splash. The browser path is read here, so the decision itself stays pure. `expo export`
+ * screens. A `navigate` target is followed with a full navigation (the dashboard is another app on the same host) that
+ * takes this page's place in the history (findings r1 F2): Back never returns to a spinner that would hand off again.
+ * Meanwhile the gate shows the splash. The browser path is read here, so the decision itself stays pure. `expo export`
  * renders each route in Node, without a window: there the session is still loading, so no decision is due (null).
  */
 function useWebGate(props: Pick<SessionGateProps, 'session' | 'profile' | 'loading' | 'error'>): WebGateTarget | null {
-  const target =
-    isOneSiteWeb() && typeof window !== 'undefined'
-      ? webGateTarget({ ...props, pathname: window.location.pathname, search: window.location.search })
-      : null;
+  const oneSite = isOneSiteWeb() && typeof window !== 'undefined';
+  const target = oneSite
+    ? webGateTarget({ ...props, pathname: window.location.pathname, search: window.location.search })
+    : null;
   const leaveFor = target?.kind === 'navigate' ? target.to : null;
   useEffect(() => {
-    if (leaveFor) window.location.assign(leaveFor);
+    if (leaveFor) window.location.replace(leaveFor);
   }, [leaveFor]);
+  // A page restored from the back-forward cache runs no effect again: it would keep what it showed when it was left —
+  // a spinner whose hand-off already happened, or the signed-in screen of someone who has since signed out (a shared
+  // device). Reload it, so the session is read and the gate decides afresh.
+  useEffect(() => {
+    if (!oneSite) return;
+    const onPageShow = (event: PageTransitionEvent) => {
+      if (event.persisted) window.location.reload();
+    };
+    window.addEventListener('pageshow', onPageShow);
+    return () => window.removeEventListener('pageshow', onPageShow);
+  }, [oneSite]);
   return target;
 }
 

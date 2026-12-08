@@ -185,39 +185,49 @@ describe('signIn', () => {
     const trackedSupervisor = { role: 'supervisor', isActive: true, isTracked: true };
     const untrackedSupervisor = { role: 'supervisor', isActive: true, isTracked: false };
 
-    it('a student lands on /app/today', async () => {
-      await expect(signInAs(student)).rejects.toThrow(/^REDIRECT \/app\/today$/);
+    // The student app is not this Next app (Caddy serves /app): a Server Action redirect() there would make Next fetch
+    // its RSC payload from its own origin and render the dashboard's 404 under /app/today (findings r1 F1). So the
+    // action returns the target, and the form leaves for it with a full navigation (LoginForm).
+    const leavesFor = (to: string) => ({ ok: true, to });
+
+    it('a student lands on /app/today: returned for a full navigation, not redirect()ed', async () => {
+      await expect(signInAs(student)).resolves.toEqual(leavesFor('/app/today'));
     });
 
     it('a student whose tracking is paused lands on /app/today too (the notice is there)', async () => {
-      await expect(signInAs(pausedStudent)).rejects.toThrow(/^REDIRECT \/app\/today$/);
+      await expect(signInAs(pausedStudent)).resolves.toEqual(leavesFor('/app/today'));
     });
 
     it('a student headed for a dashboard page (next=/students) lands on /app/today, never on the dashboard', async () => {
-      await expect(signInAs(student, '/students')).rejects.toThrow(/^REDIRECT \/app\/today$/);
-      await expect(signInAs(student, '/')).rejects.toThrow(/^REDIRECT \/app\/today$/);
-      await expect(signInAs(student, '/unauthorized')).rejects.toThrow(/^REDIRECT \/app\/today$/);
+      await expect(signInAs(student, '/students')).resolves.toEqual(leavesFor('/app/today'));
+      await expect(signInAs(student, '/')).resolves.toEqual(leavesFor('/app/today'));
+      await expect(signInAs(student, '/unauthorized')).resolves.toEqual(leavesFor('/app/today'));
     });
 
     it('a student headed for a page of the student app goes there', async () => {
-      await expect(signInAs(student, '/app/weekly')).rejects.toThrow(/^REDIRECT \/app\/weekly$/);
-      await expect(signInAs(student, '/app/log/daily/2026-12-01?from=link')).rejects.toThrow(
-        /^REDIRECT \/app\/log\/daily\/2026-12-01\?from=link$/,
+      await expect(signInAs(student, '/app/weekly')).resolves.toEqual(leavesFor('/app/weekly'));
+      await expect(signInAs(student, '/app/log/daily/2026-12-01?from=link')).resolves.toEqual(
+        leavesFor('/app/log/daily/2026-12-01?from=link'),
       );
+      await expect(signInAs(student, '/app')).resolves.toEqual(leavesFor('/app'));
     });
 
     it('a student never follows an off-site next: it lands on /app/today', async () => {
-      await expect(signInAs(student, '//evil.example/app/today')).rejects.toThrow(/^REDIRECT \/app\/today$/);
-      await expect(signInAs(student, 'https://evil.example/app/today')).rejects.toThrow(/^REDIRECT \/app\/today$/);
+      await expect(signInAs(student, '//evil.example/app/today')).resolves.toEqual(leavesFor('/app/today'));
+      await expect(signInAs(student, 'https://evil.example/app/today')).resolves.toEqual(leavesFor('/app/today'));
     });
 
-    it('staff land on the overview', async () => {
+    it('staff land on the overview, through redirect() (a page of this app)', async () => {
       await expect(signInAs(admin)).rejects.toThrow(/^REDIRECT \/$/);
       await expect(signInAs(trackedSupervisor)).rejects.toThrow(/^REDIRECT \/$/);
     });
 
-    it('tracked staff headed for the student app go there', async () => {
-      await expect(signInAs(trackedSupervisor, '/app/today')).rejects.toThrow(/^REDIRECT \/app\/today$/);
+    it('tracked staff headed for the student app go there, by a full navigation too', async () => {
+      await expect(signInAs(trackedSupervisor, '/app/today')).resolves.toEqual(leavesFor('/app/today'));
+    });
+
+    it('a dashboard path that only starts like the student app (/apps) is not one: redirect()', async () => {
+      await expect(signInAs(admin, '/apps')).rejects.toThrow(/^REDIRECT \/apps$/);
     });
 
     it('untracked staff headed for the student app land on the overview instead', async () => {
@@ -233,7 +243,30 @@ describe('signIn', () => {
 });
 
 describe('signOut', () => {
-  it('goes to /login even when Supabase is unreachable', async () => {
+  it('signs out everywhere, then goes to /login', async () => {
+    auth.signOut.mockResolvedValue({ error: null });
+    await expect(signOut()).rejects.toThrow('REDIRECT /login');
+    expect(auth.signOut).toHaveBeenCalledTimes(1);
+    expect(auth.signOut).toHaveBeenCalledWith();
+  });
+
+  // Spec §7.4 (sign-out clears the cookies), findings r1 F3: auth-js keeps the session when the server cannot be told,
+  // and /login would then send the user straight back, still signed in. This browser signs out anyway.
+  it('when the server cannot be told (an error result), ends the session in this browser, then goes to /login', async () => {
+    auth.signOut.mockResolvedValueOnce({ error: { name: 'AuthRetryableFetchError', status: 0 } });
+    auth.signOut.mockResolvedValueOnce({ error: null });
+    await expect(signOut()).rejects.toThrow('REDIRECT /login');
+    expect(auth.signOut).toHaveBeenNthCalledWith(2, { scope: 'local' });
+  });
+
+  it('when the sign-out throws, ends the session in this browser, then goes to /login', async () => {
+    auth.signOut.mockRejectedValueOnce(new Error('fetch failed'));
+    auth.signOut.mockResolvedValueOnce({ error: null });
+    await expect(signOut()).rejects.toThrow('REDIRECT /login');
+    expect(auth.signOut).toHaveBeenNthCalledWith(2, { scope: 'local' });
+  });
+
+  it('goes to /login even when Supabase is unreachable altogether', async () => {
     auth.signOut.mockRejectedValue(new Error('fetch failed'));
     await expect(signOut()).rejects.toThrow('REDIRECT /login');
   });
@@ -247,7 +280,7 @@ describe('authErrorText', () => {
     expect(authErrorText({ ok: false, code: 'RATE_LIMITED' })).toBe('محاولات كثيرة. انتظر قليلًا ثم حاول مجددًا.');
     expect(authErrorText({ ok: false, code: 'NETWORK' })).toBe('تعذّر الاتصال. تحقّق من اتصالك وحاول مرة أخرى.');
     expect(authErrorText({ ok: false, code: 'FAILED' })).toBe('تعذّر تسجيل الدخول. حاول مرة أخرى بعد قليل.');
-    expect(authErrorText({ ok: true })).toBeNull();
+    expect(authErrorText({ ok: true, to: '/app/today' })).toBeNull();
     expect(authErrorText(null)).toBeNull();
   });
 });

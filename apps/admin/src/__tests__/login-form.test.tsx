@@ -4,6 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const signIn = vi.fn();
 vi.mock('@/actions/auth', () => ({ signIn: (...a: unknown[]) => signIn(...a) }));
+const replaceLocation = vi.fn();
+vi.mock('@/lib/navigate', () => ({ replaceLocation: (to: string) => replaceLocation(to) }));
 
 import { LoginForm } from '@/components/LoginForm';
 
@@ -78,6 +80,20 @@ describe('LoginForm', () => {
     await userEvent.click(screen.getByRole('button', { name: 'دخول' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(RATE_LIMITED);
     await userEvent.type(screen.getByLabelText('كلمة المرور'), 'x');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  // Findings r1 F1: the student app is not this Next app, so the action returns its address instead of redirect()ing,
+  // and the form leaves with a full navigation that takes the login page's place in the history.
+  it('a sign-in that lands in the student app leaves with location.replace, «دخول» staying busy', async () => {
+    signIn.mockResolvedValue({ ok: true, to: '/app/today' });
+    render(<LoginForm next={null} />);
+    await userEvent.type(screen.getByLabelText('اسم المستخدم'), 'p1');
+    await userEvent.type(screen.getByLabelText('كلمة المرور'), 'secret-pass');
+    await userEvent.click(screen.getByRole('button', { name: 'دخول' }));
+    await vi.waitFor(() => expect(replaceLocation).toHaveBeenCalledWith('/app/today'));
+    expect(replaceLocation).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'جارٍ الدخول…' })).toBeDisabled();
     expect(screen.queryByRole('alert')).toBeNull();
   });
 

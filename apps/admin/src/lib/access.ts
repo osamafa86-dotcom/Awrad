@@ -44,6 +44,11 @@ function inSection(pathname: string, section: string): boolean {
   return pathname === section || pathname.startsWith(`${section}/`);
 }
 
+/** A page of the student app (`/app`, `/app/…`; not `/apps`): another app on this site, which Next never serves. */
+export function inStudentApp(pathname: string): boolean {
+  return inSection(pathname, STUDENT_APP_PATH);
+}
+
 const allow: Access = { kind: 'allow' };
 const redirect = (to: string): Access => ({ kind: 'redirect', to });
 
@@ -58,7 +63,7 @@ export function resolveAccess({ pathname, search = '', signedIn, profile }: Acce
   if (PUBLIC_PATHS.includes(pathname)) return allow;
 
   const onAuthPage = AUTH_PATHS.some((path) => inSection(pathname, path));
-  const inStudentApp = inSection(pathname, STUDENT_APP_PATH);
+  const toStudentApp = inStudentApp(pathname);
 
   if (!signedIn) {
     return onAuthPage ? allow : redirect(`${LOGIN_PATH}?next=${encodeURIComponent(pathname + search)}`);
@@ -71,10 +76,10 @@ export function resolveAccess({ pathname, search = '', signedIn, profile }: Acce
   }
 
   // A student's place is the student app: any dashboard page (the login and refusal pages too) sends them there.
-  if (profile.role === 'student') return inStudentApp ? allow : redirect(STUDENT_HOME);
+  if (profile.role === 'student') return toStudentApp ? allow : redirect(STUDENT_HOME);
 
   // Staff use the student app only when they record their own awrad; otherwise its pages send them to the overview.
-  if (inStudentApp) return profile.isTracked ? allow : redirect('/');
+  if (toStudentApp) return profile.isTracked ? allow : redirect('/');
 
   if (onAuthPage || pathname === UNAUTHORIZED_PATH) return redirect('/');
 

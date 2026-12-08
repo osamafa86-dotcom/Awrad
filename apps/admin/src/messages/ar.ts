@@ -802,9 +802,10 @@ export const ar = {
     retry: 'أعد المحاولة',
   },
   unauthorized: {
-    /** a30: a signed-in account whose profile could not be read (a student goes to the student app instead). */
-    staffOnlyTitle: 'هذه اللوحة للمشرفين',
-    staffOnlyBody: 'إن كنت طالبًا فسجّل أورادك من تطبيق أوراد على جوالك.',
+    /** a30, spec §7.3: a signed-in account whose profile could not be read — retry (to the overview) or sign out. */
+    loadFailedTitle: 'تعذّر تحميل حسابك',
+    loadFailedBody: 'تحقّق من اتصالك ثم أعد المحاولة.',
+    retry: 'أعد المحاولة',
     /** a30: a deactivated staff or student account. */
     inactiveTitle: 'حسابك غير مفعَّل، تواصل بالمدير',
     inactiveBody: 'لا يمكنك استخدام اللوحة حتى يُفعَّل حسابك.',

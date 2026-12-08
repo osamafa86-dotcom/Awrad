@@ -12,6 +12,8 @@ import { DEVICE_TOKEN_KEY } from '../src/lib/notifications';
 type AuthCb = (event: string, session: Session | null) => void;
 let mockAuthCb: AuthCb | undefined;
 const order: string[] = [];
+/** What each next auth.signOut() does, in turn (then it succeeds): a result, or an Error it throws. */
+const mockSignOutResults: Array<{ error: unknown } | Error> = [];
 const mockDeletes: Array<Record<string, unknown>> = [];
 
 jest.mock('expo-notifications', () => ({
@@ -29,11 +31,14 @@ jest.mock('../src/lib/supabase', () => ({
         mockAuthCb = cb;
         return { data: { subscription: { unsubscribe: jest.fn() } } };
       },
-      signOut: async () => {
-        order.push('auth.signOut');
-        // As supabase-js does: the session is removed and the listeners hear SIGNED_OUT before signOut resolves.
-        mockAuthCb?.('SIGNED_OUT', null);
-        return { error: null };
+      signOut: async (options?: { scope?: string }) => {
+        order.push(options?.scope ? `auth.signOut ${options.scope}` : 'auth.signOut');
+        const result = mockSignOutResults.shift() ?? { error: null };
+        if (result instanceof Error) throw result;
+        // As supabase-js does: the session is removed and the listeners hear SIGNED_OUT before signOut resolves —
+        // unless the server could not be told, when it keeps the session and returns the error.
+        if (!result.error) mockAuthCb?.('SIGNED_OUT', null);
+        return result;
       },
       getSession: async () => ({ data: { session: { user: { id: 'u1' } } } }),
     },
@@ -73,6 +78,7 @@ async function signedIn() {
 beforeEach(async () => {
   order.length = 0;
   mockDeletes.length = 0;
+  mockSignOutResults.length = 0;
   await AsyncStorage.clear();
   jest.replaceProperty(Platform, 'OS', 'ios');
 });
@@ -98,6 +104,23 @@ describe('signOut', () => {
     await act(() => result.current.signOut());
     const drafts = (await AsyncStorage.getAllKeys()).filter((key) => key.startsWith('draft:'));
     expect(drafts).toEqual(['draft:u2:daily:2026-11-26']);
+  });
+
+  // Spec §7.4 and the comment on signOut (findings r1 F3): auth-js keeps the session when the server cannot be told.
+  test('a sign-out the server could not be told of still ends the session on this device', async () => {
+    mockSignOutResults.push({ error: { name: 'AuthRetryableFetchError', status: 0 } });
+    const { result } = await signedIn();
+    await act(() => result.current.signOut());
+    expect(order.filter((step) => step.startsWith('auth.'))).toEqual(['auth.signOut', 'auth.signOut local']);
+    expect(result.current.session).toBeNull();
+  });
+
+  test('a sign-out that throws still ends the session on this device', async () => {
+    mockSignOutResults.push(new Error('fetch failed'));
+    const { result } = await signedIn();
+    await act(() => result.current.signOut());
+    expect(order.filter((step) => step.startsWith('auth.'))).toEqual(['auth.signOut', 'auth.signOut local']);
+    expect(result.current.session).toBeNull();
   });
 
   test('a failing token delete does not keep the student signed in', async () => {
@@ -130,12 +153,17 @@ describe('signOut on the one-site web', () => {
   const savedLocation = Object.getOwnPropertyDescriptor(win, 'location');
   const savedPreview = process.env.EXPO_PUBLIC_PREVIEW;
   let assign: jest.Mock;
+  let replace: jest.Mock;
 
   beforeEach(() => {
     delete process.env.EXPO_PUBLIC_PREVIEW;
     jest.replaceProperty(Platform, 'OS', 'web');
-    assign = jest.fn((to: string) => order.push(`assign ${to}`));
-    Object.defineProperty(win, 'location', { configurable: true, value: { pathname: '/app/settings', search: '', assign } });
+    assign = jest.fn();
+    replace = jest.fn((to: string) => order.push(`replace ${to}`));
+    Object.defineProperty(win, 'location', {
+      configurable: true,
+      value: { pathname: '/app/settings', search: '', assign, replace },
+    });
   });
   afterEach(() => {
     if (savedLocation) Object.defineProperty(win, 'location', savedLocation);
@@ -147,23 +175,37 @@ describe('signOut on the one-site web', () => {
   test('goes to /login once the session is gone, and the gate is not told first (no detour via next)', async () => {
     const { result } = await signedIn();
     await act(() => result.current.signOut());
-    expect(order).toEqual(['auth.signOut', 'assign /login']);
-    expect(assign).toHaveBeenCalledTimes(1);
+    // replace (findings r1 F2): the signed-in page leaves the history, so Back cannot show it to the next person.
+    expect(order).toEqual(['auth.signOut', 'replace /login']);
+    expect(replace).toHaveBeenCalledTimes(1);
+    expect(assign).not.toHaveBeenCalled();
     // The page is leaving: the signed-in screen stays until it does, rather than the gate reacting to the sign-out.
     expect(result.current.session).not.toBeNull();
+  });
+
+  test('a sign-out the server could not be told of ends the session here, then still goes to /login', async () => {
+    mockSignOutResults.push({ error: { name: 'AuthRetryableFetchError', status: 0 } });
+    const { result } = await signedIn();
+    await act(() => result.current.signOut());
+    expect(order.filter((step) => !step.startsWith('push_tokens'))).toEqual([
+      'auth.signOut',
+      'auth.signOut local',
+      'replace /login',
+    ]);
   });
 
   test('a session ended elsewhere (another tab) still reaches the gate', async () => {
     const { result } = await signedIn();
     await act(() => mockAuthCb!('SIGNED_OUT', null));
     expect(result.current.session).toBeNull();
-    expect(assign).not.toHaveBeenCalled();
+    expect(replace).not.toHaveBeenCalled();
   });
 
   test('preview mode signs out in place, as before', async () => {
     process.env.EXPO_PUBLIC_PREVIEW = '1';
     const { result } = await signedIn();
     await act(() => result.current.signOut());
+    expect(replace).not.toHaveBeenCalled();
     expect(assign).not.toHaveBeenCalled();
     expect(result.current.session).toBeNull();
   });

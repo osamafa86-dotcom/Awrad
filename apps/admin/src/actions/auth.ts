@@ -3,7 +3,7 @@
 import { isValidUsername, normalizePassword, normalizeUsername, usernameToEmail } from '@awrad/domain';
 import { redirect } from 'next/navigation';
 
-import { resolveAccess, safeNext } from '@/lib/access';
+import { inStudentApp, resolveAccess, safeNext } from '@/lib/access';
 import { classifyAuthError, passwordGrant, type AuthErrorCode, type AuthResult } from '@/lib/auth';
 import { fetchProfile, type CurrentProfile } from '@/lib/supabase/profile';
 import { createClient } from '@/lib/supabase/server';
@@ -38,14 +38,31 @@ export async function signIn(_previous: AuthResult | null, form: FormData): Prom
   // when it is a page of it, else /app/today — never a dashboard page); staff on `next` or the overview, and on a page
   // of the student app only when they record their own awrad; an inactive or unreadable account on /unauthorized.
   const target = safeNext(field(form, 'next').trim());
-  const access = resolveAccess({ pathname: target.split(/[?#]/)[0] ?? '/', signedIn: true, profile });
-  redirect(access.kind === 'redirect' ? access.to : target);
+  const pathOf = (to: string) => to.split(/[?#]/)[0] ?? '/';
+  const access = resolveAccess({ pathname: pathOf(target), signedIn: true, profile });
+  const to = access.kind === 'redirect' ? access.to : target;
+  // why: the student app is another app on this site (Caddy serves /app). redirect() would have Next fetch its RSC
+  // payload from Next's own origin, which answers with the dashboard's 404 under /app/… (findings r1 F1); so the form
+  // leaves for it with a full navigation (LoginForm), the session cookies already set by this response.
+  if (inStudentApp(pathOf(to))) return { ok: true, to };
+  redirect(to);
 }
 
+/**
+ * Spec §7.4: signing out clears the session cookies. auth-js keeps the session when the server cannot be told (it
+ * returns or throws a network error), and /login would then send the user straight back, still signed in — on a shared
+ * computer. So this browser signs out anyway: the local scope removes the session before it asks the server.
+ */
 export async function signOut(): Promise<void> {
   try {
     const supabase = await createClient();
-    await supabase.auth.signOut();
+    let ended = false;
+    try {
+      ended = !(await supabase.auth.signOut()).error;
+    } catch {
+      // Unreachable: sign out of this browser below.
+    }
+    if (!ended) await supabase.auth.signOut({ scope: 'local' });
   } catch {
     // Signing out of an unreachable server still leaves this browser; go to the login page anyway.
   }
