@@ -69,3 +69,18 @@ const ERROR_TEXT: Record<AuthErrorCode, string> = ar.auth.errors;
 export function authErrorText(result: AuthResult | null): string | null {
   return result && !result.ok ? ERROR_TEXT[result.code] : null;
 }
+
+/**
+ * Why a «نسيت كلمة المرور» request was not sent: a username that cannot exist (checked before any request), or the
+ * transport. Never whether the username exists: request_password_reset answers the same for every one.
+ */
+export type ForgotErrorCode = 'INVALID' | 'NETWORK' | 'FAILED';
+
+export type ForgotResult = { ok: true } | { ok: false; code: ForgotErrorCode };
+
+const FORGOT_ERROR_TEXT: Record<ForgotErrorCode, string> = ar.auth.forgot.errors;
+
+/** The message to show for a failed request; null when there is nothing to show. */
+export function forgotErrorText(result: ForgotResult | null): string | null {
+  return result && !result.ok ? FORGOT_ERROR_TEXT[result.code] : null;
+}

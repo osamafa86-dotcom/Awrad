@@ -3,6 +3,7 @@
 import { useActionState, useEffect, useState } from 'react';
 
 import { signIn } from '@/actions/auth';
+import { ForgotPassword } from '@/components/ForgotPassword';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { authErrorText } from '@/lib/auth';
@@ -11,7 +12,8 @@ import { ar } from '@/messages/ar';
 
 /**
  * a-login (spec §7.4): username (LTR, no autocorrect or capitals) and password with a show/hide toggle, «دخول» last,
- * then «نسيت كلمة المرور؟». One message for any wrong username or password; it goes once a field changes.
+ * then «نسيت كلمة المرور؟», which opens a request to the supervisor (ForgotPassword). One message for any wrong
+ * username or password; it goes once a field changes.
  */
 export function LoginForm({ next }: { next: string | null }) {
   const [state, action, pending] = useActionState(signIn, null);
@@ -102,7 +104,7 @@ export function LoginForm({ next }: { next: string | null }) {
           {busy ? ar.auth.signingIn : ar.auth.signIn}
         </Button>
       </form>
-      <p className="t-body-sm text-center text-fg-secondary">{ar.auth.forgot}</p>
+      <ForgotPassword typedUsername={username} />
     </div>
   );
 }

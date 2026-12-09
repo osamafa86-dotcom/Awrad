@@ -4,7 +4,13 @@ import { isValidUsername, normalizePassword, normalizeUsername, usernameToEmail 
 import { redirect } from 'next/navigation';
 
 import { inStudentApp, resolveAccess, safeNext } from '@/lib/access';
-import { classifyAuthError, passwordGrant, type AuthErrorCode, type AuthResult } from '@/lib/auth';
+import {
+  classifyAuthError,
+  passwordGrant,
+  type AuthErrorCode,
+  type AuthResult,
+  type ForgotResult,
+} from '@/lib/auth';
 import { fetchProfile, type CurrentProfile } from '@/lib/supabase/profile';
 import { createClient } from '@/lib/supabase/server';
 
@@ -47,6 +53,25 @@ export async function signIn(_previous: AuthResult | null, form: FormData): Prom
   // leaves for it with a full navigation (LoginForm), the session cookies already set by this response.
   if (inStudentApp(pathOf(to))) return { ok: true, to };
   redirect(to);
+}
+
+/**
+ * «نسيت كلمة المرور؟» on the login page: the typed username (normalized as at sign-in) goes to request_password_reset,
+ * which opens a request for the account's supervisor. No session is needed (the anon key), and the answer is the same
+ * whether or not the username exists: ok, or a transport failure. Nothing is sent for a username that cannot exist.
+ */
+export async function requestPasswordReset(_previous: ForgotResult | null, form: FormData): Promise<ForgotResult> {
+  const username = normalizeUsername(field(form, 'username'));
+  if (!isValidUsername(username)) return { ok: false, code: 'INVALID' };
+  try {
+    const supabase = await createClient();
+    const { error, status } = await supabase.rpc('request_password_reset', { p_username: username });
+    // why: postgrest-js reports a failed fetch as an error with status 0 instead of throwing.
+    if (error) return { ok: false, code: status === 0 ? 'NETWORK' : 'FAILED' };
+    return { ok: true };
+  } catch (thrown) {
+    return { ok: false, code: thrown instanceof TypeError ? 'NETWORK' : 'FAILED' };
+  }
 }
 
 /**

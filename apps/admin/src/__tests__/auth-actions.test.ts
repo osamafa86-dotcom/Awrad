@@ -5,8 +5,9 @@ const auth = {
   signOut: vi.fn(),
 };
 const fetchProfile = vi.fn();
+const rpc = vi.fn();
 
-vi.mock('@/lib/supabase/server', () => ({ createClient: async () => ({ auth }) }));
+vi.mock('@/lib/supabase/server', () => ({ createClient: async () => ({ auth, rpc }) }));
 vi.mock('@/lib/supabase/profile', () => ({ fetchProfile: (...args: unknown[]) => fetchProfile(...args) }));
 // redirect() never returns in Next; model it as a throw carrying the target.
 vi.mock('next/navigation', () => ({
@@ -15,8 +16,8 @@ vi.mock('next/navigation', () => ({
   },
 }));
 
-import { signIn, signOut } from '@/actions/auth';
-import { authErrorText } from '@/lib/auth';
+import { requestPasswordReset, signIn, signOut } from '@/actions/auth';
+import { authErrorText, forgotErrorText } from '@/lib/auth';
 
 const form = (fields: Record<string, string>) => {
   const data = new FormData();
@@ -342,6 +343,55 @@ describe('signOut', () => {
   it('goes to /login even when Supabase is unreachable altogether', async () => {
     auth.signOut.mockRejectedValue(new Error('fetch failed'));
     await expect(signOut()).rejects.toThrow('REDIRECT /login');
+  });
+});
+
+describe('requestPasswordReset', () => {
+  const ask = (username?: string) => requestPasswordReset(null, form(username === undefined ? {} : { username }));
+
+  it('normalizes the username and asks request_password_reset for it, without a session', async () => {
+    rpc.mockResolvedValue({ data: null, error: null, status: 204 });
+    expect(await ask('  Anas.T١ ')).toEqual({ ok: true });
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(rpc).toHaveBeenCalledWith('request_password_reset', { p_username: 'anas.t1' });
+    expect(auth.signInWithPassword).not.toHaveBeenCalled();
+  });
+
+  it('answers ok whatever the username, since the database never says whether it exists', async () => {
+    rpc.mockResolvedValue({ data: null, error: null, status: 204 });
+    expect(await ask('anas.t')).toEqual({ ok: true });
+    expect(await ask('no.such.user')).toEqual({ ok: true });
+  });
+
+  it('a username that cannot exist is INVALID without a request', async () => {
+    for (const username of ['أنس', 'ab', '', '   ', 'a b c', '.dot', undefined]) {
+      expect(await ask(username)).toEqual({ ok: false, code: 'INVALID' });
+    }
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it('an unreachable server is NETWORK: status 0 (a failed fetch) or a thrown TypeError', async () => {
+    rpc.mockResolvedValue({ data: null, error: { message: 'TypeError: fetch failed', code: '' }, status: 0 });
+    expect(await ask('anas.t')).toEqual({ ok: false, code: 'NETWORK' });
+    rpc.mockRejectedValue(new TypeError('fetch failed'));
+    expect(await ask('anas.t')).toEqual({ ok: false, code: 'NETWORK' });
+  });
+
+  it('any other failure is FAILED', async () => {
+    rpc.mockResolvedValue({ data: null, error: { message: 'boom', code: 'XX000' }, status: 500 });
+    expect(await ask('anas.t')).toEqual({ ok: false, code: 'FAILED' });
+    rpc.mockRejectedValue(new Error('boom'));
+    expect(await ask('anas.t')).toEqual({ ok: false, code: 'FAILED' });
+  });
+});
+
+describe('forgotErrorText', () => {
+  it('shows the exact copy for each failure and nothing on success', () => {
+    expect(forgotErrorText({ ok: false, code: 'INVALID' })).toBe('اسم المستخدم غير صحيح. اكتبه كما أعطاك إياه مشرفك.');
+    expect(forgotErrorText({ ok: false, code: 'NETWORK' })).toBe('تعذّر الاتصال. تحقّق من اتصالك وحاول مرة أخرى.');
+    expect(forgotErrorText({ ok: false, code: 'FAILED' })).toBe('تعذّر إرسال الطلب. حاول مرة أخرى بعد قليل.');
+    expect(forgotErrorText({ ok: true })).toBeNull();
+    expect(forgotErrorText(null)).toBeNull();
   });
 });
 

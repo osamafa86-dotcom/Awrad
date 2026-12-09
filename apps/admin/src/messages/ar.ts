@@ -87,8 +87,25 @@ export const ar = {
     /** The sign-in button (spec §7.4). */
     signIn: 'دخول',
     signingIn: 'جارٍ الدخول…',
-    /** Staff ask the dashboard's admin (Task 7 review: «مشرفك» is the student app's wording). */
-    forgot: 'نسيت كلمة المرور؟ اطلب من مدير اللوحة إعادة تعيينها.',
+    /**
+     * «نسيت كلمة المرور؟» under the form: a quiet button that opens a small panel, where the username goes to the
+     * account's supervisor (request_password_reset; an admin sees every request). The answer reads the same whether or
+     * not the username exists.
+     */
+    forgot: {
+      button: 'نسيت كلمة المرور؟',
+      explain: 'اكتب اسم المستخدم، فيصل طلبك إلى مشرفك ليعطيك كلمة مرور جديدة.',
+      usernameLabel: 'اسم المستخدم',
+      submit: 'أرسل الطلب إلى مشرفي',
+      sending: 'جارٍ الإرسال…',
+      sent: 'وصل طلبك إلى مشرفك، وسيرسل لك كلمة مرور جديدة. إن تأخّر فتواصل معه مباشرة.',
+      /** Display text for each ForgotErrorCode the requestPasswordReset Server Action returns. */
+      errors: {
+        INVALID: 'اسم المستخدم غير صحيح. اكتبه كما أعطاك إياه مشرفك.',
+        NETWORK: 'تعذّر الاتصال. تحقّق من اتصالك وحاول مرة أخرى.',
+        FAILED: 'تعذّر إرسال الطلب. حاول مرة أخرى بعد قليل.',
+      },
+    },
     signOut: 'تسجيل الخروج',
     /** Display text for each AuthErrorCode the sign-in Server Action returns (the same copy as the student app). */
     errors: {

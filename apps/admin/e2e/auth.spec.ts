@@ -14,6 +14,12 @@ const INVALID = 'اسم المستخدم أو كلمة المرور غير صح�
 /** The sign-in error under the form (scoped to <main>: Next's route announcer is an alert too). */
 const loginError = (page: Page) => page.getByRole('main').getByRole('alert');
 
+/** The «نسيت كلمة المرور؟» panel under the form, once opened. */
+const forgotPanel = (page: Page) => page.getByRole('form', { name: 'نسيت كلمة المرور؟' });
+
+/** What the panel says after a request, whether or not the username exists. */
+const FORGOT_SENT = 'وصل طلبك إلى مشرفك، وسيرسل لك كلمة مرور جديدة. إن تأخّر فتواصل معه مباشرة.';
+
 const OVERVIEW = /127\.0\.0\.1:\d+\/$/;
 
 // ───────────── Tier (a): signed out — runs everywhere ─────────────
@@ -56,7 +62,8 @@ test.describe('signed out', () => {
     await toggle.click();
     await expect(password).toHaveAttribute('type', 'password');
     await expect(page.getByRole('button', { name: 'دخول', exact: true })).toBeVisible();
-    await expect(main.getByText('نسيت كلمة المرور؟ اطلب من مدير اللوحة إعادة تعيينها.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'نسيت كلمة المرور؟' })).toHaveAttribute('aria-expanded', 'false');
+    await expect(main.getByText(/مدير اللوحة/)).toHaveCount(0);
     await expect(main.getByText(/البريد/)).toHaveCount(0);
     await expect(page.locator('input[type="email"]')).toHaveCount(0);
   });
@@ -67,6 +74,21 @@ test.describe('signed out', () => {
     await expect(loginError(page)).toHaveText(INVALID);
     await expect(page).toHaveURL(/\/login$/);
     await expect(page.getByLabel('اسم المستخدم', { exact: true })).toHaveValue('أنس');
+  });
+
+  test('«نسيت كلمة المرور؟» opens a panel with the typed username; one that cannot exist is refused before any request', async ({
+    page,
+  }) => {
+    await page.goto('/login');
+    await page.getByLabel('اسم المستخدم', { exact: true }).fill('أنس');
+    await page.getByRole('button', { name: 'نسيت كلمة المرور؟' }).click();
+    const panel = forgotPanel(page);
+    const field = panel.getByLabel('اسم المستخدم', { exact: true });
+    await expect(field).toHaveValue('أنس');
+    await expect(field).toHaveAttribute('dir', 'ltr');
+    await panel.getByRole('button', { name: 'أرسل الطلب إلى مشرفي' }).click();
+    await expect(panel.getByRole('alert')).toHaveText(ar.auth.forgot.errors.INVALID);
+    await expect(panel.getByRole('status')).toHaveText('');
   });
 
   test('/verify is gone: the email-code page now asks for sign-in like any other page', async ({ page }) => {
@@ -139,6 +161,51 @@ test.describe('signed in', () => {
     await expect(page).toHaveURL(/\/login$/);
     await signIn(page, 'e2e.nobody', 'not-the-password');
     await expect(loginError(page)).toHaveText(INVALID);
+  });
+
+  test('«نسيت كلمة المرور؟»: a seeded student and an unknown username read the same, and only the student gets a request', async ({
+    page,
+  }) => {
+    // Server state, not layout: once, in the desktop project.
+    test.skip(test.info().project.name !== 'desktop', 'server behaviour: once, in the desktop project');
+    const db = serviceClient()!;
+    const id = await userIdOf(TEST_USERS.p1.email);
+    const requests = async () => {
+      const rows = await db.from('password_reset_requests').select('user_id, request_count').eq('user_id', id);
+      if (rows.error) throw rows.error;
+      return rows.data;
+    };
+    const close = async () => {
+      const closed = await db.from('password_reset_requests').delete().eq('user_id', id);
+      if (closed.error) throw closed.error;
+    };
+    await close();
+    try {
+      await page.goto('/login');
+      await page.getByRole('button', { name: 'نسيت كلمة المرور؟' }).click();
+      const panel = forgotPanel(page);
+      const field = panel.getByLabel('اسم المستخدم', { exact: true });
+      // Typed as a phone would: a capital and spaces.
+      await field.fill(` ${TEST_USERS.p1.username.toUpperCase()} `);
+      await panel.getByRole('button', { name: 'أرسل الطلب إلى مشرفي' }).click();
+      await expect(panel.getByRole('status')).toHaveText(FORGOT_SENT);
+      await expect(panel.getByRole('alert')).toHaveCount(0);
+      expect(await requests()).toEqual([{ user_id: id, request_count: 1 }]);
+
+      await field.fill('e2e.nobody.here');
+      await expect(panel.getByRole('status')).toHaveText('');
+      await panel.getByRole('button', { name: 'أرسل الطلب إلى مشرفي' }).click();
+      await expect(panel.getByRole('status')).toHaveText(FORGOT_SENT);
+      await expect(panel.getByRole('alert')).toHaveCount(0);
+      // Asked again within ten minutes: still the one request, counted once.
+      await field.fill(TEST_USERS.p1.username);
+      await panel.getByRole('button', { name: 'أرسل الطلب إلى مشرفي' }).click();
+      await expect(panel.getByRole('status')).toHaveText(FORGOT_SENT);
+      expect(await requests()).toEqual([{ user_id: id, request_count: 1 }]);
+    } finally {
+      // The overview of the specs after this one must not show p1 in «طلاب لا يستطيعون الدخول».
+      await close();
+    }
   });
 
   test('a username typed with capitals, spaces and Arabic-Indic digits, and a pasted password, sign in', async ({ page }) => {
