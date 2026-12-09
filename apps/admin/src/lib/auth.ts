@@ -34,32 +34,36 @@ export function classifyAuthError(error: AuthFailure): AuthErrorCode {
 }
 
 /**
- * The password grant for a typed password, at sign-in and for the current password on /account. It sends the password
- * normalized (invisible formatting characters dropped, trimmed, Arabic-Indic digits as ASCII). Each retry below follows
- * a refusal as INVALID only (a 429 or a network failure is returned as it is):
- * 1. A generated password (fdvg-bp4j) typed without its hyphen, with a space or a dash in its place, or with a capital
- *    (generatedPasswordForm) is tried once in its generated form, when that differs from what was sent.
- * 2. A password saved with Arabic digits (or a pasted invisible character) before passwords were normalized only
- *    matches as typed: when normalizing changed more than the trim, it is tried once more, trimmed only.
- * Otherwise there is one request. Accepted cost: a wrong password can count up to 3 times toward the 10-attempt lock.
+ * The password grant for a typed password, at sign-in and for the current password on /account. Each form below is
+ * sent at most once, in this order, the next one only after a refusal as INVALID (a 429 or a network failure is
+ * returned as it is):
+ * 1. The generated form (generatedPasswordForm), when the typed text reads as a generated password (fdvg-bp4j) written
+ *    another way: without its hyphen, with a space or a dash in its place, or with a capital. First, so a right
+ *    password typed that way signs in without a counted failure.
+ * 2. The password normalized (invisible formatting characters dropped, trimmed, Arabic-Indic digits as ASCII).
+ * 3. A password saved with Arabic digits (or a pasted invisible character) before passwords were normalized only
+ *    matches as typed: when normalizing changed more than the trim, it is tried trimmed only.
+ * Accepted cost: a wrong password can count up to 3 times toward the 10-attempt lock (spec §17.2 #12).
  */
 export async function passwordGrant(
   auth: Pick<SupabaseClient['auth'], 'signInWithPassword'>,
   email: string,
   typed: string,
 ): ReturnType<SupabaseClient['auth']['signInWithPassword']> {
-  const password = normalizePassword(typed);
-  let result = await auth.signInWithPassword({ email, password });
-  const refused = () => !!result.error && classifyAuthError(result.error) === 'INVALID';
-  const generated = generatedPasswordForm(typed);
-  if (refused() && generated !== null && generated !== password) {
-    result = await auth.signInWithPassword({ email, password: generated });
-  }
-  const asTyped = typed.trim();
-  if (refused() && asTyped !== password) {
-    result = await auth.signInWithPassword({ email, password: asTyped });
+  const forms = passwordForms(typed);
+  let result = await auth.signInWithPassword({ email, password: forms[0]! });
+  for (const password of forms.slice(1)) {
+    if (!result.error || classifyAuthError(result.error) !== 'INVALID') break;
+    result = await auth.signInWithPassword({ email, password });
   }
   return result;
+}
+
+/** The forms of a typed password to try, in order and each once (see passwordGrant). */
+function passwordForms(typed: string): string[] {
+  const generated = generatedPasswordForm(typed);
+  const forms = [normalizePassword(typed), typed.trim()];
+  return [...new Set(generated === null ? forms : [generated, ...forms])];
 }
 
 // Typed so a new AuthErrorCode without a message fails to compile.

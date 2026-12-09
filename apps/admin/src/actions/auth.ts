@@ -22,9 +22,9 @@ const field = (form: FormData, name: string) => String(form.get(name) ?? '');
 /**
  * Username + password sign-in through GoTrue's password grant. The typed username is normalized and mapped to its
  * internal address; the password is normalized (trimmed — a paste from a chat adds whitespace — with Arabic-Indic
- * digits as ASCII); a generated one typed without its hyphen is tried once more in its generated form, and one saved
- * with Arabic digits before that once more as typed (passwordGrant). Nothing is sent for a username that cannot exist
- * or an empty password. Then the user goes where they were headed.
+ * digits as ASCII); a generated one typed without its hyphen is sent in its generated form first, then as typed, and
+ * one saved with Arabic digits before that once more as typed (passwordGrant). Nothing is sent for a username that
+ * cannot exist or an empty password. Then the user goes where they were headed.
  */
 export async function signIn(_previous: AuthResult | null, form: FormData): Promise<AuthResult> {
   const username = normalizeUsername(field(form, 'username'));

@@ -17,12 +17,15 @@ type Failure = { name?: string; status?: number };
  * from a chat adds whitespace — with Arabic-Indic digits as ASCII). Every 4xx but 429 reads as a wrong password: a hook
  * rejection for a locked account must look the same, whatever status GoTrue gives it.
  *
- * Each retry below follows a refusal as INVALID only (a 429 or a network failure is returned as it is):
- * 1. A generated password (fdvg-bp4j) typed without its hyphen, with a space or a dash in its place, or with a capital
- *    (generatedPasswordForm) is tried once in its generated form, when that differs from what was sent.
- * 2. A password saved with Arabic digits (or a pasted invisible character) before passwords were normalized only
- *    matches as typed: when normalizing changed more than the trim, it is tried once more, trimmed only.
- * Accepted cost: a wrong password can count up to 3 times toward the 10-attempt lock.
+ * Each form below is sent at most once, in this order, the next one only after a refusal as INVALID (a 429 or a
+ * network failure is returned as it is):
+ * 1. The generated form (generatedPasswordForm), when the typed text reads as a generated password (fdvg-bp4j) written
+ *    another way: without its hyphen, with a space or a dash in its place, or with a capital. First, so a right
+ *    password typed that way signs in without a counted failure.
+ * 2. The password normalized.
+ * 3. A password saved with Arabic digits (or a pasted invisible character) before passwords were normalized only
+ *    matches as typed: when normalizing changed more than the trim, it is tried trimmed only.
+ * Accepted cost: a wrong password can count up to 3 times toward the 10-attempt lock (spec §17.2 #12).
  */
 export async function signIn(
   client: Pick<SupabaseClient['auth'], 'signInWithPassword'>,
@@ -32,17 +35,14 @@ export async function signIn(
   const name = normalizeUsername(username);
   const secret = normalizePassword(password);
   if (!isValidUsername(name) || secret === '') return { ok: false, error: 'INVALID' };
-  const asTyped = password.trim();
+  const generated = generatedPasswordForm(password);
+  const forms = [...new Set([...(generated === null ? [] : [generated]), secret, password.trim()])];
   try {
     const email = usernameToEmail(name);
-    let { error } = await client.signInWithPassword({ email, password: secret });
-    const refused = () => !!error && classifyAuthError(error as Failure) === 'INVALID';
-    const generated = generatedPasswordForm(password);
-    if (refused() && generated !== null && generated !== secret) {
-      ({ error } = await client.signInWithPassword({ email, password: generated }));
-    }
-    if (refused() && asTyped !== secret) {
-      ({ error } = await client.signInWithPassword({ email, password: asTyped }));
+    let { error } = await client.signInWithPassword({ email, password: forms[0]! });
+    for (const next of forms.slice(1)) {
+      if (!error || classifyAuthError(error as Failure) !== 'INVALID') break;
+      ({ error } = await client.signInWithPassword({ email, password: next }));
     }
     if (!error) return { ok: true };
     return { ok: false, error: classifyAuthError(error as Failure) };

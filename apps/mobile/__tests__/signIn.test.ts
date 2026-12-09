@@ -122,11 +122,11 @@ describe('signIn', () => {
   describe('a generated password typed another way', () => {
     const sent = (calls: Array<[{ password: string }]>) => calls.map(([args]) => args.password);
 
-    it('when the password as sent is refused, tries its generated form once; that success is ok', async () => {
-      const { client, signInWithPassword } = sequence(failure(400), { data: {}, error: null });
+    it('sends it in its generated form first: a right password typed another way costs no failure', async () => {
+      const { client, signInWithPassword } = sequence({ data: {}, error: null });
       await expect(signIn(client, 'anas.t', 'FDVG BP4J')).resolves.toEqual({ ok: true });
-      expect(sent(signInWithPassword.mock.calls)).toEqual(['FDVG BP4J', 'fdvg-bp4j']);
-      expect(signInWithPassword.mock.calls[1]![0]).toEqual({ email: 'anas.t@users.awrad.local', password: 'fdvg-bp4j' });
+      expect(sent(signInWithPassword.mock.calls)).toEqual(['fdvg-bp4j']);
+      expect(signInWithPassword.mock.calls[0]![0]).toEqual({ email: 'anas.t@users.awrad.local', password: 'fdvg-bp4j' });
     });
 
     it.each([
@@ -135,10 +135,16 @@ describe('signIn', () => {
       ['fdvg–bp4j', 'fdvg-bp4j'],
       ['fdvgـbp4j', 'fdvg-bp4j'],
       ['rk47 mz29 qe83', 'rk47-mz29-qe83'],
-    ])('%j is tried as %j after the refusal', async (typed, generated) => {
-      const { client, signInWithPassword } = sequence(failure(400), { data: {}, error: null });
+    ])('%j is sent as %j, and only that', async (typed, generated) => {
+      const { client, signInWithPassword } = sequence({ data: {}, error: null });
       await expect(signIn(client, 'anas.t', typed)).resolves.toEqual({ ok: true });
-      expect(sent(signInWithPassword.mock.calls)).toEqual([typed, generated]);
+      expect(sent(signInWithPassword.mock.calls)).toEqual([generated]);
+    });
+
+    it('when the generated form is refused, the password as typed (normalized) follows: a chosen one that looks generated', async () => {
+      const { client, signInWithPassword } = sequence(failure(400), { data: {}, error: null });
+      await expect(signIn(client, 'anas.t', 'Rk47mz29')).resolves.toEqual({ ok: true });
+      expect(sent(signInWithPassword.mock.calls)).toEqual(['rk47-mz29', 'Rk47mz29']);
     });
 
     it('a wrong password in the generated form gets exactly one request', async () => {
@@ -150,7 +156,7 @@ describe('signIn', () => {
     it('a wrong password typed another way is INVALID after two requests; one that cannot be generated gets one', async () => {
       const typedOtherWay = sequence(failure(400));
       await expect(signIn(typedOtherWay.client, 'anas.t', 'fdvgbp4j')).resolves.toEqual({ ok: false, error: 'INVALID' });
-      expect(sent(typedOtherWay.signInWithPassword.mock.calls)).toEqual(['fdvgbp4j', 'fdvg-bp4j']);
+      expect(sent(typedOtherWay.signInWithPassword.mock.calls)).toEqual(['fdvg-bp4j', 'fdvgbp4j']);
       const notGenerated = sequence(failure(400));
       await expect(signIn(notGenerated.client, 'anas.t', 'fdvlbp4j')).resolves.toEqual({ ok: false, error: 'INVALID' });
       expect(sent(notGenerated.signInWithPassword.mock.calls)).toEqual(['fdvlbp4j']);
@@ -159,16 +165,16 @@ describe('signIn', () => {
     it('the as-typed retry still follows: at most three requests, each password once', async () => {
       const { client, signInWithPassword } = sequence(failure(400));
       await expect(signIn(client, 'anas.t', 'FDVG BP٤J')).resolves.toEqual({ ok: false, error: 'INVALID' });
-      expect(sent(signInWithPassword.mock.calls)).toEqual(['FDVG BP4J', 'fdvg-bp4j', 'FDVG BP٤J']);
+      expect(sent(signInWithPassword.mock.calls)).toEqual(['fdvg-bp4j', 'FDVG BP4J', 'FDVG BP٤J']);
     });
 
-    it('a 429 on the generated form is RATE_LIMITED, with no further request', async () => {
+    it('a 429 on the second request is RATE_LIMITED, with no further request', async () => {
       const { client, signInWithPassword } = sequence(failure(400), failure(429));
       await expect(signIn(client, 'anas.t', 'FDVG BP٤J')).resolves.toEqual({ ok: false, error: 'RATE_LIMITED' });
-      expect(sent(signInWithPassword.mock.calls)).toEqual(['FDVG BP4J', 'fdvg-bp4j']);
+      expect(sent(signInWithPassword.mock.calls)).toEqual(['fdvg-bp4j', 'FDVG BP4J']);
     });
 
-    it('a 429 or a network failure on the first request is never retried in the generated form', async () => {
+    it('a 429 or a network failure on the first request is never retried', async () => {
       const limited = sequence(failure(429));
       await expect(signIn(limited.client, 'anas.t', 'fdvgbp4j')).resolves.toEqual({ ok: false, error: 'RATE_LIMITED' });
       expect(limited.signInWithPassword).toHaveBeenCalledTimes(1);

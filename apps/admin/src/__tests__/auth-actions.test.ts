@@ -142,15 +142,15 @@ describe('signIn', () => {
   describe('a generated password typed another way', () => {
     const sent = () => auth.signInWithPassword.mock.calls.map(([args]) => (args as { password: string }).password);
 
-    it('when the password as sent is refused, tries its generated form once; that success signs in', async () => {
-      auth.signInWithPassword.mockResolvedValueOnce(refused(400)).mockResolvedValueOnce(granted);
+    it('sends a generated password typed another way in its generated form first: a right one costs no failure', async () => {
+      auth.signInWithPassword.mockResolvedValue(granted);
       fetchProfile.mockResolvedValue({ role: 'student', isActive: true, isTracked: true });
       await expect(signIn(null, form({ username: 'anas.t', password: 'FDVG BP4J' }))).resolves.toEqual({
         ok: true,
         to: '/app/today',
       });
-      expect(sent()).toEqual(['FDVG BP4J', 'fdvg-bp4j']);
-      expect(auth.signInWithPassword).toHaveBeenLastCalledWith({ email: 'anas.t@users.awrad.local', password: 'fdvg-bp4j' });
+      expect(sent()).toEqual(['fdvg-bp4j']);
+      expect(auth.signInWithPassword).toHaveBeenCalledWith({ email: 'anas.t@users.awrad.local', password: 'fdvg-bp4j' });
     });
 
     it.each([
@@ -158,11 +158,21 @@ describe('signIn', () => {
       ['Fdvg-bp4j', 'fdvg-bp4j'],
       ['fdvg–bp4j', 'fdvg-bp4j'],
       ['rk47 mz29 qe83', 'rk47-mz29-qe83'],
-    ])('%j is tried as %j after the refusal', async (typed, generated) => {
-      auth.signInWithPassword.mockResolvedValueOnce(refused(400)).mockResolvedValueOnce(granted);
+    ])('%j is sent as %j, and only that', async (typed, generated) => {
+      auth.signInWithPassword.mockResolvedValue(granted);
       fetchProfile.mockResolvedValue({ role: 'admin', isActive: true });
       await expect(signIn(null, form({ username: 'admin', password: typed }))).rejects.toThrow(/^REDIRECT \/$/);
-      expect(sent()).toEqual([typed, generated]);
+      expect(sent()).toEqual([generated]);
+    });
+
+    it('when the generated form is refused, the password as typed (normalized) follows: a chosen one that looks generated', async () => {
+      auth.signInWithPassword.mockResolvedValueOnce(refused(400)).mockResolvedValueOnce(granted);
+      fetchProfile.mockResolvedValue({ role: 'student', isActive: true, isTracked: true });
+      await expect(signIn(null, form({ username: 'anas.t', password: 'Rk47mz29' }))).resolves.toEqual({
+        ok: true,
+        to: '/app/today',
+      });
+      expect(sent()).toEqual(['rk47-mz29', 'Rk47mz29']);
     });
 
     it('a wrong password in the generated form gets exactly one request', async () => {
@@ -177,7 +187,7 @@ describe('signIn', () => {
     it('a wrong password typed another way is INVALID after two requests; one that cannot be generated gets one', async () => {
       auth.signInWithPassword.mockResolvedValue(refused(400));
       expect(await signIn(null, form({ username: 'anas.t', password: 'fdvgbp4j' }))).toEqual({ ok: false, code: 'INVALID' });
-      expect(sent()).toEqual(['fdvgbp4j', 'fdvg-bp4j']);
+      expect(sent()).toEqual(['fdvg-bp4j', 'fdvgbp4j']);
       auth.signInWithPassword.mockClear();
       expect(await signIn(null, form({ username: 'anas.t', password: 'fdvlbp4j' }))).toEqual({ ok: false, code: 'INVALID' });
       expect(sent()).toEqual(['fdvlbp4j']);
@@ -186,19 +196,19 @@ describe('signIn', () => {
     it('the as-typed retry still follows: at most three requests, each password once', async () => {
       auth.signInWithPassword.mockResolvedValue(refused(400));
       expect(await signIn(null, form({ username: 'anas.t', password: 'FDVG BP٤J' }))).toEqual({ ok: false, code: 'INVALID' });
-      expect(sent()).toEqual(['FDVG BP4J', 'fdvg-bp4j', 'FDVG BP٤J']);
+      expect(sent()).toEqual(['fdvg-bp4j', 'FDVG BP4J', 'FDVG BP٤J']);
     });
 
-    it('a 429 on the generated form is RATE_LIMITED, with no further request', async () => {
+    it('a 429 on the second request is RATE_LIMITED, with no further request', async () => {
       auth.signInWithPassword.mockResolvedValueOnce(refused(400)).mockResolvedValueOnce(refused(429));
       expect(await signIn(null, form({ username: 'anas.t', password: 'FDVG BP٤J' }))).toEqual({
         ok: false,
         code: 'RATE_LIMITED',
       });
-      expect(sent()).toEqual(['FDVG BP4J', 'fdvg-bp4j']);
+      expect(sent()).toEqual(['fdvg-bp4j', 'FDVG BP4J']);
     });
 
-    it('a 429 or a network failure on the first request is never retried in the generated form', async () => {
+    it('a 429 or a network failure on the first request is never retried', async () => {
       auth.signInWithPassword.mockResolvedValue(refused(429));
       expect(await signIn(null, form({ username: 'anas.t', password: 'fdvgbp4j' }))).toEqual({
         ok: false,
@@ -206,7 +216,7 @@ describe('signIn', () => {
       });
       auth.signInWithPassword.mockResolvedValue(refused(0, 'AuthRetryableFetchError'));
       expect(await signIn(null, form({ username: 'anas.t', password: 'fdvgbp4j' }))).toEqual({ ok: false, code: 'NETWORK' });
-      expect(sent()).toEqual(['fdvgbp4j', 'fdvgbp4j']);
+      expect(sent()).toEqual(['fdvg-bp4j', 'fdvg-bp4j']);
     });
   });
 
