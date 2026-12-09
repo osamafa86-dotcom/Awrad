@@ -453,6 +453,9 @@ async function rpc(fn: string, args: Record<string, unknown> = {}): Promise<Resu
       return ok(studentSummary(args));
     case 'get_calendar':
       return ok(calendar(args));
+    case 'request_password_reset':
+      // The login screen's «نسيت كلمة المرور؟»: the database answers nothing, whatever the username.
+      return ok(null);
     case 'request_account_deletion': {
       const id = `del-${fakeDb.deletionRequests.length + 1}`;
       fakeDb.deletionRequests.push({ id, user_id: fakeDb.session?.user.id ?? '', handled_at: null });

@@ -98,7 +98,24 @@ export const ar = {
     show: 'إظهار',
     signIn: 'تسجيل الدخول',
     signingIn: 'جارٍ الدخول…',
-    forgot: 'نسيت كلمة المرور؟ تواصل مع مشرفك',
+    /**
+     * «نسيت كلمة المرور؟» under the form: a quiet button that opens a small section, where the username goes to the
+     * account's supervisor (request_password_reset). The answer reads the same whether or not the username exists. The
+     * same copy as the dashboard's login page.
+     */
+    forgot: {
+      button: 'نسيت كلمة المرور؟',
+      explain: 'اكتب اسم المستخدم، فيصل طلبك إلى مشرفك ليعطيك كلمة مرور جديدة.',
+      usernameLabel: 'اسم المستخدم',
+      submit: 'أرسل الطلب إلى مشرفي',
+      sending: 'جارٍ الإرسال…',
+      sent: 'وصل طلبك إلى مشرفك، وسيرسل لك كلمة مرور جديدة. إن تأخّر فتواصل معه مباشرة.',
+      errors: {
+        INVALID: 'اسم المستخدم غير صحيح. اكتبه كما أعطاك إياه مشرفك.',
+        NETWORK: 'تعذّر الاتصال. تحقّق من اتصالك وحاول مرة أخرى.',
+        FAILED: 'تعذّر إرسال الطلب. حاول مرة أخرى بعد قليل.',
+      },
+    },
     errors: {
       INVALID: 'اسم المستخدم أو كلمة المرور غير صحيحة. إن تكرّر ذلك فتواصل مع مشرفك.',
       RATE_LIMITED: rateLimited,

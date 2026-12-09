@@ -7,8 +7,12 @@ import { SessionGate } from '../src/components/SessionGate';
 import { ar } from '../src/messages/ar';
 
 const mockSignInWithPassword = jest.fn();
+const mockRpc = jest.fn();
 jest.mock('../src/lib/supabase', () => ({
-  supabase: { auth: { signInWithPassword: (...a: unknown[]) => mockSignInWithPassword(...a) } },
+  supabase: {
+    auth: { signInWithPassword: (...a: unknown[]) => mockSignInWithPassword(...a) },
+    rpc: (...a: unknown[]) => mockRpc(...a),
+  },
 }));
 const mockPush = jest.fn();
 const mockReplace = jest.fn();
@@ -143,9 +147,75 @@ describe('login screen', () => {
     await act(async () => resolve({ data: {}, error: null }));
   });
 
-  it('shows the contact-the-supervisor footer', async () => {
+});
+
+const SENT = 'وصل طلبك إلى مشرفك، وسيرسل لك كلمة مرور جديدة. إن تأخّر فتواصل معه مباشرة.';
+
+describe('login screen — «نسيت كلمة المرور؟»', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  const toggle = () => screen.getByRole('button', { name: 'نسيت كلمة المرور؟' });
+  const panel = () => within(screen.getByTestId('forgot-panel'));
+  const send = () => fireEvent.press(panel().getByRole('button', { name: 'أرسل الطلب إلى مشرفي' }));
+
+  it('the footer button opens a small section: a short explanation, a username field like the login one, and the request button', async () => {
     await render(<Login />);
-    expect(screen.getByText(ar.auth.forgot)).toBeTruthy();
+    expect(toggle().props.accessibilityState).toMatchObject({ expanded: false });
+    expect(screen.queryByTestId('forgot-panel')).toBeNull();
+    // The old footer only said to contact the supervisor.
+    expect(screen.queryByText('نسيت كلمة المرور؟ تواصل مع مشرفك')).toBeNull();
+    await fireEvent.press(toggle());
+    expect(toggle().props.accessibilityState).toMatchObject({ expanded: true });
+    expect(panel().getByText('اكتب اسم المستخدم، فيصل طلبك إلى مشرفك ليعطيك كلمة مرور جديدة.')).toBeTruthy();
+    const field = panel().getByLabelText('اسم المستخدم');
+    expect(field.props.autoCapitalize).toBe('none');
+    expect(field.props.autoCorrect).toBe(false);
+    expect(field.props.autoComplete).toBe('username');
+    expect(JSON.stringify(field.props.style)).toContain('"writingDirection":"ltr"');
+    expect(panel().getByRole('button', { name: 'أرسل الطلب إلى مشرفي' })).toBeTruthy();
+    await fireEvent.press(toggle());
+    expect(screen.queryByTestId('forgot-panel')).toBeNull();
+  });
+
+  it('starts from the username typed in the login form', async () => {
+    await render(<Login />);
+    await fireEvent.changeText(screen.getByLabelText(ar.auth.usernameLabel), 'anas.t');
+    await fireEvent.press(toggle());
+    expect(panel().getByLabelText('اسم المستخدم').props.value).toBe('anas.t');
+  });
+
+  it('sends the normalized username and shows the same status, word for word, for any username', async () => {
+    mockRpc.mockResolvedValue({ data: null, error: null, status: 204 });
+    await render(<Login />);
+    await fireEvent.press(toggle());
+    await fireEvent.changeText(panel().getByLabelText('اسم المستخدم'), '  Anas.T ');
+    await send();
+    expect(await panel().findByText(SENT)).toBeTruthy();
+    expect(mockRpc).toHaveBeenCalledWith('request_password_reset', { p_username: 'anas.t' });
+    await fireEvent.changeText(panel().getByLabelText('اسم المستخدم'), 'no.such.user');
+    expect(panel().queryByText(SENT)).toBeNull();
+    await send();
+    expect(await panel().findByText(SENT)).toBeTruthy();
+    expect(mockSignInWithPassword).not.toHaveBeenCalled();
+  });
+
+  it('a username that cannot exist shows the INVALID copy without a request', async () => {
+    await render(<Login />);
+    await fireEvent.press(toggle());
+    await fireEvent.changeText(panel().getByLabelText('اسم المستخدم'), 'أنس');
+    await send();
+    expect(await panel().findByText('اسم المستخدم غير صحيح. اكتبه كما أعطاك إياه مشرفك.')).toBeTruthy();
+    expect(mockRpc).not.toHaveBeenCalled();
+    expect(panel().queryByText(SENT)).toBeNull();
+  });
+
+  it('shows the network failure', async () => {
+    mockRpc.mockResolvedValue({ data: null, error: { message: 'TypeError: Failed to fetch', code: '' }, status: 0 });
+    await render(<Login />);
+    await fireEvent.press(toggle());
+    await fireEvent.changeText(panel().getByLabelText('اسم المستخدم'), 'anas.t');
+    await send();
+    expect(await panel().findByText(ar.auth.forgot.errors.NETWORK)).toBeTruthy();
   });
 });
 

@@ -19,6 +19,8 @@ export interface ButtonProps {
   role?: 'button' | 'link';
   /** A toggle button's state (e.g. a password shown): aria-pressed on web, checked on iOS and Android. */
   pressed?: boolean;
+  /** A button that shows and hides a section: whether it is open (aria-expanded). */
+  expanded?: boolean;
   testID?: string;
 }
 
@@ -45,6 +47,7 @@ export function Button({
   accessibilityLabel,
   role = 'button',
   pressed,
+  expanded,
   testID,
 }: ButtonProps) {
   const { colors, radius, space, type } = useTheme();
@@ -92,6 +95,7 @@ export function Button({
       accessibilityLabel={accessibilityLabel ?? label}
       aria-disabled={inactive}
       aria-busy={loading}
+      aria-expanded={expanded}
       {...toggleState(pressed)}
       disabled={inactive}
       onPress={onPress}

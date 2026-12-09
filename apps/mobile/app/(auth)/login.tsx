@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 
 import { AuthScreen } from '../../src/components/AuthScreen';
 import { Button } from '../../src/components/Button';
+import { ForgotPassword } from '../../src/components/ForgotPassword';
 import { TextField } from '../../src/components/TextField';
 import { setDocumentTitle } from '../../src/lib/documentTitle';
 import { signIn } from '../../src/lib/signIn';
@@ -33,7 +34,7 @@ function ToDashboardLogin() {
 }
 
 function LoginForm() {
-  const { colors, space, type } = useTheme();
+  const { space } = useTheme();
   useEffect(() => setDocumentTitle(ar.auth.loginTitle), []);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -62,7 +63,7 @@ function LoginForm() {
     <AuthScreen
       title={ar.auth.loginTitle}
       subtitle={ar.auth.loginSubtitle}
-      footer={<Text style={[type.bodySm, { color: colors.textSecondary }]}>{ar.auth.forgot}</Text>}
+      footer={<ForgotPassword typedUsername={username} />}
     >
       <TextField
         label={ar.auth.usernameLabel}
