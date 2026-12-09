@@ -94,7 +94,8 @@ function ForgotPanel({ id, labelledBy, initialUsername }: { id: string; labelled
       <Button type="submit" variant="secondary" size="md" disabled={pending} aria-busy={pending}>
         {pending ? t.sending : t.submit}
       </Button>
-      <p role="status" className="t-body-sm text-status-done empty:hidden">
+      {/* Always in the accessibility tree (empty, it is only taken out of the layout), so the text is announced. */}
+      <p role="status" className="t-body-sm text-status-done empty:sr-only">
         {sent ? t.sent : null}
       </p>
     </form>
