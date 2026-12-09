@@ -77,6 +77,8 @@ export interface ManageDeps {
   revokeSessions(id: string): Promise<void>;
   /** Lifts a lock and resets the failure count (deletes the login_failures row). */
   clearLoginFailures(id: string): Promise<void>;
+  /** Closes the account's open «نسيت كلمة المرور» request (deletes the password_reset_requests row). */
+  resolveResetRequests(id: string): Promise<void>;
   /** Writes an audit_log row. */
   audit(entry: AuditEntry): Promise<void>;
   generatePassword(kind: AccountKind): string;
@@ -275,6 +277,8 @@ async function resetPassword(
   // A leaked password stops working only if its sessions end too: a failure here is a 500 to retry, not a 200.
   await deps.revokeSessions(target.id);
   await deps.clearLoginFailures(target.id);
+  // the request is answered: the dashboard's «طلاب لا يستطيعون الدخول» drops the row
+  await deps.resolveResetRequests(target.id);
   await deps
     .audit({ actorId: caller.id, action: 'user.password_reset', targetId: target.id })
     .catch(() => undefined);

@@ -147,7 +147,9 @@ describe('0028 request_password_reset: anyone may ask, nobody learns whether the
   });
 
   test('a signed-in caller may ask too (a phone with a stale session on the login page)', async () => {
-    await (await as('p2@test')).query('select request_password_reset($1)', [await usernameOf(fx.p1)]);
+    await (
+      await as('p2@test')
+    ).query('select request_password_reset($1)', [await usernameOf(fx.p1)]);
     expect(await allRequests()).toEqual([fx.p1]);
   });
 
@@ -234,9 +236,9 @@ describe('0028 password_reset_requests: staff read it, nobody writes it directly
 
   test('anon has no privilege on the table at all', async () => {
     await seedRows();
-    expect(
-      (await failure(asRole('anon', 'select * from password_reset_requests'))).code,
-    ).toBe('42501');
+    expect((await failure(asRole('anon', 'select * from password_reset_requests'))).code).toBe(
+      '42501',
+    );
   });
 
   test('no API user inserts, updates or deletes rows: not the student, not a supervisor, not the admin', async () => {
@@ -262,9 +264,7 @@ describe('0028 password_reset_requests: staff read it, nobody writes it directly
 
   test('the service role (manage-user) closes a request on a password reset', async () => {
     await seedRows();
-    await asRole('service_role', 'delete from password_reset_requests where user_id = $1', [
-      fx.p2,
-    ]);
+    await asRole('service_role', 'delete from password_reset_requests where user_id = $1', [fx.p2]);
     expect(await allRequests()).toEqual([fx.p1]);
   });
 
@@ -333,7 +333,12 @@ describe('0028 login_trouble: who cannot sign in, for the staff who can see them
     });
     expect(p1Row!.requested_at).toBeInstanceOf(Date);
     expect(p2Row).toMatchObject({ group_id: fx.g2, request_count: 1, failures: 0 });
-    expect(p3Row).toMatchObject({ requested_at: null, request_count: null, failures: 3, locked_until: null });
+    expect(p3Row).toMatchObject({
+      requested_at: null,
+      request_count: null,
+      failures: 3,
+      locked_until: null,
+    });
     expect(p4Row).toMatchObject({ requested_at: null, failures: 0 });
     expect(p4Row!.locked_until!.getTime()).toBeGreaterThan(Date.now());
   });
@@ -410,7 +415,8 @@ describe('0028 the sign-in hook closes a request', () => {
   test('the hook is still not executable by an authenticated user or anon', async () => {
     const event = JSON.stringify({ user_id: fx.p1, valid: true });
     expect(
-      (await failure((await as('admin@test')).rpc('password_verification_attempt', { event }))).code,
+      (await failure((await as('admin@test')).rpc('password_verification_attempt', { event })))
+        .code,
     ).toBe('42501');
     expect(
       (await failure(asRole('anon', 'select password_verification_attempt($1::jsonb)', [event])))

@@ -122,6 +122,10 @@ function deps(req: Request): ManageDeps {
       const { error } = await admin.from('login_failures').delete().eq('user_id', id);
       check('login_failures delete', error);
     },
+    resolveResetRequests: async (id) => {
+      const { error } = await admin.from('password_reset_requests').delete().eq('user_id', id);
+      check('password_reset_requests delete', error);
+    },
     audit: async ({ actorId, action, targetId, diff }) => {
       // the shape of the trigger-written rows (0017): target {table, id}
       const { error } = await admin.from('audit_log').insert({

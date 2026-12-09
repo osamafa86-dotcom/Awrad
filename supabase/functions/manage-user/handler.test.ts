@@ -69,6 +69,7 @@ function fakeDeps() {
     setProfileUsername: vi.fn<ManageDeps['setProfileUsername']>().mockResolvedValue(true),
     revokeSessions: vi.fn<ManageDeps['revokeSessions']>().mockResolvedValue(undefined),
     clearLoginFailures: vi.fn<ManageDeps['clearLoginFailures']>().mockResolvedValue(undefined),
+    resolveResetRequests: vi.fn<ManageDeps['resolveResetRequests']>().mockResolvedValue(undefined),
     audit: vi.fn<ManageDeps['audit']>().mockResolvedValue(undefined),
     generatePassword: vi
       .fn<ManageDeps['generatePassword']>()
@@ -91,6 +92,7 @@ function expectNoWrites() {
   expect(deps.setProfileUsername).not.toHaveBeenCalled();
   expect(deps.revokeSessions).not.toHaveBeenCalled();
   expect(deps.clearLoginFailures).not.toHaveBeenCalled();
+  expect(deps.resolveResetRequests).not.toHaveBeenCalled();
   expect(deps.audit).not.toHaveBeenCalled();
 }
 
@@ -355,7 +357,7 @@ describe('handleManage — create', () => {
 });
 
 describe('handleManage — reset_password', () => {
-  it('sets the new password and the internal address, then ends the sessions, then clears the lock', async () => {
+  it('sets the new password and the internal address, then ends the sessions, clears the lock, and closes the request', async () => {
     deps.caller.mockResolvedValue(supervisor);
     expect(await handleManage(resetBody(STU_G1), deps)).toEqual({
       status: 200,
@@ -373,8 +375,12 @@ describe('handleManage — reset_password', () => {
     const update = deps.updateAuthUser.mock.invocationCallOrder[0]!;
     const revoke = deps.revokeSessions.mock.invocationCallOrder[0]!;
     const clear = deps.clearLoginFailures.mock.invocationCallOrder[0]!;
+    expect(deps.resolveResetRequests).toHaveBeenCalledTimes(1);
+    expect(deps.resolveResetRequests).toHaveBeenCalledWith(STU_G1);
+    const resolve = deps.resolveResetRequests.mock.invocationCallOrder[0]!;
     expect(update).toBeLessThan(revoke);
     expect(revoke).toBeLessThan(clear);
+    expect(clear).toBeLessThan(resolve);
   });
 
   it('moves a legacy address to the internal one for the stored username', async () => {
@@ -411,6 +417,7 @@ describe('handleManage — reset_password', () => {
     });
     expect(deps.revokeSessions).not.toHaveBeenCalled();
     expect(deps.clearLoginFailures).not.toHaveBeenCalled();
+    expect(deps.resolveResetRequests).not.toHaveBeenCalled();
     expect(deps.audit).not.toHaveBeenCalled();
   });
 
@@ -421,6 +428,16 @@ describe('handleManage — reset_password', () => {
       body: { code: 'FAILED' },
     });
     expect(deps.clearLoginFailures).not.toHaveBeenCalled();
+    expect(deps.resolveResetRequests).not.toHaveBeenCalled();
+  });
+
+  it('answers 500 FAILED, without the password, when the request cannot be closed (a retry closes it)', async () => {
+    deps.resolveResetRequests.mockRejectedValue(new Error('password_reset_requests delete failed'));
+    expect(await handleManage(resetBody(STU_G1), deps)).toEqual({
+      status: 500,
+      body: { code: 'FAILED' },
+    });
+    expect(deps.audit).not.toHaveBeenCalled();
   });
 
   it('still hands over the password when only the audit row fails', async () => {
