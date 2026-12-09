@@ -73,6 +73,26 @@ export function normalizePassword(input: string): string {
   return asciiDigits(dropInvisible(input).trim());
 }
 
+/**
+ * What may sit between the groups of a generated password as typed: whitespace, `-`, `_`, `.`, and the dashes a phone
+ * or the Arabic keyboard puts in its place (soft hyphen, tatweel ـ, the Unicode hyphens and dashes U+2010–U+2015, the
+ * minus sign, the two- and three-em dashes, the small and fullwidth hyphen-minus).
+ */
+const GROUP_SEPARATORS = /[\s\-_.­ـ‐-―−⸺⸻﹘﹣－]/g;
+
+/**
+ * A typed password in the form generatePassword makes (`fdvg-bp4j`, staff `rk47-mz29-qe83`), or null when it cannot
+ * be one. Students type it without the hyphen, with a space or a dash in its place, or with a capital first letter
+ * (the iOS keyboard): normalized (normalizePassword), lowercased, without separators, it must be exactly 8 or 12
+ * characters of PASSWORD_ALPHABET, and comes back in groups of 4 joined by `-`.
+ */
+export function generatedPasswordForm(typed: string): string | null {
+  const bare = normalizePassword(typed).toLowerCase().replace(GROUP_SEPARATORS, '');
+  if (bare.length !== 8 && bare.length !== 12) return null;
+  for (const c of bare) if (!PASSWORD_ALPHABET.includes(c)) return null;
+  return bare.replace(/(.{4})(?=.)/g, '$1-');
+}
+
 /** On an already-normalized value. */
 export function isValidUsername(username: string): boolean {
   return USERNAME_PATTERN.test(username);

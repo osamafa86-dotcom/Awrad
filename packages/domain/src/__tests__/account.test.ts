@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import {
   accountKind,
+  generatedPasswordForm,
   generatePassword,
   isValidUsername,
   normalizePassword,
@@ -48,6 +49,63 @@ describe('normalizePassword', () => {
     }
     // Neighbours of those ranges are kept: U+200A (hair space, inner), U+2070 (superscript zero).
     expect(normalizePassword('a\u200ab\u2070')).toBe('a\u200ab\u2070');
+  });
+});
+
+describe('generatedPasswordForm', () => {
+  test.each([
+    ['fdvgbp4j', 'fdvg-bp4j'],
+    ['fdvg-bp4j', 'fdvg-bp4j'],
+    ['FDVG BP4J', 'fdvg-bp4j'],
+    ['Fdvg-bp4j', 'fdvg-bp4j'],
+    [' fdvg-bp4j ', 'fdvg-bp4j'],
+    ['fdvg\u2013bp4j', 'fdvg-bp4j'], // en dash (a phone's smart punctuation)
+    ['fdvg\u2014bp4j', 'fdvg-bp4j'], // em dash
+    ['fdvg\u2010bp4j', 'fdvg-bp4j'], // Unicode hyphen
+    ['fdvg\u2212bp4j', 'fdvg-bp4j'], // minus sign
+    ['fdvg\u0640bp4j', 'fdvg-bp4j'], // Arabic tatweel, the dash on the Arabic keyboard
+    ['fdvg\uff0dbp4j', 'fdvg-bp4j'], // fullwidth hyphen-minus
+    ['fdvg_bp4j', 'fdvg-bp4j'],
+    ['fdvg.bp4j', 'fdvg-bp4j'],
+    ['fdvg - bp4j', 'fdvg-bp4j'],
+    ['fdvg\u00a0bp4j', 'fdvg-bp4j'], // no-break space
+    ['\u2066fdvg-bp4j\u2069', 'fdvg-bp4j'], // pasted with isolates
+    ['fdvg-bp٤j', 'fdvg-bp4j'], // an Arabic-Indic digit
+    ['rk47mz29qe83', 'rk47-mz29-qe83'], // staff: three groups
+    ['RK47 MZ29 QE83', 'rk47-mz29-qe83'],
+    ['rk47-mz29-qe83', 'rk47-mz29-qe83'],
+  ])('generatedPasswordForm(%j) = %j', (typed, expected) => {
+    expect(generatedPasswordForm(typed)).toBe(expected);
+  });
+
+  test.each([
+    ['fdvgbp4jk', 'nine characters'],
+    ['fdvgbp4', 'seven characters'],
+    ['rk47mz29qe8', 'eleven characters'],
+    ['rk47mz29qe834', 'thirteen characters'],
+    ['fdvlbp4j', 'an l (not in the alphabet)'],
+    ['fdv0bp4j', 'a 0 (not in the alphabet)'],
+    ['fdv1bp4j', 'a 1 (not in the alphabet)'],
+    ['fdvobp4j', 'an o (not in the alphabet)'],
+    ['fdvibp4j', 'an i (not in the alphabet)'],
+    ['fdvg/bp4j', 'another separator'],
+    ['fdvg-bp4!', 'a symbol'],
+    ['فدفغبب٤ج', 'Arabic letters'],
+    ['', 'nothing'],
+    ['   ', 'blanks'],
+  ])('%j is not a generated password (%s): null', (typed) => {
+    expect(generatedPasswordForm(typed)).toBeNull();
+  });
+
+  test('every generated password is its own generated form, typed any of the usual ways', () => {
+    for (const kind of ['student', 'staff'] as const) {
+      for (let i = 0; i < 50; i += 1) {
+        const password = generatePassword(kind);
+        expect(generatedPasswordForm(password)).toBe(password);
+        expect(generatedPasswordForm(password.replace(/-/g, ''))).toBe(password);
+        expect(generatedPasswordForm(password.replace(/-/g, ' ').toUpperCase())).toBe(password);
+      }
+    }
   });
 });
 
