@@ -431,13 +431,15 @@ describe('handleManage — reset_password', () => {
     expect(deps.resolveResetRequests).not.toHaveBeenCalled();
   });
 
-  it('answers 500 FAILED, without the password, when the request cannot be closed (a retry closes it)', async () => {
+  it('still hands over the password, and audits, when only closing the request fails', async () => {
     deps.resolveResetRequests.mockRejectedValue(new Error('password_reset_requests delete failed'));
     expect(await handleManage(resetBody(STU_G1), deps)).toEqual({
-      status: 500,
-      body: { code: 'FAILED' },
+      status: 200,
+      body: { username: 'anas.t', password: STUDENT_PASSWORD },
     });
-    expect(deps.audit).not.toHaveBeenCalled();
+    expect(deps.revokeSessions).toHaveBeenCalledWith(STU_G1);
+    expect(deps.clearLoginFailures).toHaveBeenCalledWith(STU_G1);
+    expect(deps.audit).toHaveBeenCalledWith(expect.objectContaining({ action: 'user.password_reset', targetId: STU_G1 }));
   });
 
   it('still hands over the password when only the audit row fails', async () => {

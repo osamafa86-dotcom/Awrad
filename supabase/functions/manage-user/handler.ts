@@ -277,8 +277,10 @@ async function resetPassword(
   // A leaked password stops working only if its sessions end too: a failure here is a 500 to retry, not a 200.
   await deps.revokeSessions(target.id);
   await deps.clearLoginFailures(target.id);
-  // the request is answered: the dashboard's «طلاب لا يستطيعون الدخول» drops the row
-  await deps.resolveResetRequests(target.id);
+  // The request is answered: the dashboard's «طلاب لا يستطيعون الدخول» drops the row. The password is already changed
+  // and the sessions ended, so a failure here (logged by the dependency) must not withhold the new password; the row
+  // goes at the student's next sign-in, or with another reset.
+  await deps.resolveResetRequests(target.id).catch(() => undefined);
   await deps
     .audit({ actorId: caller.id, action: 'user.password_reset', targetId: target.id })
     .catch(() => undefined);
