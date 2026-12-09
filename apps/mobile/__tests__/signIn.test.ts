@@ -116,4 +116,65 @@ describe('signIn', () => {
       expect(signInWithPassword).toHaveBeenCalledTimes(1);
     });
   });
+
+  // Generated passwords look like fdvg-bp4j; students type them without the hyphen, with a space or a dash in its
+  // place, or with a capital first letter (the iOS keyboard).
+  describe('a generated password typed another way', () => {
+    const sent = (calls: Array<[{ password: string }]>) => calls.map(([args]) => args.password);
+
+    it('when the password as sent is refused, tries its generated form once; that success is ok', async () => {
+      const { client, signInWithPassword } = sequence(failure(400), { data: {}, error: null });
+      await expect(signIn(client, 'anas.t', 'FDVG BP4J')).resolves.toEqual({ ok: true });
+      expect(sent(signInWithPassword.mock.calls)).toEqual(['FDVG BP4J', 'fdvg-bp4j']);
+      expect(signInWithPassword.mock.calls[1]![0]).toEqual({ email: 'anas.t@users.awrad.local', password: 'fdvg-bp4j' });
+    });
+
+    it.each([
+      ['fdvgbp4j', 'fdvg-bp4j'],
+      ['Fdvg-bp4j', 'fdvg-bp4j'],
+      ['fdvg–bp4j', 'fdvg-bp4j'],
+      ['fdvgـbp4j', 'fdvg-bp4j'],
+      ['rk47 mz29 qe83', 'rk47-mz29-qe83'],
+    ])('%j is tried as %j after the refusal', async (typed, generated) => {
+      const { client, signInWithPassword } = sequence(failure(400), { data: {}, error: null });
+      await expect(signIn(client, 'anas.t', typed)).resolves.toEqual({ ok: true });
+      expect(sent(signInWithPassword.mock.calls)).toEqual([typed, generated]);
+    });
+
+    it('a wrong password in the generated form gets exactly one request', async () => {
+      const { client, signInWithPassword } = sequence(failure(400));
+      await expect(signIn(client, 'anas.t', ' fdvg-bp4j ')).resolves.toEqual({ ok: false, error: 'INVALID' });
+      expect(sent(signInWithPassword.mock.calls)).toEqual(['fdvg-bp4j']);
+    });
+
+    it('a wrong password typed another way is INVALID after two requests; one that cannot be generated gets one', async () => {
+      const typedOtherWay = sequence(failure(400));
+      await expect(signIn(typedOtherWay.client, 'anas.t', 'fdvgbp4j')).resolves.toEqual({ ok: false, error: 'INVALID' });
+      expect(sent(typedOtherWay.signInWithPassword.mock.calls)).toEqual(['fdvgbp4j', 'fdvg-bp4j']);
+      const notGenerated = sequence(failure(400));
+      await expect(signIn(notGenerated.client, 'anas.t', 'fdvlbp4j')).resolves.toEqual({ ok: false, error: 'INVALID' });
+      expect(sent(notGenerated.signInWithPassword.mock.calls)).toEqual(['fdvlbp4j']);
+    });
+
+    it('the as-typed retry still follows: at most three requests, each password once', async () => {
+      const { client, signInWithPassword } = sequence(failure(400));
+      await expect(signIn(client, 'anas.t', 'FDVG BP٤J')).resolves.toEqual({ ok: false, error: 'INVALID' });
+      expect(sent(signInWithPassword.mock.calls)).toEqual(['FDVG BP4J', 'fdvg-bp4j', 'FDVG BP٤J']);
+    });
+
+    it('a 429 on the generated form is RATE_LIMITED, with no further request', async () => {
+      const { client, signInWithPassword } = sequence(failure(400), failure(429));
+      await expect(signIn(client, 'anas.t', 'FDVG BP٤J')).resolves.toEqual({ ok: false, error: 'RATE_LIMITED' });
+      expect(sent(signInWithPassword.mock.calls)).toEqual(['FDVG BP4J', 'fdvg-bp4j']);
+    });
+
+    it('a 429 or a network failure on the first request is never retried in the generated form', async () => {
+      const limited = sequence(failure(429));
+      await expect(signIn(limited.client, 'anas.t', 'fdvgbp4j')).resolves.toEqual({ ok: false, error: 'RATE_LIMITED' });
+      expect(limited.signInWithPassword).toHaveBeenCalledTimes(1);
+      const offline = sequence(failure(0, 'AuthRetryableFetchError'));
+      await expect(signIn(offline.client, 'anas.t', 'fdvgbp4j')).resolves.toEqual({ ok: false, error: 'NETWORK' });
+      expect(offline.signInWithPassword).toHaveBeenCalledTimes(1);
+    });
+  });
 });

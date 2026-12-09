@@ -1,6 +1,6 @@
 // Pure helpers for the sign-in Server Action (the same rules as the mobile login screen, apps/mobile/src/lib/signIn.ts).
 
-import { normalizePassword } from '@awrad/domain';
+import { generatedPasswordForm, normalizePassword } from '@awrad/domain';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 import { ar } from '@/messages/ar';
@@ -35,10 +35,13 @@ export function classifyAuthError(error: AuthFailure): AuthErrorCode {
 
 /**
  * The password grant for a typed password, at sign-in and for the current password on /account. It sends the password
- * normalized (invisible formatting characters dropped, trimmed, Arabic-Indic digits as ASCII). A password saved with
- * Arabic digits (or a pasted invisible character) before passwords were normalized only matches as typed: when the
- * normalized one is refused as INVALID and normalizing changed more than the trim, it is tried once more, trimmed only.
- * Otherwise there is one request. Accepted cost: such a wrong password counts twice toward the 10-attempt lock.
+ * normalized (invisible formatting characters dropped, trimmed, Arabic-Indic digits as ASCII). Each retry below follows
+ * a refusal as INVALID only (a 429 or a network failure is returned as it is):
+ * 1. A generated password (fdvg-bp4j) typed without its hyphen, with a space or a dash in its place, or with a capital
+ *    (generatedPasswordForm) is tried once in its generated form, when that differs from what was sent.
+ * 2. A password saved with Arabic digits (or a pasted invisible character) before passwords were normalized only
+ *    matches as typed: when normalizing changed more than the trim, it is tried once more, trimmed only.
+ * Otherwise there is one request. Accepted cost: a wrong password can count up to 3 times toward the 10-attempt lock.
  */
 export async function passwordGrant(
   auth: Pick<SupabaseClient['auth'], 'signInWithPassword'>,
@@ -46,10 +49,17 @@ export async function passwordGrant(
   typed: string,
 ): ReturnType<SupabaseClient['auth']['signInWithPassword']> {
   const password = normalizePassword(typed);
-  const first = await auth.signInWithPassword({ email, password });
+  let result = await auth.signInWithPassword({ email, password });
+  const refused = () => !!result.error && classifyAuthError(result.error) === 'INVALID';
+  const generated = generatedPasswordForm(typed);
+  if (refused() && generated !== null && generated !== password) {
+    result = await auth.signInWithPassword({ email, password: generated });
+  }
   const asTyped = typed.trim();
-  if (!first.error || asTyped === password || classifyAuthError(first.error) !== 'INVALID') return first;
-  return auth.signInWithPassword({ email, password: asTyped });
+  if (refused() && asTyped !== password) {
+    result = await auth.signInWithPassword({ email, password: asTyped });
+  }
+  return result;
 }
 
 // Typed so a new AuthErrorCode without a message fails to compile.
