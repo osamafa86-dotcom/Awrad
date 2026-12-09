@@ -496,6 +496,33 @@ export type Database = {
           },
         ];
       };
+      password_reset_requests: {
+        Row: {
+          request_count: number;
+          requested_at: string;
+          user_id: string;
+        };
+        ComputedFields: never;
+        Insert: {
+          request_count?: number;
+          requested_at?: string;
+          user_id: string;
+        };
+        Update: {
+          request_count?: number;
+          requested_at?: string;
+          user_id?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'password_reset_requests_user_id_fkey';
+            columns: ['user_id'];
+            isOneToOne: true;
+            referencedRelation: 'profiles';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
       profiles: {
         Row: {
           created_at: string;
@@ -834,8 +861,22 @@ export type Database = {
       link_accepted_invitations: { Args: Record<PropertyKey, never>; Returns: number };
       local_today: { Args: { p_now?: string; p_user: string }; Returns: string };
       login_locked_until: { Args: { p_user_id: string }; Returns: string };
+      login_trouble: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          failures: number;
+          full_name: string;
+          group_id: string;
+          locked_until: string;
+          request_count: number;
+          requested_at: string;
+          user_id: string;
+          username: string;
+        }[];
+      };
       password_verification_attempt: { Args: { event: Json }; Returns: Json };
       request_account_deletion: { Args: Record<PropertyKey, never>; Returns: string };
+      request_password_reset: { Args: { p_username: string }; Returns: undefined };
       revoke_user_sessions: { Args: { p_user_id: string }; Returns: undefined };
       save_log: {
         Args: {
