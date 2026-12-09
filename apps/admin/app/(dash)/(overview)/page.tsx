@@ -1,10 +1,14 @@
 import { ActivityGrid } from '@/components/overview/ActivityGrid';
 import { GroupFilter } from '@/components/overview/GroupFilter';
 import { KpiCards } from '@/components/overview/KpiCards';
+import { LoginTroublePanel } from '@/components/overview/LoginTroublePanel';
 import { OverviewEmpty } from '@/components/overview/OverviewEmpty';
+import { studentAppUrl } from '@/lib/env';
 import { formatDayMonth, formatGregorian, formatHijriSpan } from '@/lib/format';
+import { troubleFor, type LoginTrouble } from '@/lib/loginTrouble';
 import { OVERVIEW_DAYS, periodDates } from '@/lib/overview';
 import { parseFilters } from '@/lib/students';
+import { getLoginTrouble } from '@/lib/supabase/loginTrouble';
 import { getOverview, type Overview } from '@/lib/supabase/overview';
 import { createClient, getCurrentProfile } from '@/lib/supabase/server';
 import { hijriAdjustment } from '@/lib/supabase/students';
@@ -15,8 +19,8 @@ const t = ar.overview;
 type SearchParams = Promise<Record<string, string | string[] | undefined>>;
 
 /**
- * a01 / a20 — F-60: who logs, who stopped, who asked for support. `?group=<id>` narrows to one group;
- * a supervisor only ever sees their own groups.
+ * a01 / a20 — F-60: who logs, who stopped, who asked for support, and who cannot sign in. `?group=<id>` narrows
+ * to one group; a supervisor only ever sees their own groups.
  */
 export default async function OverviewPage({ searchParams }: { searchParams: SearchParams }) {
   const { group } = parseFilters(await searchParams);
@@ -24,17 +28,20 @@ export default async function OverviewPage({ searchParams }: { searchParams: Sea
   const profile = await getCurrentProfile();
   if (!profile) return null;
 
+  const viewer = { id: profile.id, role: profile.role };
   let overview: Overview;
   let adjustment: number;
+  let trouble: LoginTrouble[] | null;
   try {
     const supabase = await createClient();
-    [overview, adjustment] = await Promise.all([
-      getOverview(supabase, {
-        groupId: group ?? 'all',
-        days: OVERVIEW_DAYS,
-        viewer: { id: profile.id, role: profile.role },
-      }),
+    [overview, adjustment, trouble] = await Promise.all([
+      getOverview(supabase, { groupId: group ?? 'all', days: OVERVIEW_DAYS, viewer }),
       hijriAdjustment(supabase),
+      // The panel says so in its place when this read fails; the rest of the overview still shows.
+      getLoginTrouble(supabase).catch((error: unknown) => {
+        console.error('overview: load login trouble failed', error);
+        return null;
+      }),
     ]);
   } catch (error) {
     // Server log only (CI shows it through Playwright's webServer pipe); the page shows the generic message.
@@ -66,6 +73,9 @@ export default async function OverviewPage({ searchParams }: { searchParams: Sea
           </div>
         </div>
       </div>
+
+      {/* Always mounted: it holds the new password after a reset that removes the last row. */}
+      <LoginTroublePanel rows={trouble && troubleFor(trouble, viewer, selected)} appUrl={studentAppUrl()} />
 
       <KpiCards kpis={overview.kpis} shown={overview.rows.length} />
 

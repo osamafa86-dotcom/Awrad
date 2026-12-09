@@ -178,6 +178,17 @@ export const ar = {
       create: 'حساب جديد',
     },
     loadFailed: 'تعذّر تحميل النظرة العامة. تحقّق من الاتصال وأعد تحميل الصفحة.',
+    /** The panel above the grid: open «نسيت كلمة المرور» requests and repeated wrong passwords (login_trouble). */
+    loginTrouble: {
+      title: (count: number) => `طلاب لا يستطيعون الدخول ${isolate(`(${count})`)}`,
+      hint: 'أعد تعيين كلمة المرور، ثم أرسل للطالب الرسالة الجاهزة.',
+      /** The accessible name of a row's list of reasons. */
+      reasons: 'السبب',
+      requested: (when: string) => `طلب إعادة تعيين · ${when}`,
+      failures: (count: number) => `محاولات خاطئة: ${isolate(String(count))}`,
+      lockedUntil: (time: string) => `مقفل حتى ${time}`,
+      loadFailed: 'تعذّر تحميل قائمة الطلاب الذين لا يستطيعون الدخول. أعد تحميل الصفحة.',
+    },
   },
   dates: {
     gregorianMonths,
@@ -188,6 +199,12 @@ export const ar = {
     gregorian: (y: number, m: number, d: number) => `${d} ${gregorianMonths[m - 1] ?? ''} ${y}`,
     /** «نوفمبر 2026» */
     monthYear: (y: number, m: number) => `${gregorianMonths[m - 1] ?? ''} ${y}`,
+    /** A moment on the viewer's clock: «اليوم 13:05», «أمس 13:05», «26 نوفمبر 13:05». */
+    moment: {
+      today: (clock: string) => `اليوم ${clock}`,
+      yesterday: (clock: string) => `أمس ${clock}`,
+      day: (date: string, clock: string) => `${date} ${clock}`,
+    },
   },
   students: {
     title: 'الطلاب',
@@ -285,6 +302,8 @@ export const ar = {
     /** Spec §7.5: the account is locked after ten wrong passwords; `time` is HH:MM on the viewer's clock. */
     lockedUntil: (time: string) =>
       `الدخول مقفل مؤقتًا حتى ${time} بعد محاولات خاطئة كثيرة. إعادة تعيين كلمة المرور تفتحه.`,
+    /** The open «نسيت كلمة المرور» request, beside the lock line. */
+    resetRequested: (when: string) => `طلب إعادة تعيين كلمة المرور منذ ${when}.`,
     detail: {
       back: 'الطلاب',
       group: 'المجموعة',

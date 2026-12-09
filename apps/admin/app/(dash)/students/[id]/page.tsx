@@ -8,6 +8,7 @@ import { studentAppUrl } from '@/lib/env';
 import { monthBounds, resolveStudentMonth } from '@/lib/month';
 import { DEFAULT_TIMEZONE, LOGS_PAGE, parseLogsParam, studentHref, type GroupOption } from '@/lib/students';
 import type { CurrentProfile } from '@/lib/supabase/profile';
+import { resetRequestedAt } from '@/lib/supabase/loginTrouble';
 import { createClient, getCurrentProfile } from '@/lib/supabase/server';
 import {
   getStudentProfile,
@@ -71,7 +72,7 @@ export default async function StudentPage({
   // «عرض السجلّات الأقدم» keeps a month the viewer navigated to, and adds none otherwise.
   const shownMonth = query.month ? month : undefined;
 
-  const [adjustment, summary, calendarRows, logs, attendance, groups, lockEnd] = await Promise.all([
+  const [adjustment, summary, calendarRows, logs, attendance, groups, lockEnd, requestedAt] = await Promise.all([
     hijriAdjustment(supabase),
     loadSummary(supabase, id),
     loadCalendar(supabase, id, from, to),
@@ -82,9 +83,15 @@ export default async function StudentPage({
           return [];
         }) : Promise.resolve([]),
     canManage ? lockedUntil(supabase, id) : Promise.resolve(null),
+    canManage ? resetRequestedAt(supabase, id) : Promise.resolve(null),
   ]);
   const account: AccountTools | null = canManage
-    ? { canReset: viewer?.id !== student.id, lockedUntil: lockEnd, appUrl: studentAppUrl() }
+    ? {
+        canReset: viewer?.id !== student.id,
+        lockedUntil: lockEnd,
+        resetRequestedAt: requestedAt,
+        appUrl: studentAppUrl(),
+      }
     : null;
   const calendar: Loaded<Map<string, CalendarDay>> = calendarRows.ok
     ? { ok: true, data: new Map(calendarRows.data.map((d) => [d.date, d])) }

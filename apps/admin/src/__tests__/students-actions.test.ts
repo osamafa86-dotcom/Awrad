@@ -149,8 +149,9 @@ describe('resetPassword', () => {
     invoke.mockResolvedValue({ data: { username: 'anas.t', password: PASSWORD }, error: null });
     expect(await resetPassword(STUDENT)).toEqual({ ok: true, username: 'anas.t', password: PASSWORD });
     expect(invoke).toHaveBeenCalledWith('manage-user', { body: { action: 'reset_password', user_id: STUDENT } });
-    // The lock line goes with the reset.
+    // The lock line goes with the reset, and so does the overview's «طلاب لا يستطيعون الدخول» row.
     expect(revalidatePath).toHaveBeenCalledWith(`/students/${STUDENT}`);
+    expect(revalidatePath).toHaveBeenCalledWith('/');
   });
 
   it('refuses an admin resetting their own password, and a student, without calling the function', async () => {
@@ -167,6 +168,7 @@ describe('resetPassword', () => {
     expect(await resetPassword(STUDENT)).toEqual({ ok: false, code: 'NOT_FOUND' });
     invoke.mockResolvedValue({ data: { username: 'anas.t' }, error: null });
     expect(await resetPassword(STUDENT)).toEqual({ ok: false, code: 'FAILED' });
+    expect(revalidatePath).not.toHaveBeenCalled();
   });
 });
 

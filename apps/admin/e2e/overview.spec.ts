@@ -1,9 +1,10 @@
-import { addDays, toHijri, todayIn } from '@awrad/domain';
+import { addDays, PASSWORD_ALPHABET, toHijri, todayIn } from '@awrad/domain';
 import { expect, test, type Page } from '@playwright/test';
 
 import { ar } from '../src/messages/ar';
 
 import { authFile, hasStack } from './helpers';
+import { createFixtureAccount, groupIdOf, removeAccounts, requestPasswordReset, serviceClient } from './seed';
 import { OTHER_GROUP_NAME, TEST_GROUP_NAME, TEST_TIMEZONE, TEST_USERS } from './users';
 
 const t = ar.overview;
@@ -165,6 +166,71 @@ test.describe('overview, signed in', () => {
 
   test.describe('as a supervisor', () => {
     test.use({ storageState: authFile('sup1') });
+
+    test.describe('«طلاب لا يستطيعون الدخول»', () => {
+      // The reason's moment reads the viewer's clock: this browser's zone is pinned so the expected HH:MM is known.
+      test.use({ timezoneId: TEST_TIMEZONE });
+
+      const createdIds: string[] = [];
+      const usernames: string[] = [];
+      test.afterAll(async () => {
+        const db = serviceClient();
+        if (db) await removeAccounts(db, createdIds, usernames);
+      });
+
+      test('a «نسيت كلمة المرور» request is listed above the grid; a reset from its row takes it off', async ({
+        page,
+      }) => {
+        const db = serviceClient()!;
+        const username = `e2e.forgot.${Date.now().toString(36)}${test.info().project.name[0]}`;
+        const fullName = `طالب نسي كلمة المرور ${username}`;
+        usernames.push(username);
+        const id = await createFixtureAccount(db, {
+          username,
+          fullName,
+          role: 'student',
+          groupId: await groupIdOf(db, TEST_GROUP_NAME),
+        });
+        createdIds.push(id);
+
+        await requestPasswordReset(username);
+        const request = await db.from('password_reset_requests').select('requested_at').eq('user_id', id).single();
+        if (request.error) throw request.error;
+        const clock = new Intl.DateTimeFormat('en-GB', {
+          hour: '2-digit',
+          minute: '2-digit',
+          hourCycle: 'h23',
+          timeZone: TEST_TIMEZONE,
+        }).format(new Date(request.data.requested_at as string));
+
+        await openOverview(page);
+        const panel = page.getByRole('region', { name: /^طلاب لا يستطيعون الدخول/ });
+        await expect(panel).toBeVisible();
+        const row = panel
+          .getByRole('listitem')
+          .filter({ has: page.getByRole('link', { name: fullName, exact: true }) });
+        await expect(row.getByRole('link', { name: fullName, exact: true })).toHaveAttribute('href', `/students/${id}`);
+        await expect(row.getByText(username, { exact: true })).toHaveAttribute('dir', 'ltr');
+        await expect(row.getByRole('list', { name: t.loginTrouble.reasons })).toHaveText(
+          t.loginTrouble.requested(ar.dates.moment.today(clock)),
+        );
+
+        await row.getByRole('button', { name: ar.students.reset.button }).click();
+        await page.getByRole('button', { name: ar.students.reset.confirm }).click();
+        const shown = page.getByRole('dialog', { name: ar.students.credentials.resetTitle });
+        await expect(shown).toBeVisible({ timeout: 20_000 });
+        // Never hand the password to expect() (it would reach the public report): only whether it has the shape.
+        const password = ((await shown.getByTestId('credentials-password').textContent()) ?? '').trim();
+        const studentPassword = new RegExp(`^[${PASSWORD_ALPHABET}]{4}-[${PASSWORD_ALPHABET}]{4}$`);
+        expect(studentPassword.test(password), 'the new password is a student password').toBe(true);
+        await shown.getByRole('button', { name: ar.students.credentials.close }).click();
+
+        // revalidatePath('/') re-rendered the overview: the row is gone, and so is the request.
+        await expect(row).toHaveCount(0);
+        const after = await db.from('password_reset_requests').select('user_id').eq('user_id', id);
+        expect(after.data).toEqual([]);
+      });
+    });
 
     test('the group filter offers only the supervised group', async ({ page }) => {
       await openOverview(page);

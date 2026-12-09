@@ -104,6 +104,8 @@ export async function resetPassword(userId: string): Promise<ResetPasswordResult
   const { username, password } = outcome.data;
   if (!username || !password) return fail('FAILED');
   revalidatePath(`/students/${userId}`);
+  // The reset closed the request and cleared the failures: the overview's «طلاب لا يستطيعون الدخول» row goes too.
+  revalidatePath('/');
   return { ok: true, username, password };
 }
 

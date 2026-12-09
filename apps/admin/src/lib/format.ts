@@ -1,6 +1,6 @@
 // Dates as the dashboard shows them: Gregorian with Arabic month names and Western digits, and Hijri
 // (Umm al-Qura, BR-09) from @awrad/domain, the same pairing as the student app.
-import { toHijri } from '@awrad/domain';
+import { addDays, todayIn, toHijri } from '@awrad/domain';
 
 import { ar } from '@/messages/ar';
 
@@ -44,4 +44,18 @@ export function formatClock(iso: string, timeZone: string): string {
   return new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone }).format(
     new Date(iso),
   );
+}
+
+/**
+ * A moment as the viewer's clock and calendar give it (`timeZone`): «اليوم 13:05», «أمس 13:05», «20 نوفمبر 13:05»,
+ * and with the year once it is not this year's.
+ */
+export function formatMoment(iso: string, timeZone: string, now: Date = new Date()): string {
+  const day = todayIn(timeZone, new Date(iso));
+  const today = todayIn(timeZone, now);
+  const clock = formatClock(iso, timeZone);
+  if (day === today) return ar.dates.moment.today(clock);
+  if (day === addDays(today, -1)) return ar.dates.moment.yesterday(clock);
+  const date = day.slice(0, 4) === today.slice(0, 4) ? formatDayMonth(day) : formatGregorian(day);
+  return ar.dates.moment.day(date, clock);
 }

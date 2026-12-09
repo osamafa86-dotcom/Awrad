@@ -72,14 +72,20 @@ describe('StudentDetail — the account (username sign-in)', () => {
     expect(screen.queryByRole('button', { name: 'تغيير اسم المستخدم' })).not.toBeInTheDocument();
   });
 
-  it('offers the reset, the rename and the lock line to a viewer who manages it', () => {
+  it('offers the reset, the rename, the lock line and an open request to a viewer who manages it', () => {
     render(
       <StudentDetail
         {...props({
-          account: { canReset: true, lockedUntil: '2026-11-30T12:34:00.000Z', appUrl: 'https://app.awrad.example' },
+          account: {
+            canReset: true,
+            lockedUntil: '2026-11-30T12:34:00.000Z',
+            resetRequestedAt: '2026-11-29T08:00:00.000Z',
+            appUrl: 'https://app.awrad.example',
+          },
         })}
       />,
     );
+    expect(screen.getByText(/^طلب إعادة تعيين كلمة المرور منذ .*\d{2}:\d{2}\.$/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'إعادة تعيين كلمة المرور' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'تغيير اسم المستخدم' })).toBeInTheDocument();
     expect(screen.getByText(/^الدخول مقفل مؤقتًا حتى \d{2}:\d{2} بعد محاولات خاطئة كثيرة\./)).toBeInTheDocument();

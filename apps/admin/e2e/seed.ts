@@ -102,6 +102,18 @@ export async function passwordGrant(
   return { ok: true, accessToken: result.data.session.access_token };
 }
 
+/**
+ * «نسيت كلمة المرور؟» as the sign-in screens send it: request_password_reset on a fresh anon client
+ * (E2E_SUPABASE_ANON_KEY). Rate limited by the function itself (one request per account per ten minutes).
+ */
+export async function requestPasswordReset(username: string): Promise<void> {
+  const url = process.env.E2E_SUPABASE_URL;
+  const anonKey = process.env.E2E_SUPABASE_ANON_KEY;
+  if (!url || !anonKey) throw new Error('E2E_SUPABASE_ANON_KEY is needed to send a «نسيت كلمة المرور» request');
+  const client = createClient(url, anonKey, { auth: { persistSession: false, autoRefreshToken: false } });
+  check(await client.rpc('request_password_reset', { p_username: username }));
+}
+
 /** The id of a group the seed made, by name. */
 export async function groupIdOf(db: SupabaseClient, name: string): Promise<string> {
   return ensureGroup(db, name);

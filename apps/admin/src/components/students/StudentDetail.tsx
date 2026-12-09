@@ -40,6 +40,8 @@ export interface AccountTools {
   canReset: boolean;
   /** login_locked_until: the end of a lock (ISO), or null. */
   lockedUntil: string | null;
+  /** When the open «نسيت كلمة المرور» request was made (ISO), or null. */
+  resetRequestedAt: string | null;
   /** The student app's address, for the credentials message. */
   appUrl: string;
 }
@@ -120,6 +122,7 @@ export function StudentDetail(props: StudentDetailProps) {
             role={student.role}
             canReset={account.canReset}
             lockedUntil={account.lockedUntil}
+            resetRequestedAt={account.resetRequestedAt}
             appUrl={account.appUrl}
           />
         ) : null}

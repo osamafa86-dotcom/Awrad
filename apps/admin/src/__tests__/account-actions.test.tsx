@@ -10,6 +10,7 @@ vi.mock('@/actions/students', () => ({
 }));
 
 import { AccountActions, type AccountActionsProps } from '@/components/students/AccountActions';
+import { formatMoment } from '@/lib/format';
 
 const ID = '33333333-3333-4333-8333-333333333333';
 const LOCKED_UNTIL = '2026-11-30T12:34:00.000Z';
@@ -22,6 +23,7 @@ function setup(overrides: Partial<AccountActionsProps> = {}) {
     role: 'student',
     canReset: true,
     lockedUntil: null,
+    resetRequestedAt: null,
     appUrl: 'https://app.awrad.example',
     ...overrides,
   };
@@ -49,6 +51,32 @@ describe('AccountActions — the lock line', () => {
   it('is absent when the account is not locked', () => {
     setup();
     expect(screen.queryByText(/الدخول مقفل/)).not.toBeInTheDocument();
+  });
+});
+
+describe('AccountActions — an open «نسيت كلمة المرور» request', () => {
+  it('says since when the student has asked, on the viewer’s clock', () => {
+    // Ten minutes ago: «اليوم HH:MM» (or «أمس» just after midnight), as formatMoment words it on this machine.
+    const asked = new Date(Date.now() - 10 * 60_000).toISOString();
+    setup({ resetRequestedAt: asked });
+    const notice = screen.getByRole('status');
+    expect(notice).toHaveTextContent(
+      `طلب إعادة تعيين كلمة المرور منذ ${formatMoment(asked, Intl.DateTimeFormat().resolvedOptions().timeZone)}.`,
+    );
+    expect(notice).toHaveTextContent(new RegExp(`(اليوم|أمس) ${localClock(asked)}`));
+  });
+
+  it('stands beside the lock line when both apply, the request first', () => {
+    setup({ resetRequestedAt: '2026-11-30T12:00:00.000Z', lockedUntil: LOCKED_UNTIL });
+    const lines = screen.getAllByRole('status');
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toHaveTextContent(/^طلب إعادة تعيين كلمة المرور منذ /);
+    expect(lines[1]).toHaveTextContent(/^الدخول مقفل مؤقتًا/);
+  });
+
+  it('is absent without a request', () => {
+    setup();
+    expect(screen.queryByText(/طلب إعادة تعيين/)).not.toBeInTheDocument();
   });
 });
 
