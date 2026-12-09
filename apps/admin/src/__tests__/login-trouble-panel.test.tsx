@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -7,7 +7,7 @@ vi.mock('@/actions/students', () => ({
   resetPassword: (...a: unknown[]) => resetPassword(...a),
 }));
 
-import { LoginTroublePanel } from '@/components/overview/LoginTroublePanel';
+import { LoginTroublePanel, type LoginTroublePanelProps } from '@/components/overview/LoginTroublePanel';
 import type { LoginTrouble } from '@/lib/loginTrouble';
 
 const APP_URL = 'https://app.awrad.example';
@@ -60,6 +60,9 @@ describe('LoginTroublePanel', () => {
     render(<LoginTroublePanel rows={[anas, bilal]} appUrl={APP_URL} />);
     const panel = screen.getByRole('region', { name: TITLE });
     expect(within(panel).getByRole('heading', { level: 2 })).toHaveTextContent('طلاب لا يستطيعون الدخول ⁦(2)⁩');
+    expect(panel).toHaveTextContent(
+      'تأكّد أن الطالب هو من طلب (اتصل به أو راسله)، ثم أعد تعيين كلمة المرور وأرسل له الرسالة الجاهزة.',
+    );
     const rows = within(panel)
       .getAllByRole('listitem')
       .filter((item) => item.parentElement?.parentElement === panel);
@@ -99,23 +102,67 @@ describe('LoginTroublePanel', () => {
     expect(buttons[0]).toHaveAccessibleDescription('أنس التجريبي');
   });
 
-  it('resets through the same confirmation, and keeps the new password on screen when the row goes', async () => {
+  it('resets through the same confirmation, and keeps the new password and its link when the row goes', async () => {
+    const user = userEvent.setup();
     resetPassword.mockResolvedValue({ ok: true, username: 'anas.t', password: 'rk47-mz29' });
     const { rerender } = render(<LoginTroublePanel rows={[anas]} appUrl={APP_URL} />);
-    await userEvent.click(screen.getByRole('button', { name: 'إعادة تعيين كلمة المرور' }));
-    const confirm = screen.getByRole('dialog', { name: 'إعادة تعيين كلمة مرور «أنس التجريبي»؟' });
-    await userEvent.click(within(confirm).getByRole('button', { name: 'إعادة التعيين' }));
+    await resetFromRow(user, 'أنس التجريبي');
     expect(resetPassword).toHaveBeenCalledWith(ANAS);
-    expect(await screen.findByRole('dialog', { name: 'كلمة المرور الجديدة' })).toBeInTheDocument();
 
-    // revalidatePath('/') re-renders the overview without the row (and without the panel, the row being the last).
-    rerender(<LoginTroublePanel rows={[]} appUrl={APP_URL} />);
+    // revalidatePath('/') re-renders the overview without the row (and without the panel, the row being the last);
+    // with nobody listed the page no longer reads the student app's address.
+    rerender(<LoginTroublePanel rows={[]} appUrl={null} />);
     expect(screen.queryByRole('region', { name: TITLE })).not.toBeInTheDocument();
     const shown = screen.getByRole('dialog', { name: 'كلمة المرور الجديدة' });
     expect(within(shown).getByText('rk47-mz29')).toBeInTheDocument();
-    expect(within(shown).getByRole('button', { name: 'نسخ رسالة للطالب' })).toBeInTheDocument();
-    await userEvent.click(within(shown).getByRole('button', { name: 'تم' }));
+    await user.click(within(shown).getByRole('button', { name: 'نسخ رسالة للطالب' }));
+    expect(await navigator.clipboard.readText()).toContain(`الرابط: ${APP_URL}`);
+    await user.click(within(shown).getByRole('button', { name: 'تم' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.queryByText('rk47-mz29')).not.toBeInTheDocument();
   });
+
+  it('after the dialog, focus goes to the panel’s heading while others are still listed', async () => {
+    const user = userEvent.setup();
+    resetPassword.mockResolvedValue({ ok: true, username: 'anas.t', password: 'rk47-mz29' });
+    const { rerender } = render(<Overview rows={[anas, bilal]} appUrl={APP_URL} />);
+    await resetFromRow(user, 'أنس التجريبي');
+    rerender(<Overview rows={[bilal]} appUrl={APP_URL} />);
+    await user.click(screen.getByRole('button', { name: 'تم' }));
+    const heading = screen.getByRole('heading', { level: 2, name: TITLE });
+    await waitFor(() => expect(heading).toHaveFocus());
+    expect(heading).toHaveTextContent('⁦(1)⁩');
+  });
+
+  it('after the dialog, focus goes to the page’s h1 once the panel is gone: never to <body>', async () => {
+    const user = userEvent.setup();
+    resetPassword.mockResolvedValue({ ok: true, username: 'anas.t', password: 'rk47-mz29' });
+    const { rerender } = render(<Overview rows={[anas]} appUrl={APP_URL} />);
+    await resetFromRow(user, 'أنس التجريبي');
+    rerender(<Overview rows={[]} appUrl={null} />);
+    await user.click(screen.getByRole('button', { name: 'تم' }));
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveFocus());
+    expect(document.body).not.toHaveFocus();
+  });
 });
+
+/** The overview's frame as the page draws it: its focusable h1 above the panel. */
+function Overview(props: LoginTroublePanelProps) {
+  return (
+    <main>
+      <h1 tabIndex={-1}>نظرة عامة</h1>
+      <LoginTroublePanel {...props} />
+    </main>
+  );
+}
+
+/** «إعادة تعيين كلمة المرور» in `name`'s row, confirmed; waits for the new password. */
+async function resetFromRow(user: ReturnType<typeof userEvent.setup>, name: string) {
+  const row = screen
+    .getAllByRole('listitem')
+    .find((item) => within(item).queryByRole('link', { name }) !== null)!;
+  await user.click(within(row).getByRole('button', { name: 'إعادة تعيين كلمة المرور' }));
+  const confirm = screen.getByRole('dialog', { name: `إعادة تعيين كلمة مرور «${name}»؟` });
+  await user.click(within(confirm).getByRole('button', { name: 'إعادة التعيين' }));
+  await screen.findByRole('dialog', { name: 'كلمة المرور الجديدة' });
+}

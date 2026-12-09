@@ -181,7 +181,7 @@ export const ar = {
     /** The panel above the grid: open «نسيت كلمة المرور» requests and repeated wrong passwords (login_trouble). */
     loginTrouble: {
       title: (count: number) => `طلاب لا يستطيعون الدخول ${isolate(`(${count})`)}`,
-      hint: 'أعد تعيين كلمة المرور، ثم أرسل للطالب الرسالة الجاهزة.',
+      hint: 'تأكّد أن الطالب هو من طلب (اتصل به أو راسله)، ثم أعد تعيين كلمة المرور وأرسل له الرسالة الجاهزة.',
       /** The accessible name of a row's list of reasons. */
       reasons: 'السبب',
       requested: (when: string) => `طلب إعادة تعيين · ${when}`,

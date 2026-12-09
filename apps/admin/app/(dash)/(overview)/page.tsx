@@ -58,11 +58,15 @@ export default async function OverviewPage({ searchParams }: { searchParams: Sea
 
   const { from, to } = overview.range;
   const selected = group && overview.groups.some((g) => g.id === group) ? group : 'all';
+  const shownTrouble = trouble && troubleFor(trouble, viewer, selected);
 
   return (
     <div className="flex flex-col gap-24">
       <div className="flex flex-wrap items-end justify-between gap-16">
-        <h1 className="t-display-title text-fg-primary">{t.title}</h1>
+        {/* Focus lands here after a reset that empties «طلاب لا يستطيعون الدخول» (LoginTroublePanel). */}
+        <h1 tabIndex={-1} className="t-display-title text-fg-primary outline-none">
+          {t.title}
+        </h1>
         <div className="flex flex-wrap items-end gap-16">
           <GroupFilter groups={overview.groups} value={selected} />
           <div className="flex flex-col">
@@ -74,8 +78,12 @@ export default async function OverviewPage({ searchParams }: { searchParams: Sea
         </div>
       </div>
 
-      {/* Always mounted: it holds the new password after a reset that removes the last row. */}
-      <LoginTroublePanel rows={trouble && troubleFor(trouble, viewer, selected)} appUrl={studentAppUrl()} />
+      {/* Always mounted: it holds the new password after a reset that removes the last row. The student app's
+          address is read only while someone is listed, so an overview with nobody listed never needs it. */}
+      <LoginTroublePanel
+        rows={shownTrouble}
+        appUrl={shownTrouble && shownTrouble.length > 0 ? studentAppUrl() : null}
+      />
 
       <KpiCards kpis={overview.kpis} shown={overview.rows.length} />
 

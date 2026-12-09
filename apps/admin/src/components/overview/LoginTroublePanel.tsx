@@ -2,7 +2,7 @@
 
 import { TriangleAlert } from 'lucide-react';
 import Link from 'next/link';
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 
 import { CredentialsDialog, type Credentials } from '@/components/students/CredentialsDialog';
 import { ResetPasswordButton } from '@/components/students/ResetPasswordButton';
@@ -15,7 +15,16 @@ const t = ar.overview.loginTrouble;
 export interface LoginTroublePanelProps {
   /** login_trouble() for the viewer and the group filter; null when it could not be read. */
   rows: LoginTrouble[] | null;
-  /** The student app's address, for the credentials message. */
+  /**
+   * The student app's address, for the credentials message; read by the page only while someone is listed (null
+   * otherwise), so an overview with nobody listed never needs it.
+   */
+  appUrl: string | null;
+}
+
+/** A reset's new password, with the address its message links (taken while the row was there). */
+interface ShownCredentials {
+  credentials: Credentials;
   appUrl: string;
 }
 
@@ -24,12 +33,25 @@ export interface LoginTroublePanelProps {
  * each with «إعادة تعيين كلمة المرور». Shown only when someone is listed (or the read failed).
  *
  * The credentials dialog is held here, outside the rows, and stays mounted when nobody is left: the reset
- * revalidates the overview, so the row (and, with the last row, the list) goes as the new password arrives.
+ * revalidates the overview, so the row (and, with the last row, the list and the page's appUrl) goes as the new
+ * password arrives. When the dialog closes, focus goes to the panel's heading, or to the page's h1 once the panel is
+ * gone: never to <body>.
  */
 export function LoginTroublePanel({ rows, appUrl }: LoginTroublePanelProps) {
   const titleId = useId();
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const timeZone = useViewerTimeZone();
-  const [credentials, setCredentials] = useState<Credentials | null>(null);
+  const [shown, setShown] = useState<ShownCredentials | null>(null);
+
+  // A row is only drawn with an address (the page reads it while someone is listed).
+  const onReset = (credentials: Credentials) => setShown({ credentials, appUrl: appUrl ?? '' });
+
+  function focusAfterClose(event: Event) {
+    const target = headingRef.current ?? document.querySelector<HTMLElement>('main h1');
+    if (!target) return;
+    event.preventDefault();
+    target.focus();
+  }
 
   let content = null;
   if (rows === null) {
@@ -45,7 +67,12 @@ export function LoginTroublePanel({ rows, appUrl }: LoginTroublePanelProps) {
         className="flex flex-col gap-16 rounded-2xl border-2 border-status-notdone bg-surface p-16 md:p-24"
       >
         <div className="flex flex-col gap-4">
-          <h2 id={titleId} className="flex items-start gap-8 t-title-lg text-fg-primary">
+          <h2
+            id={titleId}
+            ref={headingRef}
+            tabIndex={-1}
+            className="flex items-start gap-8 t-title-lg text-fg-primary outline-none"
+          >
             <TriangleAlert aria-hidden="true" className="mt-4 size-20 shrink-0 text-status-notdone" />
             {t.title(rows.length)}
           </h2>
@@ -53,7 +80,7 @@ export function LoginTroublePanel({ rows, appUrl }: LoginTroublePanelProps) {
         </div>
         <ul className="flex flex-col divide-y divide-line-subtle">
           {rows.map((row) => (
-            <TroubleRow key={row.userId} row={row} timeZone={timeZone} onReset={setCredentials} />
+            <TroubleRow key={row.userId} row={row} timeZone={timeZone} onReset={onReset} />
           ))}
         </ul>
       </section>
@@ -63,7 +90,13 @@ export function LoginTroublePanel({ rows, appUrl }: LoginTroublePanelProps) {
   return (
     <>
       {content}
-      <CredentialsDialog credentials={credentials} kind="reset" appUrl={appUrl} onClose={() => setCredentials(null)} />
+      <CredentialsDialog
+        credentials={shown?.credentials ?? null}
+        kind="reset"
+        appUrl={shown?.appUrl ?? ''}
+        onClose={() => setShown(null)}
+        onCloseAutoFocus={focusAfterClose}
+      />
     </>
   );
 }

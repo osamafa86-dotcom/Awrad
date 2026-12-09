@@ -27,6 +27,11 @@ export interface CredentialsDialogProps {
   appUrl: string;
   /** «تم» or Esc: the opener forgets the credentials (and, after a creation, opens the new account). */
   onClose: () => void;
+  /**
+   * Where focus goes once it has closed (Radix `onCloseAutoFocus`): for an opener that may be gone by then, e.g. an
+   * overview row the reset removed. Without it, focus goes back to what had it before.
+   */
+  onCloseAutoFocus?: (event: Event) => void;
 }
 
 type Notice = 'password' | 'message' | 'failed';
@@ -42,7 +47,7 @@ const NOTICE_TEXT: Record<Notice, string> = {
  * and «نسخ رسالة للطالب» («نسخ رسالة» for staff) fill the clipboard; the message links the student app for a student
  * and this dashboard for staff. A tap outside does not close it (the password would be gone); «تم» and Esc do.
  */
-export function CredentialsDialog({ credentials, kind, appUrl, onClose }: CredentialsDialogProps) {
+export function CredentialsDialog({ credentials, kind, appUrl, onClose, onCloseAutoFocus }: CredentialsDialogProps) {
   const [notice, setNotice] = useState<Notice | null>(null);
 
   function close() {
@@ -63,7 +68,7 @@ export function CredentialsDialog({ credentials, kind, appUrl, onClose }: Creden
   return (
     <Dialog open={credentials !== null} onOpenChange={(open) => (open ? undefined : close())}>
       {credentials ? (
-        <DialogContent onInteractOutside={(event) => event.preventDefault()}>
+        <DialogContent onInteractOutside={(event) => event.preventDefault()} onCloseAutoFocus={onCloseAutoFocus}>
           <DialogTitle>{kind === 'created' ? t.createdTitle : t.resetTitle}</DialogTitle>
           <DialogDescription>{t.once}</DialogDescription>
           <dl className="flex flex-col gap-12 rounded-lg border border-line-subtle bg-sunken p-16">
